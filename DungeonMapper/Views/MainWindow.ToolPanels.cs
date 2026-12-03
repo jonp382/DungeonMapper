@@ -189,6 +189,7 @@ public partial class MainWindow
     private void RefreshToolInfo()
     {
         RefreshCombatUi(); // the turn follows the map too (undo, switch, load)
+        RefreshMeasureInfo(); // kept measurements and caught pawns follow the map
         if (_toolInfo?.Parent is not Border box || !ToolPanel.Target.Children.Contains(box)) return;
         _toolInfo.Text = ToolInfoText(Canvas.Mode, _doc, Canvas.DefaultDoorType);
     }

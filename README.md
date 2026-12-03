@@ -121,6 +121,7 @@ The image tool puts pictures on the map: room art, a handout, a painted floor. P
 The measure tool only reads the map. It never changes anything, adds an undo step or counts as an unsaved change. Distances show in cells and feet (5 ft per cell).
 - Ends snap to cell centers. The "cell corners" chip in the side panel snaps them to grid corners instead.
 - A measurement stays on screen until you press Esc, switch tools, start a new one or click **clear**. The color and shading strength are in settings.
+- **Keep on map** leaves the current measurement on its map and starts a new one. Kept measurements show in every tool, each with a one line label (a radius counts the pawns inside it as they move). The measure panel lists them with ✕ to remove one and **clear kept** for all. They are never sent to players or saved, and go when you close the app.
 
 - **Distance:** drag between two points. The readout shows the straight line distance and its horizontal and vertical parts.
 ![linear](./images/measure_linear.png)

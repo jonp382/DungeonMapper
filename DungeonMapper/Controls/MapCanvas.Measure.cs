@@ -18,9 +18,50 @@ namespace DungeonMapper.Controls;
 //    cells, walls ignored. cells whose center is inside or on the circle are
 //    caught. a plain drag from a pawn is a line like any other.
 // a measurement stays until esc, a tool switch, a new one, or ClearMeasure.
+// "keep" copies it onto its map (KeptMeasures): drawn in every tool until
+// removed, for this session only, never sent to players.
 public sealed partial class MapCanvas
 {
     public enum MeasureKind { None, Line, Radius }
+
+    /// a measurement kept on a map (session only)
+    public sealed class KeptMeasure
+    {
+        public required MeasureKind Kind { get; init; }
+        public required List<Point> Points { get; init; }
+        public required Point Center { get; init; }
+        public required int Radius { get; init; }
+        public required MapDocument Doc { get; init; }
+    }
+    private readonly List<KeptMeasure> _kept = new();
+
+    /// the kept measurements of the open map, oldest first
+    public List<KeptMeasure> KeptMeasures => _kept.Where(k => ReferenceEquals(k.Doc, Document)).ToList();
+
+    /// keeps the current measurement on the map and starts fresh. false when
+    /// there is nothing finished to keep
+    public bool KeepMeasure()
+    {
+        if (!HasMeasure || _measuring || _measureFollow) return false;
+        if (_measureKind == MeasureKind.Line && (_measurePts.Count < 2 || MeasurePathTotal() <= 0)) return false;
+        if (_measureKind == MeasureKind.Radius && _measureRadius <= 0) return false;
+        _kept.Add(new KeptMeasure { Kind = _measureKind, Points = _measurePts.ToList(), Center = _measureCenter, Radius = _measureRadius, Doc = Document });
+        ClearMeasure();
+        MeasureChanged?.Invoke();
+        InvalidateVisual();
+        return true;
+    }
+
+    public void RemoveKept(KeptMeasure k)
+    {
+        if (_kept.Remove(k)) { MeasureChanged?.Invoke(); InvalidateVisual(); }
+    }
+
+    /// removes the open map's kept measurements
+    public void ClearKept()
+    {
+        if (_kept.RemoveAll(k => ReferenceEquals(k.Doc, Document)) > 0) { MeasureChanged?.Invoke(); InvalidateVisual(); }
+    }
 
     /// ends snap to cell corners instead of cell centers (panel chip)
     public bool MeasureCorners { get; set; }
@@ -138,6 +179,21 @@ public sealed partial class MapCanvas
         return lines;
     }
 
+    /// a kept measurement in one line: the path's length, or the radius and
+    /// the pawns inside it now
+    public string KeptSummary(KeptMeasure k)
+    {
+        if (k.Kind == MeasureKind.Line)
+        {
+            double t = 0;
+            for (int i = 1; i < k.Points.Count; i++) t += Dist(k.Points[i - 1], k.Points[i]);
+            int legs = k.Points.Count - 1;
+            return legs > 1 ? $"{FormatCells(t)}, {legs} legs" : FormatCells(t);
+        }
+        int n = CellsInRadius(k.Center, k.Radius).Count(c => Document.Pawns.ContainsKey(c));
+        return $"radius {FormatCells(k.Radius)}, {(n == 1 ? "1 pawn" : $"{n} pawns")} inside";
+    }
+
     // ---- pointer ----
 
     // "measure from here" (context menu): a line from a point whose end
@@ -227,30 +283,51 @@ public sealed partial class MapCanvas
 
     private void DrawMeasureOverlay(DrawingContext ctx)
     {
+        // kept ones first, a little fainter, with a one line label. not in
+        // the player view preview (players never get them)
+        if (_preview is null)
+            foreach (var k in _kept)
+                if (ReferenceEquals(k.Doc, Document))
+                    using (ctx.PushOpacity(0.8))
+                    {
+                        var at = DrawMeasureShape(ctx, k.Kind, k.Points, k.Center, k.Radius, current: false);
+                        DrawMeasureLabel(ctx, at, [KeptSummary(k)], MeasureColor);
+                    }
         if (_measureKind == MeasureKind.None) return;
+        var label = DrawMeasureShape(ctx, _measureKind, _measurePts, _measureCenter, _measureRadius, current: true);
+        DrawMeasureLabel(ctx, label, MeasureReadout(), MeasureColor);
+    }
+
+    // a line path or a radius; returns where its label goes. current adds the
+    // last leg's dashed horizontal and vertical parts
+    private Point DrawMeasureShape(DrawingContext ctx, MeasureKind kind, List<Point> pts, Point centerW, int radius, bool current)
+    {
         var col = MeasureColor;
         var brush = new SolidColorBrush(col);
         var pen = new Pen(brush, 3);
         Point label;
 
-        if (_measureKind == MeasureKind.Line && _measurePts.Count >= 2)
+        if (kind == MeasureKind.Line && pts.Count >= 2)
         {
-            // the current leg's horizontal and vertical parts, dashed
-            var a = _measurePts[^2];
-            var b = _measurePts[^1];
-            var dash = new Pen(new SolidColorBrush(col, 0.6), 1.5) { DashStyle = new DashStyle(new double[] { 4, 3 }, 0) };
-            ctx.DrawLine(dash, WorldToScreen(a.X, a.Y), WorldToScreen(b.X, a.Y));
-            ctx.DrawLine(dash, WorldToScreen(b.X, a.Y), WorldToScreen(b.X, b.Y));
-            for (int i = 1; i < _measurePts.Count; i++)
-                ctx.DrawLine(pen, WorldToScreen(_measurePts[i - 1].X, _measurePts[i - 1].Y), WorldToScreen(_measurePts[i].X, _measurePts[i].Y));
-            foreach (var p in _measurePts)
+            var a = pts[^2];
+            var b = pts[^1];
+            if (current)
+            {
+                // the current leg's horizontal and vertical parts, dashed
+                var dash = new Pen(new SolidColorBrush(col, 0.6), 1.5) { DashStyle = new DashStyle(new double[] { 4, 3 }, 0) };
+                ctx.DrawLine(dash, WorldToScreen(a.X, a.Y), WorldToScreen(b.X, a.Y));
+                ctx.DrawLine(dash, WorldToScreen(b.X, a.Y), WorldToScreen(b.X, b.Y));
+            }
+            for (int i = 1; i < pts.Count; i++)
+                ctx.DrawLine(pen, WorldToScreen(pts[i - 1].X, pts[i - 1].Y), WorldToScreen(pts[i].X, pts[i].Y));
+            foreach (var p in pts)
                 ctx.DrawEllipse(brush, null, WorldToScreen(p.X, p.Y), 4.5, 4.5);
             label = WorldToScreen(b.X, b.Y);
         }
         else
         {
-            var center = WorldToScreen(_measureCenter.X, _measureCenter.Y);
-            var cells = CellsInRadius(_measureCenter, _measureRadius);
+            var center = WorldToScreen(centerW.X, centerW.Y);
+            var cells = CellsInRadius(centerW, radius);
             byte alpha = (byte)Math.Clamp(Settings.MeasureShadeOpacity * 255 / 100, 0, 255);
             if (alpha > 0)
             {
@@ -269,14 +346,13 @@ public sealed partial class MapCanvas
                     var pc = WorldToScreen(c.X + 0.5, c.Y + 0.5);
                     ctx.DrawEllipse(null, ring, pc, _scale * 0.5, _scale * 0.5);
                 }
-            double r = _measureRadius * _scale;
+            double r = radius * _scale;
             if (r > 0) ctx.DrawEllipse(null, pen, center, r, r);
             ctx.DrawEllipse(brush, null, center, 4.5, 4.5);
             label = new Point(center.X + r, center.Y);
             if (r > 0) ctx.DrawLine(new Pen(brush, 1.5), center, label);
         }
-
-        DrawMeasureLabel(ctx, label, MeasureReadout(), col);
+        return label;
     }
 
     // large, high contrast readout next to the end point (shown on a tv)

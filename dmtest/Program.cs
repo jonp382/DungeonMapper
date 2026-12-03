@@ -7670,5 +7670,44 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(cv.SightLineTo(new CellKey(7, 2)) is { result: SightLine.Blocked }, "see-through canvas: unticking the type blocks again straight away");
 }
 
+// --- kept measurements ---
+{
+    using var h = new CanvasHarness();
+    var cv = h.Canvas;
+    cv.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
+    h.Doc.AddRoom(0, 0, 9, 9);
+    cv.Mode = ToolMode.Measure;
+    Check(!cv.KeepMeasure(), "keep measure: nothing to keep before measuring");
+    h.Drag(0, 0, 4, 0);
+    Check(cv.KeepMeasure() && !cv.HasMeasure && cv.KeptMeasures.Count == 1, "keep measure: keep moves the measurement onto the map and starts fresh");
+    var k = cv.KeptMeasures[0];
+    Check(cv.KeptSummary(k) == "4 cells (20 ft)", $"keep measure: a kept line says its length ({cv.KeptSummary(k)})");
+    int commits = h.CommitCount;
+    // a radius around a pawn: the count follows the pawn
+    h.Doc.Pawns[new CellKey(6, 6)] = new Pawn { Cell = new CellKey(6, 6), TemplateId = "a" };
+    h.DragMods(6, 6, 8, 6, Avalonia.Input.RawInputModifiers.Shift);
+    Check(cv.KeepMeasure() && cv.KeptMeasures.Count == 2 && cv.KeptSummary(cv.KeptMeasures[1]) == "radius 2 cells (10 ft), 1 pawn inside",
+        $"keep measure: a kept radius says its size and the pawns inside ({cv.KeptSummary(cv.KeptMeasures[1])})");
+    h.Doc.Pawns.Remove(new CellKey(6, 6));
+    Check(cv.KeptSummary(cv.KeptMeasures[1]).EndsWith("0 pawns inside"), "keep measure: the pawns inside are counted live");
+    Check(h.CommitCount == commits, "keep measure: keeping is not a map change or an undo step");
+    // they stay through esc, tool switches and other tools, and belong to their map
+    cv.ClearMeasure();
+    cv.Mode = ToolMode.Select;
+    Check(cv.KeptMeasures.Count == 2, "keep measure: esc and a tool switch leave kept ones");
+    var bmp = h.Render();
+    var onLine = h.PixelAt(bmp, (int)h.ScreenOf(2, 0).X, (int)h.ScreenOf(2, 0).Y);
+    var plain = h.PixelAt(bmp, (int)h.ScreenOf(2, 3).X, (int)h.ScreenOf(2, 3).Y);
+    Check(onLine != plain, "keep measure: a kept line is drawn in other tools");
+    var docBefore = cv.Document;
+    cv.Document = new MapDocument();
+    Check(cv.KeptMeasures.Count == 0, "keep measure: another map has none");
+    cv.Document = docBefore;
+    cv.RemoveKept(cv.KeptMeasures[0]);
+    Check(cv.KeptMeasures.Count == 1 && cv.KeptMeasures[0].Kind == MapCanvas.MeasureKind.Radius, "keep measure: one can be removed");
+    cv.ClearKept();
+    Check(cv.KeptMeasures.Count == 0, "keep measure: clear kept removes the rest");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
