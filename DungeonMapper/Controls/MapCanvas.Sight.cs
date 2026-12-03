@@ -14,7 +14,8 @@ namespace DungeonMapper.Controls;
 //  - click a pawn or an empty cell: sight from that cell's center, out to
 //    the range. esc or a tool switch clears it
 //  - the visible region is tinted green, behind one pawn orange, behind two
-//    or more red. everything else is dimmed
+//    or more red. everything else is dimmed. with obstruction detection off
+//    it is a light source: pawns cast no shadows, the region is what is lit
 //  - dragging a pawn moves it for real; the region follows the ghost
 //  - hovering a cell draws the line to it with what is in the way
 //  - the geometry is Models/Sight.cs, cached until the map, the viewer or
@@ -47,6 +48,23 @@ public sealed partial class MapCanvas
     }
 
     public double SightRangeCells => _sightFeet / 5.0;
+
+    private bool _sightObstruction = true;
+
+    /// obstruction detection (session only). off = a light source: pawns cast
+    /// no shadows, walls and closed doors still block, and the tint shows
+    /// what is lit
+    public bool SightObstruction
+    {
+        get => _sightObstruction;
+        set
+        {
+            if (value == _sightObstruction) return;
+            _sightObstruction = value;
+            SightChanged?.Invoke();
+            InvalidateVisual();
+        }
+    }
 
     /// shift+scroll: one 5 ft step, landing on a multiple of 5
     public void StepSight(int dir)
@@ -118,7 +136,7 @@ public sealed partial class MapCanvas
         public required List<(double x, double y)> Pawns;
     }
     private SightResult? _sightCache;
-    private (long print, CellKey viewer, int feet, bool drag, CellKey start)? _sightKey;
+    private (long print, CellKey viewer, int feet, bool drag, CellKey start, bool obstruction)? _sightKey;
     private (long print, List<SightSegment> segs)? _sightSegs;
 
     private SightResult? SightNow()
@@ -128,7 +146,7 @@ public sealed partial class MapCanvas
         int padInches = Math.Clamp(Settings.SightDoorPadding, 0, AppSettings.MaxSightDoorPadding);
         long print = unchecked(Sight.Fingerprint(Document) * 131 + padInches);
         bool drag = _pawnDragging && _pawnDragPawn is not null;
-        var key = (print, viewer, _sightFeet, drag, drag ? _pawnDragStart : default);
+        var key = (print, viewer, _sightFeet, drag, drag ? _pawnDragStart : default, _sightObstruction);
         if (_sightCache is not null && _sightKey == key) return _sightCache;
 
         if (_sightSegs is not { } cached || cached.print != print)
@@ -137,7 +155,8 @@ public sealed partial class MapCanvas
         double ox = viewer.X + 0.5, oy = viewer.Y + 0.5, r = SightRangeCells;
         var near = Sight.Near(segs, ox, oy, r);
         var region = Sight.Visible(ox, oy, r, near);
-        var pawns = SightPawns(viewer);
+        // a light source shines past pawns: none in the way, no shadows
+        var pawns = _sightObstruction ? SightPawns(viewer) : new List<(double x, double y)>();
         var shadows = new List<List<(double, double)>>();
         var spans = new List<(double, double)>();
         foreach (var (px, py) in pawns)
@@ -307,7 +326,7 @@ public sealed partial class MapCanvas
         if (SightLineTo(target) is not { } line) return;
         var (col, text) = line.result switch
         {
-            SightLine.Clear => (SightClearColor, "clear"),
+            SightLine.Clear => (SightClearColor, _sightObstruction ? "clear" : "lit"),
             SightLine.OnePawn => (SightOneColor, "1 pawn in the way"),
             SightLine.TwoPawns => (SightTwoColor, $"{line.pawns} pawns in the way"),
             SightLine.Blocked => (Color.FromRgb(150, 150, 160), "blocked"),

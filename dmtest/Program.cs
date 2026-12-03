@@ -7391,5 +7391,32 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(Cross(0) == SightLine.Blocked && Cross(1.2) == SightLine.Clear, "sight pad: an open angled door pads along its wall");
 }
 
+// --- sight obstruction detection ---
+{
+    using var h = new CanvasHarness();
+    var cv = h.Canvas;
+    cv.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
+    h.Doc.AddRoom(0, 0, 9, 5);
+    for (int y = 0; y < 6; y++) h.Doc.SetWall(new EdgeKey(new CellKey(5, y), Side.East), true); // wall at x = 6
+    h.Doc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "a" };
+    h.Doc.Pawns[new CellKey(3, 1)] = new Pawn { Cell = new CellKey(3, 1), TemplateId = "a" };
+    h.Doc.Pawns[new CellKey(4, 1)] = new Pawn { Cell = new CellKey(4, 1), TemplateId = "a" };
+    cv.Mode = ToolMode.Sight;
+    h.Click(1, 1);
+    Check(cv.SightObstruction && cv.SightLineTo(new CellKey(5, 1)) is { result: SightLine.TwoPawns }, "sight obstruction: on by default, pawns block");
+    int changes = 0;
+    cv.SightChanged += () => changes++;
+    cv.SightObstruction = false;
+    Check(changes == 1, "sight obstruction: turning it off tells the panel");
+    Check(cv.SightLineTo(new CellKey(5, 1)) is { result: SightLine.Clear } && cv.SightLineTo(new CellKey(8, 1)) is { result: SightLine.Blocked },
+        "sight obstruction: off, light shines past pawns but walls still block");
+    var bmp = h.Render();
+    var behind = h.PixelAt(bmp, (int)h.ScreenOf(5, 1).X, (int)h.ScreenOf(5, 1).Y);
+    var open = h.PixelAt(bmp, (int)h.ScreenOf(1, 4).X, (int)h.ScreenOf(1, 4).Y);
+    Check(behind == open, "sight obstruction: off, floor behind pawns is tinted like open floor (no orange or red)");
+    cv.SightObstruction = true;
+    Check(cv.SightLineTo(new CellKey(5, 1)) is { result: SightLine.TwoPawns }, "sight obstruction: on again, pawns block again");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

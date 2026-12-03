@@ -142,7 +142,8 @@ The measure tool only reads the map. It never changes anything, adds an undo ste
 The sight tool shows everything a pawn can see. It is for the DM only: players in a session can not use it and never see it.
 
 - Click a pawn to see from it. Click an empty cell to see from there, as if a pawn stood on it. Sight is from the center of the cell.
-- What it can see is tinted **green**. Behind one pawn is **orange** (you can shoot over one pawn), behind two or more is **red**. Every pawn counts, whoever's side it is on. The shading is exact, so a cell that is partly visible is partly shaded.
+- What it can see is tinted **green**. The other colors are for acting on a target, such as shooting: **orange** where one pawn is in the way (over an ally's shoulder), **red** where two or more are. Every pawn counts, whoever's side it is on. The shading is exact, so a cell that is partly visible is partly shaded.
+- Turn off **obstruction detection** in the panel to treat the viewer as a light source instead. Pawns don't count, so there is no orange or red, and the hover line says lit instead of clear. Walls and closed doors still block it. It stays off until you turn it back on or close the app.
 - Walls, closed and locked doors (DM only doors too) and the edge of the floor block sight. Open doors and stairs do not. Objects are ignored: some block and some do not, so judge those yourself.
 - The **sight: door padding** setting removes extra wall on each side of an open door (in inches, default 0), so pawns can peek around corners. It never goes past the wall's corner or a closed door.
 - Everything it can not see is dimmed.

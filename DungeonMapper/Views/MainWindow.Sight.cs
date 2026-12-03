@@ -40,6 +40,8 @@ public partial class MainWindow
             else if (e.Key == Avalonia.Input.Key.Escape) { RefreshSightInfo(); FocusCanvas(); e.Handled = true; }
         };
         _sightBox.LostFocus += (_, _) => ApplySightBox();
+        ToolPanel.AddCheck("obstruction detection", Canvas.SightObstruction, v => { Canvas.SightObstruction = v; FocusCanvas(); },
+            "off: a light source that shines past pawns.");
         _sightInfo = ToolPanel.AddInfo("");
         ToolPanel.AddButton("clear", () => { Canvas.ClearSight(); FocusCanvas(); });
         RefreshSightInfo();
@@ -74,7 +76,7 @@ public partial class MainWindow
             _sightBox.Classes.Remove("invalid");
             if (_sightRefusal is not null) SetRefusal(_sightRefusal, null);
         }
-        string range = $"range {Canvas.SightFeet} ft";
+        string range = $"range {Canvas.SightFeet} ft{(Canvas.SightObstruction ? "" : ", light source")}";
         _sightInfo.Text = Canvas.SightCell is CellKey c
             ? $"{range}\nfrom ({c.X}, {c.Y}){(Canvas.Document.Pawns.ContainsKey(c) ? ", a pawn" : "")}"
             : $"{range}\nclick a pawn or a cell";
