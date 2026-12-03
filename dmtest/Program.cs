@@ -7340,5 +7340,56 @@ try { Directory.Delete(imgDir, true); } catch { }
     w.Close();
 }
 
+// --- sight door padding ---
+{
+    var none = new List<(double, double)>();
+    // a 10 by 10 room split by a wall along y = 5, an open door at x = 4..5,
+    // a wall up from the split at x = 7 (a corner), a closed door at x = 1..2
+    var d = new MapDocument();
+    d.AddRoom(0, 0, 9, 9);
+    for (int x = 0; x < 10; x++) d.SetWall(new EdgeKey(new CellKey(x, 5), Side.North), true);
+    for (int y = 0; y < 5; y++) d.SetWall(new EdgeKey(new CellKey(6, y), Side.East), true);
+    d.TryPlaceDoor(new EdgeKey(new CellKey(4, 5), Side.North), "standard", "open", out var open);
+    d.TryPlaceDoor(new EdgeKey(new CellKey(1, 5), Side.North), "standard", "closed", out var shut);
+    open.State = DoorState.Open; shut.State = DoorState.Closed;
+    SightLine Up(double x, double pad) => Sight.Line(x, 5.5, x, 4.5, 100, Sight.Blockers(d, pad), none).result;
+
+    Check(Up(5.5, 0) == SightLine.Blocked, "sight pad: with no padding, the cell straight through beside a door is blocked");
+    Check(Up(4.5, 0) == SightLine.Clear, "sight pad: the doorway itself is clear");
+    Check(Sight.Blockers(d).Count == Sight.Blockers(d, 0).Count, "sight pad: 0 padding is the old blockers");
+    Check(Up(5.5, 1) == SightLine.Clear && Up(6.5, 1) == SightLine.Blocked, "sight pad: 5 ft opens one cell beside the door");
+    Check(Up(3.5, 1) == SightLine.Clear && Up(2.5, 1) == SightLine.Blocked, "sight pad: the padding goes both ways");
+    Check(Up(6.5, 20) == SightLine.Clear, "sight pad: a big padding opens up to the corner");
+    Check(Up(8.5, 20) == SightLine.Blocked, "sight pad: it stops where another wall meets the line (no other room opens)");
+    Check(Up(2.5, 20) == SightLine.Clear && Up(1.5, 20) == SightLine.Blocked && Up(0.5, 20) == SightLine.Blocked,
+        "sight pad: it stops at a closed door");
+    Check(Up(5.2, 0.5) == SightLine.Clear && Up(5.7, 0.5) == SightLine.Blocked, "sight pad: part of a cell pads part way");
+    open.State = DoorState.Closed;
+    Check(Up(5.5, 20) == SightLine.Blocked && Up(4.5, 20) == SightLine.Blocked, "sight pad: a closed door gets no padding");
+
+    // an open vertex door, padded the same way
+    var v = new MapDocument();
+    v.AddRoom(0, 0, 9, 9);
+    for (int x = 0; x < 10; x++) v.SetWall(new EdgeKey(new CellKey(x, 5), Side.North), true);
+    Check(v.TryPlaceVertexDoor(5, 5, true, "standard", "open", out var vd), "sight pad: test vertex door placed");
+    vd.State = DoorState.Open;
+    Check(Sight.Line(6.2, 5.5, 6.2, 4.5, 100, Sight.Blockers(v), none).result == SightLine.Blocked
+        && Sight.Line(6.2, 5.5, 6.2, 4.5, 100, Sight.Blockers(v, 1), none).result == SightLine.Clear,
+        "sight pad: an open vertex door pads too");
+
+    // an open door on an angled wall, padded along the wall
+    var a = new MapDocument();
+    a.AddRoom(0, 0, 9, 9);
+    var aw = new AngledWall(0, 10, 10, 0);
+    a.AngledWalls.Add(aw);
+    double len = Math.Sqrt(200);
+    Check(a.TryPlaceAngledDoor(aw, len / 2, "standard", "open", out var ad), "sight pad: test angled door placed");
+    ad.State = DoorState.Open;
+    // the point 1.5 cells along the wall from the door's middle, crossed square on
+    double ux = 10 / len, uy = -10 / len, nx = 10 / len, ny = 10 / len, mx = 5 + ux * 1.5, my = 5 + uy * 1.5;
+    SightLine Cross(double pad) => Sight.Line(mx - nx * 0.5, my - ny * 0.5, mx + nx * 0.5, my + ny * 0.5, 100, Sight.Blockers(a, pad), none).result;
+    Check(Cross(0) == SightLine.Blocked && Cross(1.2) == SightLine.Clear, "sight pad: an open angled door pads along its wall");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

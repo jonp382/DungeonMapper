@@ -368,6 +368,7 @@
 <p class="caption">What a pawn can see, and dragging it to find a better spot.</p>
 <p>The Line of sight tool shows everything a pawn can see. It is for the DM only: players in a session can't use it and never see it.</p>
 <p>Click a pawn to see from it, or click an empty cell to see from there as if a pawn stood on it. Sight is from the center of the cell. Everything visible is tinted and everything else is dimmed. Walls, closed and locked doors, and the edge of the floor block sight; open doors and stairs do not. Objects are ignored, since some block and some do not, so judge those yourself.</p>
+<p>The <b>sight: door padding</b> setting removes extra wall on each side of an open door (in inches, default 0), so pawns can peek around corners. It never goes past the wall's corner or a closed door.</p>
 <p>Drag the pawn with the tool to move it for real, and the sight follows as you drag, which makes it easy to find where a character needs to stand. Hover over any cell for a line to it, labelled clear, 1 pawn in the way, 2 pawns in the way, blocked or out of range.</p>
 <p>The <b>range</b> slider (or the box under it) sets how far the pawn can see, from 5 to 240 feet; <kbd>Shift</kbd>+scroll changes it too. Opening a door, moving a pawn or undoing updates the view straight away. <kbd>Esc</kbd> or switching tools clears it.</p>
 <h3>Pawns in the way</h3>
@@ -440,7 +441,7 @@
 
 <!-- ================================================================ -->
 <h2 id="settings">Settings and hotkeys</h2>
-<p>File → Settings covers how the map looks and behaves: grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, the door wall gap, pawn status gap and turn timers, the measure and sight colors, the dim color and darkness used for hidden floor and unseen areas, the default label text, the autosave interval and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the status gap and timer distance show a small pawn so you can see the result.</p>
+<p>File → Settings covers how the map looks and behaves: grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, the door wall gap, pawn status gap and turn timers, the measure and sight colors, the sight door padding, the dim color and darkness used for hidden floor and unseen areas, the default label text, the autosave interval and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the status gap and timer distance show a small pawn so you can see the result.</p>
 <p>If the map goes blank on a computer with a weak graphics card, turn on <b>draw with the CPU</b> (it needs a restart).</p>
 <p>Settings belong to the computer, not the campaign. They can be exported to a file and imported on another computer.</p>
 <p>Manage → Hotkeys changes every tool's letter, plus the zoom to fit, deploy last formation, pass turn and ping keys. Hotkeys can be letters, digits or punctuation keys.</p>

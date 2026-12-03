@@ -88,6 +88,8 @@ public partial class MainWindow
                 s => s.SightOpacity, (s, v) => s.SightOpacity = v),
             new(SetSightDim, SetSightDimError, ResetSightDim, 0, AppSettings.MaxSightDim,
                 s => s.SightDim, (s, v) => s.SightDim = v),
+            new(SetSightDoorPadding, SetSightDoorPaddingError, ResetSightDoorPadding, 0, AppSettings.MaxSightDoorPadding,
+                s => s.SightDoorPadding, (s, v) => s.SightDoorPadding = v),
         ];
         SetWallThicknessHint.Text = $"pixels, {AppSettings.MinWallThickness} to {AppSettings.MaxWallThickness}.";
         SetAutosaveHint.Text = $"minutes, 0 to {MaxAutosaveMinutes}. 0 turns autosave off.";
@@ -276,6 +278,7 @@ public partial class MainWindow
             else if (n.Box == SetDimOpacity) yield return (SetDimOpacitySlider, n);
             else if (n.Box == SetSightOpacity) yield return (SetSightOpacitySlider, n);
             else if (n.Box == SetSightDim) yield return (SetSightDimSlider, n);
+            else if (n.Box == SetSightDoorPadding) yield return (SetSightDoorPaddingSlider, n);
         }
     }
 

@@ -237,6 +237,10 @@ public sealed class AppSettings
     public const int MaxSightOpacity = 100;
     [JsonPropertyName("sight_dim")] public int SightDim { get; set; } = 40;
     public const int MaxSightDim = 100;
+    // inches of wall removed on each side of an open door for the sight tool,
+    // so pawns can peek around corners. stops at the wall's end
+    [JsonPropertyName("sight_door_padding_in")] public int SightDoorPadding { get; set; } = 0;
+    public const int MaxSightDoorPadding = 100;
 
     // Autosave interval in minutes; 0 = autosave off. Writes to
     // maps/autosaves/ with a standardized name (index + datetime stamp).
@@ -462,6 +466,7 @@ public sealed class AppSettings
         s.DimOpacity = Math.Clamp(s.DimOpacity, 0, MaxDimOpacity);
         s.SightOpacity = Math.Clamp(s.SightOpacity, 0, MaxSightOpacity);
         s.SightDim = Math.Clamp(s.SightDim, 0, MaxSightDim);
+        s.SightDoorPadding = Math.Clamp(s.SightDoorPadding, 0, MaxSightDoorPadding);
         if (string.IsNullOrWhiteSpace(s.DefaultLabelText)) s.DefaultLabelText = defaults.DefaultLabelText;
         // hotkeys: only known tools, each a letter a to z or one of the
         // ExtraHotkeys (what the hotkeys menu allows); anything else falls

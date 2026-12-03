@@ -124,13 +124,15 @@ public sealed partial class MapCanvas
     private SightResult? SightNow()
     {
         if (ViewerCell() is not CellKey viewer) return null;
-        long print = Sight.Fingerprint(Document);
+        // the door padding changes the blockers, so it is part of the key
+        int padInches = Math.Clamp(Settings.SightDoorPadding, 0, AppSettings.MaxSightDoorPadding);
+        long print = unchecked(Sight.Fingerprint(Document) * 131 + padInches);
         bool drag = _pawnDragging && _pawnDragPawn is not null;
         var key = (print, viewer, _sightFeet, drag, drag ? _pawnDragStart : default);
         if (_sightCache is not null && _sightKey == key) return _sightCache;
 
         if (_sightSegs is not { } cached || cached.print != print)
-            _sightSegs = (print, Sight.Blockers(Document));
+            _sightSegs = (print, Sight.Blockers(Document, padInches / 60.0));
         var segs = _sightSegs.Value.segs;
         double ox = viewer.X + 0.5, oy = viewer.Y + 0.5, r = SightRangeCells;
         var near = Sight.Near(segs, ox, oy, r);

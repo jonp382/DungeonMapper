@@ -461,6 +461,18 @@
                                             <TextBox x:Name="SetSightDim" Grid.Column="2" Classes="field number" />
                                             <Button x:Name="ResetSightDim" Grid.Column="3" Classes="btn quiet" Content="reset" />
                                         </Grid>
+                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Classes="body" Text="sight: door padding" />
+                                                <TextBlock Classes="hint" Text="how much extra wall to remove on each side of an open door, so pawns can peek around corners. inches, 0 to 100." />
+                                                <TextBlock x:Name="SetSightDoorPaddingError" Classes="refusal" IsVisible="False" />
+                                            </StackPanel>
+                                            <Slider x:Name="SetSightDoorPaddingSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                    SmallChange="1" LargeChange="12" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
+                                            <TextBox x:Name="SetSightDoorPadding" Grid.Column="2" Classes="field number" />
+                                            <Button x:Name="ResetSightDoorPadding" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
 

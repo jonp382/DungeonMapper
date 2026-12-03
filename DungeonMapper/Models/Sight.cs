@@ -32,7 +32,9 @@ public static class Sight
 
     /// every blocking segment on the map. axis aligned pieces on one line are
     /// merged so long walls are one segment (fewer rays, and no seams).
-    public static List<SightSegment> Blockers(MapDocument d)
+    /// doorPad (cells) widens every open door's gap on each side along its
+    /// wall, stopping at the wall's end, a wall joining it, or a closed door.
+    public static List<SightSegment> Blockers(MapDocument d, double doorPad = 0)
     {
         // axis aligned pieces in half cell steps: horizontal on line y from x
         // to x+1 (half units), vertical the same
@@ -83,19 +85,36 @@ public static class Sight
         hor.RemoveWhere(h => openHalves.Contains((true, h.line, h.at)));
         ver.RemoveWhere(v => openHalves.Contains((false, v.line, v.at)));
 
+        // runs in cells, by orientation and line (half units)
+        var runs = new Dictionary<(bool horizontal, int line), List<(double a, double b)>>();
+        foreach (var (line, rs) in Runs(hor)) runs[(true, line)] = rs.Select(r => (r.a / 2.0, r.b / 2.0)).ToList();
+        foreach (var (line, rs) in Runs(ver)) runs[(false, line)] = rs.Select(r => (r.a / 2.0, r.b / 2.0)).ToList();
+        if (doorPad > Eps) PadDoors(d, doorPad, runs, hor, ver);
+
         var segs = new List<SightSegment>();
-        foreach (var (line, runs) in Runs(hor))
-            foreach (var (a, b) in runs) segs.Add(new SightSegment(a / 2.0, line / 2.0, b / 2.0, line / 2.0));
-        foreach (var (line, runs) in Runs(ver))
-            foreach (var (a, b) in runs) segs.Add(new SightSegment(line / 2.0, a / 2.0, line / 2.0, b / 2.0));
+        foreach (var ((horizontal, line), rs) in runs)
+            foreach (var (a, b) in rs)
+                segs.Add(horizontal ? new SightSegment(a, line / 2.0, b, line / 2.0) : new SightSegment(line / 2.0, a, line / 2.0, b));
 
         // angled walls, with gaps for open doors (one cell wide at T)
         foreach (var w in d.AngledWalls)
         {
             double dx = w.Bx - w.Ax, dy = w.By - w.Ay, len = Math.Sqrt(dx * dx + dy * dy);
             if (len < Eps) continue;
-            var gaps = d.GetAngledDoors(w).Where(o => o.State == DoorState.Open)
-                .Select(o => (lo: Math.Max(0, o.T - 0.5), hi: Math.Min(len, o.T + 0.5)))
+            var doors = d.GetAngledDoors(w);
+            var gaps = doors.Where(o => o.State == DoorState.Open)
+                .Select(o =>
+                {
+                    // padding stops at the next closed door along the wall
+                    double lo = o.T - 0.5 - doorPad, hi = o.T + 0.5 + doorPad;
+                    foreach (var c in doors)
+                    {
+                        if (c.State == DoorState.Open) continue;
+                        if (c.T < o.T) lo = Math.Max(lo, Math.Min(o.T - 0.5, c.T + 0.5));
+                        else hi = Math.Min(hi, Math.Max(o.T + 0.5, c.T - 0.5));
+                    }
+                    return (lo: Math.Max(0, lo), hi: Math.Min(len, hi));
+                })
                 .OrderBy(g => g.lo).ToList();
             double from = 0;
             foreach (var (lo, hi) in gaps)
@@ -120,6 +139,83 @@ public static class Sight
                         segs.Add(new SightSegment(ax, ay, bx, by));
                 }
         return segs;
+    }
+
+    // widens open edge and vertex doors along their line. each door's gap
+    // grows by pad on both sides, cut from the run touching it, but never past
+    // a vertex where another wall (or floor edge) meets the line, nor into a
+    // closed door, so one door never opens a neighbouring room's wall
+    private static void PadDoors(MapDocument d, double pad,
+        Dictionary<(bool horizontal, int line), List<(double a, double b)>> runs,
+        HashSet<(int line, int at)> hor, HashSet<(int line, int at)> ver)
+    {
+        var open = new List<(bool h, int line, double lo, double hi)>();
+        var closed = new List<(bool h, int line, double lo, double hi)>();
+        foreach (var (key, door) in d.Doors)
+        {
+            if (!d.Walls.TryGetValue(key, out bool on) || !on) continue;
+            int x = key.Cell.X, y = key.Cell.Y;
+            var g = key.Side == Side.North ? (true, y * 2, (double)x, x + 1.0) : (false, (x + 1) * 2, (double)y, y + 1.0);
+            (door.State == DoorState.Open ? open : closed).Add(g);
+        }
+        foreach (var (k, door) in d.VertexDoors)
+        {
+            var g = k.Horizontal ? (true, k.Y * 2, k.X - 0.5, k.X + 0.5) : (false, k.X * 2, k.Y - 0.5, k.Y + 0.5);
+            (door.State == DoorState.Open ? open : closed).Add(g);
+        }
+
+        // a wall of the other orientation touches vertex v on this line
+        bool Joint(bool h, int line, int v)
+        {
+            var other = h ? ver : hor;
+            return other.Contains((v * 2, line - 1)) || other.Contains((v * 2, line));
+        }
+
+        var cuts = new Dictionary<(bool, int), List<(double lo, double hi)>>();
+        foreach (var (h, line, lo, hi) in open)
+        {
+            if (!runs.TryGetValue((h, line), out var rs)) continue;
+            var list = cuts.TryGetValue((h, line), out var l) ? l : cuts[(h, line)] = new();
+            // toward lower coordinates, from the run ending at the gap
+            foreach (var (a, b) in rs)
+            {
+                if (Math.Abs(b - lo) > Eps) continue;
+                double limit = a;
+                for (int v = (int)Math.Floor(lo + Eps); v > a + Eps; v--)
+                    if (Joint(h, line, v)) { limit = v; break; }
+                foreach (var c in closed)
+                    if (c.h == h && c.line == line && c.hi <= lo + Eps) limit = Math.Max(limit, c.hi);
+                if (lo - limit > Eps) list.Add((Math.Max(limit, lo - pad), lo));
+            }
+            // toward higher coordinates, from the run starting at the gap
+            foreach (var (a, b) in rs)
+            {
+                if (Math.Abs(a - hi) > Eps) continue;
+                double limit = b;
+                for (int v = (int)Math.Ceiling(hi - Eps); v < b - Eps; v++)
+                    if (Joint(h, line, v)) { limit = v; break; }
+                foreach (var c in closed)
+                    if (c.h == h && c.line == line && c.lo >= hi - Eps) limit = Math.Min(limit, c.lo);
+                if (limit - hi > Eps) list.Add((hi, Math.Min(limit, hi + pad)));
+            }
+        }
+
+        foreach (var (k, list) in cuts)
+        {
+            if (list.Count == 0) continue;
+            var left = new List<(double a, double b)>();
+            foreach (var (a, b) in runs[k])
+            {
+                double from = a;
+                foreach (var (lo, hi) in list.Where(c => c.hi > a + Eps && c.lo < b - Eps).OrderBy(c => c.lo))
+                {
+                    if (lo > from + Eps) left.Add((from, lo));
+                    from = Math.Max(from, hi);
+                }
+                if (b > from + Eps) left.Add((from, b));
+            }
+            runs[k] = left;
+        }
     }
 
     private static SightSegment Piece(AngledWall w, double dx, double dy, double len, double from, double to)

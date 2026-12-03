@@ -144,6 +144,7 @@ The sight tool shows everything a pawn can see. It is for the DM only: players i
 - Click a pawn to see from it. Click an empty cell to see from there, as if a pawn stood on it. Sight is from the center of the cell.
 - What it can see is tinted **green**. Behind one pawn is **orange** (you can shoot over one pawn), behind two or more is **red**. Every pawn counts, whoever's side it is on. The shading is exact, so a cell that is partly visible is partly shaded.
 - Walls, closed and locked doors (DM only doors too) and the edge of the floor block sight. Open doors and stairs do not. Objects are ignored: some block and some do not, so judge those yourself.
+- The **sight: door padding** setting removes extra wall on each side of an open door (in inches, default 0), so pawns can peek around corners. It never goes past the wall's corner or a closed door.
 - Everything it can not see is dimmed.
 - Hover over a cell for a line to its center, labelled clear, 1 pawn in the way, 2 pawns in the way, blocked or out of range.
 - Drag a pawn with the tool to move it (one undo step, like the select tool). The sight follows the pawn while you drag, so you can find where it needs to stand.
@@ -186,4 +187,4 @@ The DM can host a session for players on the same network (home wifi or LAN). Pl
 
 ## Settings
 
-The settings menu covers grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, how much wall is cleared next to a door, the sight tool's colors and dimming, whether to draw with the CPU instead of the graphics card (for a computer where the map goes blank; needs a restart and is never exported), the default label text, the autosave interval and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the pawn status gap and timer distance show a small pawn so you can see the result. Settings belong to the app, not to a campaign, and can be exported to a file and imported again on another computer.
+The settings menu covers grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, how much wall is cleared next to a door, the sight tool's colors, dimming and door padding, whether to draw with the CPU instead of the graphics card (for a computer where the map goes blank; needs a restart and is never exported), the default label text, the autosave interval and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the pawn status gap and timer distance show a small pawn so you can see the result. Settings belong to the app, not to a campaign, and can be exported to a file and imported again on another computer.
