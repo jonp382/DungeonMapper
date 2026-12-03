@@ -7823,8 +7823,16 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(Texts().Contains("0 of 2 gone"), "combat tracker: undoing the tick unticks it");
         CallOn(w, "DoRedo"); CallOn(w, "DoRedo"); CallOn(w, "DoRedo"); CallOn(w, "DoRedo");
         Check(Texts().Contains("turn 2") && Texts().Contains("0 of 2 gone"), "combat tracker: redo goes forward again");
-        CallOn(w, "EndCombat");
-        Check(!tracker.IsVisible && md.Pawns.Values.All(p => !p.HasGone), "combat tracker: end combat hides it and clears the ticks");
+        // its own pass turn and end combat buttons, folded away with the list
+        List<Avalonia.Controls.Button> TrackerButtons() { tracker.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.Button>().ToList(); }
+        Avalonia.Controls.Button Btn(string label) => TrackerButtons().First(b => (b.Content as string) == label);
+        Btn("pass turn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(Texts().Contains("turn 3"), "combat tracker: its pass turn button passes the turn");
+        Btn("▾").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(!TrackerButtons().Any(b => (b.Content as string) is "pass turn" or "end combat"), "combat tracker: folding hides its buttons");
+        Btn("▸").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Btn("end combat").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(!tracker.IsVisible && md.Pawns.Values.All(p => !p.HasGone), "combat tracker: its end combat button ends it, hides it and clears the ticks");
     }
     catch (Exception ex) { Check(false, $"combat tracker: window test failed: {(ex.InnerException ?? ex)}"); }
     w.Close();

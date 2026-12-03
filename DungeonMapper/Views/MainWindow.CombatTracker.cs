@@ -18,7 +18,8 @@ namespace DungeonMapper.Views;
 // turns left, and a box ticked once it has gone this round. pass turn unticks
 // them all. a tick is Pawn.HasGone: saved with the map, one undo step each,
 // so undoing pass turn brings the ticks back. drag the title to move it, the
-// arrow folds it, a row click finds the pawn. DM only.
+// arrow folds it, a row click finds the pawn. pass turn and end combat
+// buttons sit under the list too (and fold with it). DM only.
 public partial class MainWindow
 {
     private bool _trackerFolded;
@@ -79,6 +80,16 @@ public partial class MainWindow
             foreach (var ac in ActivePresets.AffiliationColors)
                 Group(ac.Name, AffDot(ac, 10), pawns.Where(p => AffOf(p) == ac.Name).ToList());
             Group("no affiliation", null, pawns.Where(p => !known.Contains(AffOf(p))).ToList());
+            // the same as the status bar's buttons; they fold away with the list
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(10, 0, 10, 8), HorizontalAlignment = HorizontalAlignment.Right };
+            var pass = Btn("pass turn", primary: true);
+            pass.Click += (_, _) => { PassTurn(); FocusCanvas(); };
+            var end = Btn("end combat");
+            end.Click += (_, _) => { EndCombat(); FocusCanvas(); };
+            bar.Children.Add(pass);
+            bar.Children.Add(end);
+            DockPanel.SetDock(bar, Dock.Bottom);
+            dock.Children.Add(bar);
             dock.Children.Add(new ScrollViewer
             {
                 Content = list,
