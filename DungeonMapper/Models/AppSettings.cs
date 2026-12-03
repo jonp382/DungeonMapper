@@ -266,6 +266,8 @@ public sealed class AppSettings
     // memory). read once at startup (Program.Main), so a change needs a
     // restart. belongs to this machine: not exported, kept on import
     [JsonPropertyName("cpu_renderer")] public bool CpuRenderer { get; set; } = false;
+    // ask GitHub for the latest release on startup (Views/MainWindow.Updates.cs)
+    [JsonPropertyName("check_updates_on_start")] public bool CheckUpdatesOnStart { get; set; } = true;
     [JsonPropertyName("join_name")] public string JoinName { get; set; } = "";
     [JsonPropertyName("join_address")] public string JoinAddress { get; set; } = "";
     [JsonPropertyName("join_port")] public int JoinPort { get; set; } = 0;

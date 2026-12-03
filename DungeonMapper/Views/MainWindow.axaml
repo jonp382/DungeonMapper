@@ -92,6 +92,7 @@
                         </MenuItem>
                         <MenuItem x:Name="MenuHelp" Header="_Help">
                             <MenuItem x:Name="MenuHelpArticle" Header="_Help Article" />
+                            <MenuItem x:Name="MenuCheckUpdates" Header="_Check for Updates" />
                             <MenuItem x:Name="MenuAbout" Header="_About DungeonMapper" />
                         </MenuItem>
                     </Menu>
@@ -506,6 +507,18 @@
                                             <TextBlock x:Name="SetCpuRendererNow" Classes="hint" />
                                         </StackPanel>
                                         <CheckBox x:Name="SetCpuRenderer" Grid.Column="1" Classes="toggle" Content="CPU" Margin="0,0,10,0" />
+                                    </Grid>
+                                </Border>
+
+                                <TextBlock Classes="section" Text="updates" />
+                                <Border Classes="group">
+                                    <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Classes="body" Text="check for updates on startup" />
+                                            <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                       Text="asks GitHub for the latest release a few seconds after the app opens and mentions a newer one in the status bar. nothing is ever downloaded or installed." />
+                                        </StackPanel>
+                                        <CheckBox x:Name="SetCheckUpdates" Grid.Column="1" Classes="toggle" Content="check" Margin="0,0,10,0" />
                                     </Grid>
                                 </Border>
 

@@ -5,6 +5,8 @@ using Avalonia;
 if (args.Length > 0 && args[0] == "bench") { Bench.Run(); return 0; }
 
 int pass = 0, fail = 0;
+// building windows in tests must never ask GitHub for updates
+DungeonMapper.Views.MainWindow.StartupUpdateCheckAllowed = false;
 // statuses by name for test pawns, and a pawn's statuses as "a,b" (null = none)
 List<PawnStatusEntry> S(params string[] names) => names.Select(n => new PawnStatusEntry { Name = n }).ToList();
 string? St(Pawn p) => p.Statuses.Count == 0 ? null : string.Join(",", p.Statuses.Select(x => x.Name));
@@ -7340,8 +7342,8 @@ try { Directory.Delete(imgDir, true); } catch { }
     try
     {
         var help = (Avalonia.Controls.MenuItem)t.GetField("MenuHelp", flags)!.GetValue(w)!;
-        Check(help.Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string).SequenceEqual(new[] { "_Help Article", "_About DungeonMapper" }),
-            "help: the Help menu has Help Article and About DungeonMapper");
+        Check(help.Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string).SequenceEqual(new[] { "_Help Article", "_Check for Updates", "_About DungeonMapper" }),
+            "help: the Help menu has Help Article, Check for Updates and About DungeonMapper");
         t.GetMethod("ShowAbout", flags)!.Invoke(w, null);
         var overlay = (Avalonia.Controls.Control)t.GetField("ModalOverlay", flags)!.GetValue(w)!;
         overlay.UpdateLayout();
@@ -7825,6 +7827,74 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(names.SequenceEqual(new[] { "Yara", "Zed", "Aaron", "Mona" }), $"pawn tool: heroes come first, then A to Z ({string.Join(", ", names)})");
     }
     catch (Exception ex) { Check(false, $"pawn tool heroes: test failed: {(ex.InnerException ?? ex)}"); }
+    w.Close();
+}
+
+// --- update check ---
+{
+    Check(UpdateCheck.Parse("v1.6.0") == new Version(1, 6, 0, 0) && UpdateCheck.Parse("1.6") == new Version(1, 6, 0, 0)
+        && UpdateCheck.Parse("v1.6.0+30d80b0abc") == new Version(1, 6, 0, 0) && UpdateCheck.Parse("v2.0.1-beta") == new Version(2, 0, 1, 0),
+        "update check: versions parse without the v, the commit or a suffix");
+    Check(UpdateCheck.Parse("") is null && UpdateCheck.Parse("latest") is null && UpdateCheck.Parse(null) is null, "update check: things that are not versions do not parse");
+    Check(UpdateCheck.IsNewer("v1.10.0", "v1.9.3") && !UpdateCheck.IsNewer("v1.6.0", "v1.6.0+abc") && !UpdateCheck.IsNewer("v1.5.2", "v1.6.0")
+        && !UpdateCheck.IsNewer("v1.6", "v1.6.0") && !UpdateCheck.IsNewer("nonsense", "v1.0.0") && UpdateCheck.IsNewer("v1.6.1", "v1.6.0"),
+        "update check: newer compares numbers (1.10 > 1.9), a local build of the same tag is not behind");
+    Check(UpdateCheck.ReleasePage("v1.6.1") == "https://github.com/jonp382/DungeonMapper/releases/tag/v1.6.1" && UpdateCheck.ReleasePage("v1.6.1/../../evil") is null,
+        "update check: the release page link is built here, only for a version tag");
+    var reply = UpdateCheck.ParseReply("{\"tag_name\":\"v1.7.0\",\"html_url\":\"https://example.com/elsewhere\",\"body\":\" notes here \",\"assets\":[{\"browser_download_url\":\"https://x/y.exe\"}]}");
+    Check(reply is { Tag: "v1.7.0", Notes: "notes here" } && reply.PageUrl == "https://github.com/jonp382/DungeonMapper/releases/tag/v1.7.0",
+        "update check: the reply gives the tag and notes; the link is the release page, never the reply's own url or a download");
+    Check(UpdateCheck.ParseReply("{\"tag_name\":\"nightly\"}") is null && UpdateCheck.ParseReply("[]") is null, "update check: a reply without a version tag is not used");
+    Check(AppSettings.Default().CheckUpdatesOnStart, "update check: the startup check is on by default");
+
+    var t = typeof(DungeonMapper.Views.MainWindow);
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
+    var w = new DungeonMapper.Views.MainWindow(); w.Show();
+    try
+    {
+        var fetch = t.GetField("_fetchLatest", flags)!;
+        var text = (Avalonia.Controls.TextBlock)FieldOf(w, "StatusText")!;
+        var overlay = (Avalonia.Controls.Control)FieldOf(w, "ModalOverlay")!;
+        int calls = 0;
+        fetch.SetValue(w, (Func<System.Threading.CancellationToken, Task<UpdateCheck.Latest>>)(_ =>
+            { calls++; return Task.FromResult(new UpdateCheck.Latest("v99.0.0", UpdateCheck.ReleasePage("v99.0.0")!, "- big things")); }));
+        // the quiet startup check: one status line when newer
+        ((Task)t.GetMethod("StartupUpdateCheck", flags)!.Invoke(w, null)!).Wait();
+        Check(calls == 1 && text.Text!.StartsWith("v99.0.0 is available") && text.Text.Contains("Help > Check for updates"), "update check: startup mentions a newer release in the status bar");
+        Check(!overlay.IsVisible, "update check: the startup check opens nothing");
+        // the window
+        t.GetMethod("ShowUpdates", flags)!.Invoke(w, null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        overlay.UpdateLayout();
+        var texts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? "").ToList();
+        var buttons = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.Button>().Where(b => b.IsVisible).Select(b => b.Content as string).ToList();
+        Check(overlay.IsVisible && texts.Contains("v99.0.0") && texts.Any(x => x.StartsWith("v99.0.0 is available")) && texts.Contains("- big things"),
+            "update check: the window shows the latest version, says it is newer and shows its notes");
+        Check(buttons.Contains("open release page") && !buttons.Any(b => b is not null && b.Contains("download")), "update check: one button to the release page, nothing to download");
+        // same version: up to date. a failure: says so
+        t.GetMethod("CloseModals", flags)!.Invoke(w, null);
+        fetch.SetValue(w, (Func<System.Threading.CancellationToken, Task<UpdateCheck.Latest>>)(_ =>
+            Task.FromResult(new UpdateCheck.Latest("v0.0.1", UpdateCheck.ReleasePage("v0.0.1")!, ""))));
+        text.Text = "";
+        ((Task)t.GetMethod("StartupUpdateCheck", flags)!.Invoke(w, null)!).Wait();
+        Check(text.Text == "", "update check: startup says nothing when this is the latest");
+        t.GetMethod("ShowUpdates", flags)!.Invoke(w, null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        overlay.UpdateLayout();
+        texts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? "").ToList();
+        Check(texts.Contains("you have the latest version."), "update check: the window says when you have the latest");
+        t.GetMethod("CloseModals", flags)!.Invoke(w, null);
+        fetch.SetValue(w, (Func<System.Threading.CancellationToken, Task<UpdateCheck.Latest>>)(_ => throw new System.Net.Http.HttpRequestException("no connection")));
+        ((Task)t.GetMethod("StartupUpdateCheck", flags)!.Invoke(w, null)!).Wait();
+        Check(text.Text == "", "update check: startup stays quiet when offline");
+        t.GetMethod("ShowUpdates", flags)!.Invoke(w, null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        overlay.UpdateLayout();
+        texts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? "").ToList();
+        Check(texts.Any(x => x.StartsWith("could not check: no connection")), "update check: the window says why it could not check");
+    }
+    catch (Exception ex) { Check(false, $"update check: window test failed: {(ex.InnerException ?? ex)}"); }
     w.Close();
 }
 

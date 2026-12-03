@@ -167,6 +167,13 @@ public partial class MainWindow
             SettingChanged();
             RefreshSettings();
         };
+        SetCheckUpdates.IsCheckedChanged += (_, _) =>
+        {
+            if (_settingsLoading) return;
+            _settings.CheckUpdatesOnStart = SetCheckUpdates.IsChecked == true;
+            SettingChanged();
+            RefreshSettings();
+        };
         SetCpuRenderer.IsCheckedChanged += (_, _) =>
         {
             if (_settingsLoading) return;
@@ -255,6 +262,7 @@ public partial class MainWindow
         SetShowMinor.IsChecked = _settings.ShowMinorGrid;
         SetStatusTimersHover.IsChecked = _settings.StatusTimersOnHover;
         SetCpuRenderer.IsChecked = _settings.CpuRenderer;
+        SetCheckUpdates.IsChecked = _settings.CheckUpdatesOnStart;
         SetCpuRendererNow.Text = (Program.CpuRendering ? "currently using CPU rendering" : "currently using GPU rendering")
             + (_settings.CpuRenderer != Program.CpuRendering ? ". changes after a restart" : "");
         SetShowPermanentTimers.IsChecked = _settings.ShowPermanentTimers;

@@ -8,6 +8,8 @@ A desktop dungeon mapper for old-school tabletop games. Draw rooms, walls, doors
 
 For a full guide with a short video of every tool, open **Help → Help Article** in the app (it opens in your browser), or open [`help/index.html`](help/index.html) from this repository.
 
+**Updates:** a few seconds after it opens, the app asks GitHub for the latest release and, only if there is a newer one, says so in the status bar. **Help → Check for Updates** shows your version, the latest one and what changed, with a button that opens the release page. The app never downloads or installs anything; get the new version from the release page yourself. The startup check can be turned off in settings.
+
 Run the `DungeonMapper` program for your system (Windows or Linux). There is nothing to install, and the app keeps its maps and settings in folders next to the program.
 
 - **Pan:** right-click or middle-click and drag
@@ -193,4 +195,4 @@ The DM can host a session for players on the same network (home wifi or LAN). Pl
 
 ## Settings
 
-The settings menu covers grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, how much wall is cleared next to a door, the sight tool's colors, dimming and door padding, whether to draw with the CPU instead of the graphics card (for a computer where the map goes blank; needs a restart and is never exported), the default label text, the autosave interval, how much memory undo may use (oldest steps are dropped past it, 250 MB by default) and when undo asks first, and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the pawn status gap and timer distance show a small pawn so you can see the result. Settings belong to the app, not to a campaign, and can be exported to a file and imported again on another computer.
+The settings menu covers grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, how much wall is cleared next to a door, the sight tool's colors, dimming and door padding, whether to draw with the CPU instead of the graphics card (for a computer where the map goes blank; needs a restart and is never exported), the default label text, the autosave interval, how much memory undo may use (oldest steps are dropped past it, 250 MB by default) and when undo asks first, whether to check for updates on startup, and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the pawn status gap and timer distance show a small pawn so you can see the result. Settings belong to the app, not to a campaign, and can be exported to a file and imported again on another computer.
