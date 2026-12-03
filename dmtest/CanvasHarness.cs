@@ -45,7 +45,7 @@ public sealed class CanvasHarness : IDisposable
         Canvas = new MapCanvas();
         Canvas.Document = Doc;
         Canvas.StatusMessage += s => Statuses.Add(s);
-        Canvas.ActionCompleted += () => CommitCount++;
+        Canvas.ActionCompleted += _ => CommitCount++;
         _window = new Window { Content = Canvas };
         _window.Show();
         _window.ApplyTemplate();

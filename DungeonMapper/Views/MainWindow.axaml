@@ -515,6 +515,30 @@
                                     </Grid>
                                 </Border>
 
+                                <TextBlock Classes="section" Text="undo" />
+                                <Border Classes="group">
+                                    <StackPanel>
+                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Classes="body" Text="undo memory" />
+                                                <TextBlock x:Name="SetUndoMemoryHint" Classes="hint" TextWrapping="Wrap" />
+                                                <TextBlock x:Name="SetUndoMemoryError" Classes="refusal" IsVisible="False" />
+                                            </StackPanel>
+                                            <TextBox x:Name="SetUndoMemory" Grid.Column="1" Classes="field number" />
+                                            <Button x:Name="ResetUndoMemory" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                        </Grid>
+                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Classes="body" Text="ask before undoing old changes" />
+                                                <TextBlock Classes="hint" TextWrapping="Wrap" Text="minutes, 0 to 999. undo and redo ask first when a change is at least this old. 0 never asks." />
+                                                <TextBlock x:Name="SetUndoAskError" Classes="refusal" IsVisible="False" />
+                                            </StackPanel>
+                                            <TextBox x:Name="SetUndoAsk" Grid.Column="1" Classes="field number" />
+                                            <Button x:Name="ResetUndoAsk" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
                                 <TextBlock Classes="section" Text="images" />
                                 <Border Classes="group">
                                     <Grid Classes="setting" ColumnDefinitions="*,Auto,58">

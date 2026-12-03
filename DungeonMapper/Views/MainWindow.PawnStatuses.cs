@@ -53,7 +53,7 @@ public partial class MainWindow
             return;
         }
         pawn.Statuses = list;
-        ActiveHistory.Commit(_doc);
+        CommitStep(PanelLibrary.Find(pawn.TemplateId) is { } named ? $"{PawnName(named)} statuses: {StatusNames(pawn)}" : "change statuses");
         Canvas.Refresh();
     }
 

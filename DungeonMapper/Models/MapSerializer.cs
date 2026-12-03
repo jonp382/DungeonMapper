@@ -467,6 +467,10 @@ public static class MapSerializer
     public static string ToJson(MapDocument doc)
         => JsonSerializer.Serialize(ToDto(doc), DmJson.Default.MapFileDto);
 
+    /// unindented, for the undo timeline (less memory). FromJson reads it
+    public static string ToCompactJson(MapDocument doc)
+        => JsonSerializer.Serialize(ToDto(doc), DmJsonCompact.Default.MapFileDto);
+
     private static PawnDto PawnToDto(CellKey c, Pawn p) => new PawnDto
     {
         Cell = Key(c),

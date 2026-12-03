@@ -230,6 +230,7 @@ public partial class MainWindow
             };
             Canvas.Refresh();
             if (part == Part.Doors && Canvas.Mode == ToolMode.Door) PopulatePanel(ToolMode.Door);
+            CommitCampaignStep($"import {added} {PartLabel(part)}");
             if (part != Part.Doors) PawnsChanged();
             PresetImportReturn(part);
             SetStatus($"imported {added} {PartLabel(part)}", StatusKind.Success);

@@ -115,7 +115,8 @@ public sealed partial class MapCanvas : Control
         return s;
     }
 
-    public event Action? ActionCompleted;
+    /// an edit finished: the owner records an undo step with this name
+    public event Action<string>? ActionCompleted;
     public event Action<IDoorConfig>? DoorConfigRequested;
     public event Action<Stair>? StairConfigRequested;
     public event Action<MapLabel>? LabelConfigRequested;
@@ -129,6 +130,7 @@ public sealed partial class MapCanvas : Control
     public StatusKind LastStatusKind { get; private set; }
     private void Status(string text, StatusKind kind = StatusKind.Info)
     {
+        if (kind is StatusKind.Info or StatusKind.Success) _stepName = text;
         LastStatusKind = kind;
         StatusMessage?.Invoke(text);
     }
@@ -1801,6 +1803,18 @@ public sealed partial class MapCanvas : Control
         return best is null ? null : (best.Value, bestT);
     }
 
+    // the undo step's name: the last status line of this action (what it
+    // did, e.g. "moved pawn to (3, 4)"), else the tool's name
+    private string? _stepName;
+    private string StepName()
+    {
+        var n = _stepName;
+        _stepName = null;
+        if (string.IsNullOrWhiteSpace(n)) return $"{Mode.ToString().ToLowerInvariant()} tool";
+        int cut = n.IndexOf(" (ctrl+z", StringComparison.OrdinalIgnoreCase);
+        return cut > 0 ? n[..cut] : n;
+    }
+
     private void Commit()
     {
         // the preview is a throwaway copy: nothing done to it is an edit
@@ -1813,7 +1827,7 @@ public sealed partial class MapCanvas : Control
             return;
         }
         if (_preview is not null) { _preview = PlayerView.Build(_document); InvalidateVisual(); return; }
-        ActionCompleted?.Invoke();
+        ActionCompleted?.Invoke(StepName());
         InvalidateVisual();
     }
 
@@ -2005,6 +2019,7 @@ public sealed partial class MapCanvas : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        _stepName = null; // a new action: an older status line is not its name
         var props = e.GetCurrentPoint(this).Properties;
 
         if (props.IsRightButtonPressed || props.IsMiddleButtonPressed)

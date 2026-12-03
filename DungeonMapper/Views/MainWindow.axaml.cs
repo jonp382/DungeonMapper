@@ -22,25 +22,11 @@ public partial class MainWindow : Window
 {
     private MapProject _project = new();
     private MapDocument _doc => _project.Active;
-    // per-map undo/redo: one History per MapEntry, keyed by reference. The old
-    // single shared History was re-Initialize'd on every map switch, wiping the
-    // snapshots of the map you left (symptom: switching maps loses undo history).
-    // keyed by entry, not index: RemoveMap shifts indices.
-    private readonly Dictionary<MapEntry, History> _histories = new();
-    private History HistoryFor(MapEntry e)
-    {
-        if (!_histories.TryGetValue(e, out var h))
-        {
-            h = new History();
-            h.Initialize(e.Doc);
-            _histories[e] = h;
-        }
-        return h;
-    }
-    private History ActiveHistory => HistoryFor(_project.Maps[_project.ActiveIndex]);
+    // undo and redo are campaign-wide: Views/MainWindow.Undo.cs
 
-    // removes a hero from every map but keep. each map that loses it gets its
-    // own undo step. returns one removed copy, null when there was none
+    // removes a hero from every map but keep. the maps that lose it are part
+    // of the placing action's undo step (_alsoTouched). returns one removed
+    // copy, null when there was none
     private Pawn? TakeHeroFromMapsExcept(MapDocument keep, string id)
     {
         Pawn? taken = null;
@@ -50,7 +36,7 @@ public partial class MainWindow : Window
             var cells = m.Doc.Pawns.Where(kv => kv.Value.TemplateId == id).Select(kv => kv.Key).ToList();
             if (cells.Count == 0) continue;
             foreach (var c in cells) { taken ??= m.Doc.Pawns[c]; m.Doc.Pawns.Remove(c); }
-            HistoryFor(m).Commit(m.Doc);
+            _alsoTouched.Add(m.Doc);
         }
         return taken;
     }
@@ -130,7 +116,9 @@ public partial class MainWindow : Window
         if (AppSettings.LegacyPresets() is { } legacy)
             _presets[_project] = CampaignPresets.ForCampaign(legacy);
         SyncCampaign();
-        HistoryFor(_project.Maps[0]); // snapshot the starting map at startup
+        ResetTimeline(); // the undo timeline starts at the campaign as opened
+        // a click anywhere ends a typing or color step before what it starts
+        AddHandler(PointerPressedEvent, (_, _) => FlushEdit(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 
         // hotbar icons. tools without a png yet get a drawn placeholder.
         SetIcon(ToolSelect, PngIcon("DMSelect"));
@@ -265,9 +253,9 @@ public partial class MainWindow : Window
         };
         _autosaveTimer.Start();
 
-        Canvas.ActionCompleted += () =>
+        Canvas.ActionCompleted += name =>
         {
-            ActiveHistory.Commit(_doc);
+            CommitStep(name);
             RefreshMaps();
             RefreshToolInfo();
         };
@@ -355,6 +343,7 @@ public partial class MainWindow : Window
         {
             // esc on the exit prompt is cancel, never no
             if (ModalOverlay.IsVisible && _modalKind == "exit") { CloseExitPrompt(); e.Handled = true; return; }
+            if (ModalOverlay.IsVisible && _modalKind == "undo") { AnswerStep(false); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind is "close-doors" or "add-status" or "delete-region" or "about") { CloseModals(); FocusCanvas(); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind is "host" or "join") { CloseModals(); FocusCanvas(); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind == "objects") { CloseManage(); e.Handled = true; return; }
@@ -542,6 +531,7 @@ public partial class MainWindow : Window
     private void CloseModals()
     {
         FlushSettings();
+        if (_modalKind == "undo") AnswerStep(false);
         if (_modalKind == "join") StopBrowsing();
         ModalOverlay.IsVisible = false;
         _modalKind = null;
@@ -596,13 +586,11 @@ public partial class MainWindow : Window
         _suppressMapSelect = false;
     }
 
-    // Switches the canvas to a map by index. History is per-map, so switching
-    // preserves each map's undo/redo stack.
+    // Switches the canvas to a map by index. Switching is not an undo step.
     private void SwitchMap(int index)
     {
         _project.SetActive(index);
         Canvas.Document = _doc;
-        HistoryFor(_project.Maps[index]); // snapshot at switch time, not first commit
         // keep the armed selection + clipboard so cross-map move and cut/paste
         // work: select on map1, switch to map2, click the destination.
         Canvas.AutoFit();
@@ -621,7 +609,7 @@ public partial class MainWindow : Window
         string name = _project.UniqueName($"Map {_project.Maps.Count + 1}");
         _project.AddMap(name);
         Canvas.Document = _doc;
-        HistoryFor(_project.Maps[^1]); // snapshot the new map at add time
+        CommitCampaignStep($"add map {name}");
         Canvas.ClearSelection();
         Canvas.ResetClipboard(); // new empty map: a cut from the old map must not paste/delete here
         Canvas.AutoFit();
@@ -632,36 +620,6 @@ public partial class MainWindow : Window
         SetStatus($"added {name}");
         Canvas.Refresh();
         FocusCanvas();
-    }
-
-    private void DoUndo()
-    {
-        FlushPendingEdits();
-        var snap = ActiveHistory.Undo();
-        if (snap is null) { SetStatus("nothing to undo", StatusKind.Warning); return; }
-        _doc.ApplyFrom(snap);
-        Canvas.Refresh();
-        PawnViewsChanged();
-        RefreshDoorPresets();
-        RefreshMaps();
-        RefreshToolInfo();
-        ReopenConfigView();
-        SetStatus("undo");
-    }
-
-    private void DoRedo()
-    {
-        FlushPendingEdits();
-        var snap = ActiveHistory.Redo();
-        if (snap is null) { SetStatus("nothing to redo", StatusKind.Warning); return; }
-        _doc.ApplyFrom(snap);
-        Canvas.Refresh();
-        PawnViewsChanged();
-        RefreshDoorPresets();
-        RefreshMaps();
-        RefreshToolInfo();
-        ReopenConfigView();
-        SetStatus("redo");
     }
 
     private async void SaveMap() => await SaveMapAsync();
@@ -764,8 +722,7 @@ public partial class MainWindow : Window
             // campaign, so the first save asks where to put the new campaign.
             _currentMapPath = kind == SaveFileKind.Campaign ? path : null;
             Canvas.Document = _doc;
-            _histories.Clear(); // fresh project = fresh entries
-            HistoryFor(_project.Maps[_project.ActiveIndex]); // snapshot loaded state
+            ResetTimeline(); // a loaded campaign starts its own undo timeline
             Canvas.ClearSelection();
             Canvas.ResetClipboard(); // loaded project replaces all maps; old cut sources are stale
             Canvas.AutoFit();
@@ -929,7 +886,7 @@ public partial class MainWindow : Window
             ActiveLibrary.Remove(t.Id);
             if (Canvas.ArmedPawn == t) Canvas.ArmedPawn = null;
             if (_manageEditId == t.Id) _manageEditId = null;
-            PawnsChanged();
+            PawnsChanged($"delete pawn {PawnName(t)}");
             RefreshManageModal();
             // a side panel still showing the deleted pawn goes back to the tool panel
             if (Canvas.Mode == ToolMode.Pawn) BuildPawnPanel(); else PopulatePanel(Canvas.Mode);
@@ -981,7 +938,7 @@ public partial class MainWindow : Window
                     if (!t.ColorOverride) t.ApplyAffiliationDefaults();
                 }
             ActivePresets.AffiliationColors.Remove(ac);
-            PawnsChanged();
+            PawnsChanged($"delete affiliation {ac.Name}");
             ShowPawnManagement();
         }
 
@@ -1022,7 +979,7 @@ public partial class MainWindow : Window
                 foreach (var p in m.Doc.Pawns.Values)
                     p.Statuses.RemoveAll(s => s.Name == st.Name);
             ActivePresets.PawnStatuses.Remove(st);
-            PawnsChanged();
+            PawnsChanged($"delete status {st.Name}");
             ShowPawnManagement();
         }
 

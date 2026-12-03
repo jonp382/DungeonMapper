@@ -85,7 +85,7 @@ public partial class MainWindow
         void Show() => ToolPanel.SetBadge(get(), () =>
         {
             set(!get());
-            ActiveHistory.Commit(_doc);
+            CommitStep(get() ? "hide from players" : "show to players");
             Canvas.Refresh();
             Show();
             FocusCanvas();
@@ -96,7 +96,7 @@ public partial class MainWindow
     // after a delete: one undo step, every count follows, back to the tool view
     private void AfterDelete(string what)
     {
-        ActiveHistory.Commit(_doc);
+        CommitStep($"delete {what}");
         Canvas.Refresh();
         PawnViewsChanged();
         RefreshDoorPresets();
@@ -132,7 +132,7 @@ public partial class MainWindow
             {
                 if (t == door.Type) return;
                 door.Type = t;
-                ActiveHistory.Commit(_doc);
+                CommitStep($"door type {t}");
                 Canvas.Refresh();
                 RefreshDoorPresets();
                 ShowInfo();
@@ -147,7 +147,7 @@ public partial class MainWindow
                 var st = Enum.Parse<DoorState>(s, ignoreCase: true);
                 if (st == door.State) return;
                 door.State = st;
-                ActiveHistory.Commit(_doc);
+                CommitStep($"door {s}");
                 Canvas.Refresh();
                 FocusCanvas();
             },
@@ -194,7 +194,7 @@ public partial class MainWindow
                 var group = _doc.ConnectedStairs(cell);
                 if (group.All(s => s.Direction == target)) return;
                 foreach (var s in group) s.Direction = target;
-                ActiveHistory.Commit(_doc);
+                CommitStep($"stairs {v}");
                 Canvas.Refresh();
                 FocusCanvas();
             },
@@ -329,7 +329,7 @@ public partial class MainWindow
                 if (v == label.ClientEditable) return;
                 label.ClientEditable = v;
                 if (v && label.Id.Length == 0) label.Id = MapLabel.NewId();
-                ActiveHistory.Commit(_doc);
+                CommitStep(v ? "players can edit label" : "players can not edit label");
                 FocusCanvas();
             }, "players in a session can change and delete it");
             if (label.CreatedBy is { } who) ToolPanel.AddInfo($"made by {who} (a player)");
@@ -459,7 +459,7 @@ public partial class MainWindow
             titles.Children.Add(aff);
             Grid.SetColumn(titles, 1);
             head.Children.Add(titles);
-            var star = StarButton(t.Favorite, () => { t.Favorite = !t.Favorite; PawnsChanged(); ShowPawnInfo(pawn); }, 16);
+            var star = StarButton(t.Favorite, () => { t.Favorite = !t.Favorite; PawnsChanged($"{(t.Favorite ? "star" : "unstar")} {PawnName(t)}"); ShowPawnInfo(pawn); }, 16);
             star.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(star, 2);
             head.Children.Add(star);
@@ -512,7 +512,7 @@ public partial class MainWindow
             pawn.TemplateId = t.Id;
             // a hero stays one of a kind, the copies elsewhere go
             bool moved = t.Hero && Canvas.TakeHeroCopies(cell, t.Id) is not null;
-            ActiveHistory.Commit(_doc);
+            CommitStep($"change pawn to {PawnName(t)}");
             Canvas.Refresh();
             PawnViewsChanged();
             RefreshMaps();

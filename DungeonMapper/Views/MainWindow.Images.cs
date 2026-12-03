@@ -287,7 +287,7 @@ public partial class MainWindow
     private void CommitImage(MapImage im)
     {
         if (_client is not null) SendImageToHost(im);
-        else ActiveHistory.Commit(_doc);
+        else CommitStep($"edit image {im.FileName}");
         RefreshMaps();
     }
 }

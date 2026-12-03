@@ -72,6 +72,10 @@ public partial class MainWindow
                 s => s.WallThickness, (s, v) => s.WallThickness = v),
             new(SetAutosave, SetAutosaveError, ResetAutosave, 0, MaxAutosaveMinutes,
                 s => s.AutosaveMinutes, (s, v) => s.AutosaveMinutes = v),
+            new(SetUndoMemory, SetUndoMemoryError, ResetUndoMemory, AppSettings.MinUndoMemoryMb, AppSettings.MaxUndoMemoryMb,
+                s => s.UndoMemoryMb, (s, v) => s.UndoMemoryMb = v),
+            new(SetUndoAsk, SetUndoAskError, ResetUndoAsk, 0, AppSettings.MaxUndoAskMinutes,
+                s => s.UndoAskMinutes, (s, v) => s.UndoAskMinutes = v),
             new(SetFloorGridOpacity, SetFloorGridOpacityError, ResetFloorGridOpacity, 0, AppSettings.MaxFloorGridOpacity,
                 s => s.FloorGridOpacity, (s, v) => s.FloorGridOpacity = v),
             new(SetDoorWallGap, SetDoorWallGapError, ResetDoorWallGap, 0, AppSettings.MaxDoorWallGap,
@@ -225,6 +229,7 @@ public partial class MainWindow
     // puts every value from _settings into the controls and clears refusals
     private void RefreshSettings()
     {
+        RefreshUndoMemoryHint();
         _settingsLoading = true;
         foreach (var n in _numberSettings)
         {
@@ -311,6 +316,8 @@ public partial class MainWindow
 
     private void SettingChanged()
     {
+        ApplyUndoBudget();
+        RefreshUndoMemoryHint();
         Canvas.Refresh();
         MarkSetting();
         RefreshSettingPreviews();

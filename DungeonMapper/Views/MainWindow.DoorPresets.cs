@@ -150,6 +150,7 @@ public partial class MainWindow
         DoorColorHost.Content = ColorButton((t.R, t.G, t.B), c =>
         {
             t.R = c.r; t.G = c.g; t.B = c.b;
+            NoteEdit($"door type {t.Name} color");
             DoorPreview.Background = Rgb(c);
             Canvas.Refresh();
             RefreshDoorRows();
@@ -184,6 +185,7 @@ public partial class MainWindow
         ApplyDoorRename();
         ActivePresets.DoorTypes.Add(t);
         _doorSel = t;
+        CommitCampaignStep($"add door type {t.Name}");
         DoorSettingsChanged();
         DoorName.Focus();
         DoorName.SelectAll();
@@ -198,8 +200,8 @@ public partial class MainWindow
         RefreshDoorPresets();
     }
 
-    // renames the selected type and every door that uses it on every map,
-    // including the undo snapshots, so undo never brings back the old name
+    // renames the selected type and every door that uses it on every map, as
+    // one undo step (undo brings back the old name on the type and the doors)
     private void ApplyDoorRename()
     {
         var t = _doorSel;
@@ -218,19 +220,16 @@ public partial class MainWindow
             return;
         }
 
-        foreach (var m in _project.Maps)
-        {
-            m.Doc.RetypeDoors(from, to);
-            HistoryFor(m).Rewrite(d => d.RetypeDoors(from, to));
-        }
+        foreach (var m in _project.Maps) m.Doc.RetypeDoors(from, to);
         t.Name = to;
         if (Canvas.DefaultDoorType == from) Canvas.DefaultDoorType = to;
         SetStatus($"renamed door type '{from}' to '{to}'");
+        CommitCampaignStep($"rename door type {from} to {to}");
         DoorSettingsChanged();
     }
 
     // standard cannot go. doors of the deleted type become standard on every
-    // map, one undo step per affected map
+    // map, all one undo step
     private void DeleteSelectedDoorType()
     {
         var t = _doorSel;
@@ -239,14 +238,13 @@ public partial class MainWindow
 
         void doDelete()
         {
-            foreach (var m in _project.Maps)
-                if (m.Doc.RetypeDoors(t.Name, StandardDoor) > 0)
-                    HistoryFor(m).Commit(m.Doc);
+            foreach (var m in _project.Maps) m.Doc.RetypeDoors(t.Name, StandardDoor);
             if (Canvas.DefaultDoorType == t.Name) Canvas.DefaultDoorType = StandardDoor;
             int i = ActivePresets.DoorTypes.IndexOf(t);
             ActivePresets.DoorTypes.Remove(t);
             _doorSel = ActivePresets.DoorTypes.Count == 0 ? null : ActivePresets.DoorTypes[Math.Clamp(i, 0, ActivePresets.DoorTypes.Count - 1)];
             SetStatus($"deleted door type '{t.Name}'");
+            CommitCampaignStep($"delete door type {t.Name}");
             DoorSettingsChanged();
         }
 

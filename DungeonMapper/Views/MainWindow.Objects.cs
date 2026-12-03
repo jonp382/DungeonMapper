@@ -92,8 +92,13 @@ public partial class MainWindow
     }
 
     // after objects or object types change: map, legend, open menu
-    private void ObjectViewsChanged()
+    // after an edit to objects or their types. step names the undo step of a
+    // type edit (typing: one step after a pause); without one any change to
+    // the types still gets a step
+    private void ObjectViewsChanged(string? step = null, bool typing = false)
     {
+        if (step is null || typing) NoteEdit(step ?? "edit object types");
+        else CommitCampaignStep(step);
         Canvas.Refresh();
         RefreshObjectPanel();
         RefreshObjectManager();
@@ -251,7 +256,7 @@ public partial class MainWindow
         {
             if (!nameDirty) return;
             nameDirty = false;
-            if (_doc.Objects.Contains(obj)) { ActiveHistory.Commit(_doc); ObjectViewsChanged(); }
+            if (_doc.Objects.Contains(obj)) { CommitStep("rename object"); ObjectViewsChanged(); }
         }
         var nameBox = ToolPanel.AddText("name", obj.Name ?? "", v =>
         {
@@ -270,7 +275,7 @@ public partial class MainWindow
         {
             if (on == (obj.Look is null)) return;
             obj.Look = on ? null : (t?.Look ?? new ObjectLook()).Clone();
-            ActiveHistory.Commit(_doc);
+            CommitStep(on ? "object uses its type's look" : "object gets its own look");
             ObjectViewsChanged();
             ShowObjectInfo(obj);
         }, "off gives this object its own look. type look changes then leave it alone.");
@@ -281,7 +286,7 @@ public partial class MainWindow
             ToolPanel.AddButtonRaw(host);
             BuildLookEditor(host, own, obj.DisplayName(ActiveObjects),
                 changed: () => { icon.Child = ObjectIcon(own, 40); Canvas.Refresh(); },
-                commit: () => { if (_doc.Objects.Contains(obj)) { ActiveHistory.Commit(_doc); ObjectViewsChanged(); } });
+                commit: () => { if (_doc.Objects.Contains(obj)) { CommitStep("edit object look"); ObjectViewsChanged(); } });
         }
 
         AddDmOnlyCheck(() => obj.DmOnly, v => obj.DmOnly = v);
@@ -342,7 +347,7 @@ public partial class MainWindow
                     if (pick.Id != obj.TypeId && _doc.Objects.Contains(obj))
                     {
                         obj.TypeId = pick.Id;
-                        ActiveHistory.Commit(_doc);
+                        CommitStep($"change object to {ObjectName(pick)}");
                         ObjectViewsChanged();
                         SetStatus($"changed to {ObjectName(pick)}");
                     }
@@ -577,7 +582,7 @@ public partial class MainWindow
             _objEditId = t.Id;
             _objManageSearch = "";
             search.Text = "";
-            ObjectViewsChanged();
+            ObjectViewsChanged("add object type");
             SetStatus("added new object type");
         };
         AddCell(tools, add, 1);
@@ -713,7 +718,7 @@ public partial class MainWindow
         var bigName = Tx(ObjectName(t), "title");
         bigName.TextTrimming = TextTrimming.CharacterEllipsis;
         AddCell(head, bigName, 1);
-        AddCell(head, StarButton(t.Favorite, () => { t.Favorite = !t.Favorite; ObjectViewsChanged(); }, 18), 2);
+        AddCell(head, StarButton(t.Favorite, () => { t.Favorite = !t.Favorite; ObjectViewsChanged($"{(t.Favorite ? "star" : "unstar")} {ObjectName(t)}"); }, 18), 2);
         sp.Children.Add(head);
 
         sp.Children.Add(FieldLabel("name"));
@@ -722,6 +727,7 @@ public partial class MainWindow
         {
             if (t.Name == name.Text) return;
             t.Name = name.Text ?? "";
+            NoteEdit("rename object type");
             bigName.Text = ObjectName(t);
             preview.Child = ObjectIcon(t.Look, 56, ObjectName(t));
             Canvas.Refresh();
@@ -742,7 +748,7 @@ public partial class MainWindow
         sp.Children.Add(lookHost);
         BuildLookEditor(lookHost, t.Look, ObjectName(t),
             changed: () => { preview.Child = ObjectIcon(t.Look, 56, ObjectName(t)); Canvas.Refresh(); },
-            commit: () => { RefreshObjectPanel(); RefreshObjectList(); });
+            commit: () => { NoteEdit($"{ObjectName(t)} look"); RefreshObjectPanel(); RefreshObjectList(); });
 
         sp.Children.Add(FieldLabel("placed"));
         var perMap = _project.Maps.Select(m => (m.Name, n: m.Doc.Objects.Count(o => o.TypeId == t.Id))).ToList();
@@ -770,7 +776,7 @@ public partial class MainWindow
             c.Name = ObjectName(t) + " copy";
             ActiveObjects.Add(c);
             _objEditId = c.Id;
-            ObjectViewsChanged();
+            ObjectViewsChanged($"duplicate {ObjectName(t)}");
             SetStatus($"duplicated {ObjectName(t)}");
         };
         var del = Btn("delete", danger: true);
@@ -782,7 +788,7 @@ public partial class MainWindow
                 ActiveObjects.Remove(t.Id);
                 if (Canvas.ArmedObject == t) Canvas.ArmedObject = null;
                 _objEditId = null;
-                ObjectViewsChanged();
+                ObjectViewsChanged($"delete object type {ObjectName(t)}");
                 SetStatus($"deleted {ObjectName(t)}");
             }
             if (placed == 0) doDelete();
@@ -833,7 +839,7 @@ public partial class MainWindow
             int before = ActiveObjects.Types.Count;
             ActiveObjects.MergeAppend(types);
             int added = ActiveObjects.Types.Count - before;
-            ObjectViewsChanged();
+            ObjectViewsChanged(added == 1 ? "import 1 object type" : $"import {added} object types");
             SetStatus(types.Count == 0 ? "no object types in that file" : $"imported {Plural(added, "object type")}, {types.Count - added} already here", types.Count == 0 ? StatusKind.Warning : StatusKind.Success);
         }
         catch (Exception ex) { SetStatus($"import failed: {ex.Message}", StatusKind.Error); }

@@ -62,8 +62,10 @@ public partial class MainWindow
         var v = box.Text?.Trim();
         int idx = _project.Maps.IndexOf(entry);
         if (!commit || idx < 0 || string.IsNullOrEmpty(v) || v == entry.Name) return;
+        string was = entry.Name;
         entry.Name = _project.UniqueName(v, idx);
         SetStatus($"renamed to {entry.Name}");
+        CommitCampaignStep($"rename map {was} to {entry.Name}");
         RefreshMapList();
     }
 
@@ -209,6 +211,7 @@ public partial class MainWindow
     private void MoveMapRow(int from, int to)
     {
         _project.MoveMap(from, to);
+        CommitCampaignStep($"move map {_project.Maps[to].Name}");
         RefreshMapList();
         ShowMaps();
     }
@@ -221,12 +224,11 @@ public partial class MainWindow
         var keepActive = _project.Maps[_project.ActiveIndex];
         _project.RemoveMap(idx);
         if (!wasActive) _project.SetActive(_project.Maps.IndexOf(keepActive));
-        _histories.Remove(entry);
+        CommitCampaignStep($"delete map {entry.Name}");
         // the clipboard or selection may point into the deleted map
         Canvas.ClearSelection();
         Canvas.ResetClipboard();
         Canvas.Document = _doc;
-        HistoryFor(_project.Maps[_project.ActiveIndex]);
         if (wasActive) Canvas.AutoFit();
         RefreshMapList();
         SetStatus($"deleted {entry.Name}");
@@ -315,6 +317,7 @@ public partial class MainWindow
         if (added > 0)
         {
             ActiveLibrary.AdoptLegacyStatuses(_project.Maps.ConvertAll(m => m.Doc));
+            CommitCampaignStep(added == 1 ? $"import map {_project.Maps[firstNew].Name}" : $"import {added} maps");
             SyncCampaign();
             Canvas.InvalidateImageCache();
             SwitchMap(firstNew);

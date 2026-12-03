@@ -245,6 +245,12 @@ public sealed class AppSettings
     // Autosave interval in minutes; 0 = autosave off. Writes to
     // maps/autosaves/ with a standardized name (index + datetime stamp).
     [JsonPropertyName("autosave_minutes")] public int AutosaveMinutes { get; set; } = 0;
+    // campaign undo: how much memory the timeline may hold (oldest steps go
+    // first), and how old a step is before undo or redo asks (0 = never)
+    [JsonPropertyName("undo_memory_mb")] public int UndoMemoryMb { get; set; } = 250;
+    public const int MinUndoMemoryMb = 10, MaxUndoMemoryMb = 4000;
+    [JsonPropertyName("undo_ask_minutes")] public int UndoAskMinutes { get; set; } = 10;
+    public const int MaxUndoAskMinutes = 999;
 
     // the image tool's folder (Models/MapImages.cs), usually a shared drive.
     // per machine: a settings import keeps this machine's folder
@@ -458,6 +464,8 @@ public sealed class AppSettings
         s.GridDrawSpacing = Math.Clamp(s.GridDrawSpacing, 1, MaxGridSpacing);
         s.WallThickness = Math.Clamp(s.WallThickness, MinWallThickness, MaxWallThickness);
         s.AutosaveMinutes = Math.Clamp(s.AutosaveMinutes, 0, MaxAutosaveMinutes);
+        s.UndoMemoryMb = Math.Clamp(s.UndoMemoryMb, MinUndoMemoryMb, MaxUndoMemoryMb);
+        s.UndoAskMinutes = Math.Clamp(s.UndoAskMinutes, 0, MaxUndoAskMinutes);
         s.FloorGridOpacity = Math.Clamp(s.FloorGridOpacity, 0, MaxFloorGridOpacity);
         s.DoorWallGap = Math.Clamp(s.DoorWallGap, 0, MaxDoorWallGap);
         s.PawnStatusGap = Math.Clamp(s.PawnStatusGap, 0, MaxPawnStatusGap);

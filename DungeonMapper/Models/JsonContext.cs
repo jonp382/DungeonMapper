@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace DungeonMapper.Models;
@@ -15,3 +16,12 @@ namespace DungeonMapper.Models;
 [JsonSerializable(typeof(PresetsWire))]
 [JsonSerializable(typeof(DungeonMapper.Net.NetMessage))]
 internal partial class DmJson : JsonSerializerContext { }
+
+// unindented json for the undo timeline's parts (Models/CampaignParts.cs)
+[JsonSourceGenerationOptions(WriteIndented = false)]
+[JsonSerializable(typeof(MapFileDto))]
+[JsonSerializable(typeof(CampaignParts.LibraryWire))]
+[JsonSerializable(typeof(CampaignParts.ObjectsWire))]
+[JsonSerializable(typeof(CampaignParts.PresetsWire))]
+[JsonSerializable(typeof(List<CampaignParts.MapListItem>))]
+internal partial class DmJsonCompact : JsonSerializerContext { }

@@ -269,7 +269,7 @@ public partial class MainWindow
                 SetStatus($"{r.Name} deployed {Plural(r.Placements.Count, "pawn")}", StatusKind.Player);
                 break;
         }
-        HistoryFor(shown).Commit(doc);
+        CommitStep(StatusText.Text ?? $"{r.Name} changed pawns", doc);
         if (doc == _doc)
         {
             Canvas.Refresh();
@@ -313,6 +313,7 @@ public partial class MainWindow
             lib.Formations.Remove(existing);
             SetStatus($"{r.Name} deleted the formation {existing.Name}", StatusKind.Player);
         }
+        CommitCampaignStep(StatusText.Text ?? $"{r.Name} changed a formation");
         if (Canvas.Mode == ToolMode.Pawn) RefreshPawnPanel();
         PublishNow();
     }
@@ -327,8 +328,9 @@ public partial class MainWindow
         var before = r.Label is null ? PlayerLabels.Find(doc, r.DeleteId) : PlayerLabels.Find(doc, r.Label.Id);
         string? why = r.Label is null ? PlayerLabels.Delete(doc, r.DeleteId) : PlayerLabels.Set(doc, r.Label, r.Name);
         if (why is not null) { host.Notice(r, why); return; }
-        HistoryFor(shown).Commit(doc);
-        SetStatus(r.Label is null ? $"{r.Name} deleted a label" : before is null ? $"{r.Name} added a label" : $"{r.Name} changed a label", StatusKind.Player);
+        string what = r.Label is null ? $"{r.Name} deleted a label" : before is null ? $"{r.Name} added a label" : $"{r.Name} changed a label";
+        CommitStep(what, doc);
+        SetStatus(what, StatusKind.Player);
         if (doc == _doc)
         {
             Canvas.Refresh();
@@ -352,8 +354,9 @@ public partial class MainWindow
         var before = PlayerImages.Find(doc, r.Image?.Id ?? r.DeleteId);
         string? why = r.Image is null ? PlayerImages.Delete(doc, r.DeleteId) : PlayerImages.Set(doc, r.Image, r.Name);
         if (why is not null) { host.Notice(r, why); return; }
-        HistoryFor(shown).Commit(doc);
-        SetStatus(r.Image is null ? $"{r.Name} deleted an image" : before is null ? $"{r.Name} placed an image" : $"{r.Name} changed an image", StatusKind.Player);
+        string what = r.Image is null ? $"{r.Name} deleted an image" : before is null ? $"{r.Name} placed an image" : $"{r.Name} changed an image";
+        CommitStep(what, doc);
+        SetStatus(what, StatusKind.Player);
         if (doc == _doc)
         {
             Canvas.Refresh();
@@ -572,7 +575,7 @@ public partial class MainWindow
     private void CommitLabel(MapLabel label)
     {
         if (_client is not null) SendLabelToHost(label);
-        else ActiveHistory.Commit(_doc);
+        else CommitStep(string.IsNullOrWhiteSpace(label.Text) ? "edit label" : $"edit label {label.Text.Split('\n')[0]}");
     }
 
     private void SendLabelToHost(MapLabel label)

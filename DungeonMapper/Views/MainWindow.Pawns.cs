@@ -430,9 +430,13 @@ public partial class MainWindow
         else ShowPawnManagement();
     }
 
-    // after any edit to pawns: map, side panel and modal list stay in step
-    private void PawnsChanged()
+    // after any edit to pawns: map, side panel and modal list stay in step.
+    // step names the undo step (typing: one step after a pause); without a
+    // name the change still gets a step, "edit pawns"
+    private void PawnsChanged(string? step = null, bool typing = false)
     {
+        if (step is null || typing) NoteEdit(step ?? "edit pawns");
+        else CommitCampaignStep(step);
         Canvas.Refresh();
         if (Canvas.Mode == ToolMode.Pawn) RefreshPawnPanel();
         if (_manageListHost is not null) RefreshManageList();
@@ -478,7 +482,7 @@ public partial class MainWindow
             UnfoldManageGroup(t);
             _manageSearch = "";
             search.Text = "";
-            PawnsChanged();
+            PawnsChanged("add pawn");
             RefreshManageEditor();
             SetStatus("added new pawn");
         };
@@ -776,7 +780,7 @@ public partial class MainWindow
             }
             if (_manageEditId is not null && ids.Contains(_manageEditId)) _manageEditId = null;
             _manageSelected.Clear();
-            PawnsChanged();
+            PawnsChanged(ids.Count == 1 ? "delete 1 pawn" : $"delete {ids.Count} pawns");
             RefreshManageEditor();
             SetStatus($"deleted {ids.Count} pawns");
         }
@@ -810,13 +814,13 @@ public partial class MainWindow
         titles.Children.Add(bigName);
         titles.Children.Add(Tx(PawnTemplate.NormalizeAffiliation(t.Affiliation), "muted"));
         AddCell(head, titles, 1);
-        if (!Joined) AddCell(head, StarButton(t.Favorite, () => { t.Favorite = !t.Favorite; PawnsChanged(); RefreshManageEditor(); }, 18), 2);
+        if (!Joined) AddCell(head, StarButton(t.Favorite, () => { t.Favorite = !t.Favorite; PawnsChanged($"{(t.Favorite ? "star" : "unstar")} {PawnName(t)}"); RefreshManageEditor(); }, 18), 2);
         sp.Children.Add(head);
 
         void Redraw()
         {
             preview.Child = PawnIcon(t, 56);
-            PawnsChanged();
+            PawnsChanged($"{PawnName(t)} colors", typing: true);
             TemplateEdited(t);
         }
 
@@ -827,7 +831,7 @@ public partial class MainWindow
             if (t.Name == name.Text) return;
             t.Name = name.Text ?? "";
             bigName.Text = PawnName(t);
-            PawnsChanged();
+            PawnsChanged("rename pawn", typing: true);
             TemplateEdited(t); // a player's typing goes after a short pause
         };
         name.LostFocus += (_, _) => FlushTemplates();
@@ -845,7 +849,7 @@ public partial class MainWindow
         {
             if (aff.SelectedItem is not string a || a == t.Affiliation) return;
             t.Affiliation = a;
-            PawnsChanged();
+            PawnsChanged($"{PawnName(t)} affiliation {a}");
             RefreshManageEditor();
         };
         affCol.Children.Add(aff);
@@ -875,7 +879,7 @@ public partial class MainWindow
             }
             heroMsg.IsVisible = false;
             t.Hero = on;
-            PawnsChanged();
+            PawnsChanged($"{PawnName(t)} {(on ? "is a hero" : "is not a hero")}");
         };
         sp.Children.Add(hero);
         sp.Children.Add(heroMsg);
@@ -902,7 +906,7 @@ public partial class MainWindow
                 t.InnerR = i.r; t.InnerG = i.g; t.InnerB = i.b;
             }
             t.ColorOverride = own;
-            PawnsChanged();
+            PawnsChanged(own ? $"{PawnName(t)} own colors" : $"{PawnName(t)} affiliation colors");
             TemplateEdited(t);
             RefreshManageEditor();
         };
@@ -924,7 +928,7 @@ public partial class MainWindow
                 t.ImageB64 = Convert.ToBase64String(png);
                 t.ImageExt = ".png";
                 Canvas.InvalidateImageCache();
-                PawnsChanged();
+                PawnsChanged($"{PawnName(t)} image");
                 TemplateEdited(t, now: true);
                 RefreshManageEditor();
                 SetStatus($"image compressed to 50x50 png ({png.Length / 1024} KB)");
@@ -943,7 +947,7 @@ public partial class MainWindow
                 t.ImageB64 = "";
                 t.ImageExt = "";
                 Canvas.InvalidateImageCache();
-                PawnsChanged();
+                PawnsChanged($"remove {PawnName(t)} image");
                 TemplateEdited(t, now: true);
                 RefreshManageEditor();
             };
@@ -994,7 +998,7 @@ public partial class MainWindow
             TemplateEdited(c, now: true);
             _manageEditId = c.Id;
             UnfoldManageGroup(c);
-            PawnsChanged();
+            PawnsChanged($"duplicate {PawnName(t)}");
             RefreshManageEditor();
             SetStatus($"duplicated {PawnName(t)}");
         };
@@ -1057,7 +1061,7 @@ public partial class MainWindow
             var name = $"Affiliation {n + 1}";
             while (ActivePresets.AffiliationColors.Any(a => a.Name == name)) { n++; name = $"Affiliation {n + 1}"; }
             ActivePresets.AffiliationColors.Add(new AffiliationColor(name, (180, 180, 180), (110, 110, 110)));
-            PawnsChanged();
+            PawnsChanged($"add affiliation {name}");
             ShowPawnManagement();
         };
         sp.Children.Add(add);
@@ -1072,7 +1076,7 @@ public partial class MainWindow
         void Changed()
         {
             look.Child = AffDot(ac, 30);
-            PawnsChanged();
+            PawnsChanged($"affiliation {ac.Name} colors", typing: true);
         }
 
         bool fixedName = IsDefaultAffiliation(ac.Name);
@@ -1090,7 +1094,7 @@ public partial class MainWindow
             if (_pawnFilter == ac.Name) _pawnFilter = nn;
             if (_manageCollapsed.Remove(ac.Name)) _manageCollapsed.Add(nn);
             ac.Name = nn;
-            PawnsChanged();
+            PawnsChanged("rename affiliation", typing: true);
         };
         AddCell(g, name, 1);
         AddCell(g, ColorButton((ac.OuterR, ac.OuterG, ac.OuterB), c => { ac.OuterR = c.r; ac.OuterG = c.g; ac.OuterB = c.b; Changed(); }), 2);
@@ -1164,17 +1168,17 @@ public partial class MainWindow
                 foreach (var m in _project.Maps)
                     foreach (var p in m.Doc.Pawns.Values) foreach (var e in p.Statuses) if (e.Name == old) e.Name = nn;
                 st.Name = nn;
-                PawnsChanged();
+                PawnsChanged("rename status", typing: true);
                 UpdateDuplicates();
             };
             AddCell(g, name, 1);
-            AddCell(g, ColorButton((st.R, st.G, st.B), c => { st.R = c.r; st.G = c.g; st.B = c.b; Look(); PawnsChanged(); }), 2);
+            AddCell(g, ColorButton((st.R, st.G, st.B), c => { st.R = c.r; st.G = c.g; st.B = c.b; Look(); PawnsChanged($"status {st.Name} color", typing: true); }), 2);
             var thick = new NumericUpDown { Value = st.Thickness, Minimum = 0, Maximum = 20, Increment = 1, FormatString = "0", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" } };
             thick.ValueChanged += (_, _) =>
             {
                 st.Thickness = (int)Math.Max(0, thick.Value ?? 0);
                 Look();
-                PawnsChanged();
+                PawnsChanged($"status {st.Name} thickness", typing: true);
             };
             AddCell(g, thick, 3);
             if (!isNone)
@@ -1190,7 +1194,7 @@ public partial class MainWindow
                     int v = (int)(turns.Value ?? 1);
                     lastTurns = v;
                     st.DefaultTurns = TurnTracker.CleanTurns(v);
-                    PawnsChanged();
+                    PawnsChanged($"status {st.Name} turns", typing: true);
                 };
                 var permBox = new CheckBox { Content = "permanent", IsChecked = perm, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Tag = "permanent:" + st.Name };
                 permBox.IsCheckedChanged += (_, _) =>
@@ -1198,7 +1202,7 @@ public partial class MainWindow
                     bool on = permBox.IsChecked == true;
                     turns.IsVisible = !on;
                     st.DefaultTurns = on ? -1 : lastTurns;
-                    PawnsChanged();
+                    PawnsChanged(on ? $"status {st.Name} permanent" : $"status {st.Name} timed");
                 };
                 var dur = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
                 dur.Children.Add(permBox);
@@ -1394,7 +1398,7 @@ public partial class MainWindow
             Canvas.InvalidateImageCache();
             _manageTab = "pawns";
             ShowPawnManagement();
-            PawnsChanged();
+            PawnsChanged(added == 1 ? "import 1 pawn" : $"import {added} pawns");
             SetStatus(added == chosen.Count
                 ? $"imported {added} pawns"
                 : $"imported {added} pawns ({chosen.Count - added} were already in the library)", StatusKind.Success);

@@ -96,7 +96,7 @@ public partial class MainWindow
     /// a menu action that changes the map: one undo step, the open views follow
     private void MenuCommit(string status)
     {
-        ActiveHistory.Commit(_doc);
+        CommitStep(status);
         Canvas.Refresh();
         PawnViewsChanged();
         RefreshMaps();

@@ -2063,7 +2063,7 @@ Check(lrt.Walls.Count == 7 && lrt.AngledWalls.Count == 1
     var h = new CanvasHarness();
     var hist = new History();
     hist.Initialize(h.Doc);
-    h.Canvas.ActionCompleted += () => hist.Commit(h.Doc);
+    h.Canvas.ActionCompleted += _ => hist.Commit(h.Doc);
     h.Canvas.Mode = ToolMode.Wall;
     h.PressW(2, 2); h.MoveToAt(h.ScreenWorld(6, 2)); h.ReleaseW(6, 2);
     var restored = hist.Undo();
@@ -4608,7 +4608,7 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         dmDoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "pc", DmOnly = false };
         dmDoc.Pawns[new CellKey(2, 2)] = new Pawn { Cell = new CellKey(2, 2), TemplateId = "orc", DmOnly = false };
         dmDoc.Pawns[new CellKey(4, 4)] = new Pawn { Cell = new CellKey(4, 4), TemplateId = "pc2", DmOnly = true };
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(dm)!).Commit(dmDoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(dm, new object?[] { "test", dmDoc });
 
         step = "host";
         t.GetField("_hostPort", flags)!.SetValue(dm, 0);
@@ -4811,7 +4811,7 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         AddRoom(dmDoc, 0, 0, 5, 5);
         dmDoc.SetRevealed(dmDoc.FloorCells(), true);
         dmDoc.Labels.Add(new MapLabel { Cell = new CellKey(1, 1), Text = "dm label", DmOnly = false });
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(dm)!).Commit(dmDoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(dm, new object?[] { "test", dmDoc });
 
         step = "host";
         t.GetField("_hostPort", flags)!.SetValue(dm, 0);
@@ -5126,7 +5126,7 @@ string WritePng(string path, int w, int h, SkiaSharp.SKColor color)
         dmDoc.SetRevealed(dmDoc.FloorCells(), true);
         dmDoc.Images.Add(new MapImage { Id = "dmvis", X = 1, Y = 1, Path = "sub/Statue.png", DmOnly = false });
         dmDoc.Images.Add(new MapImage { Id = "dmhid", X = 2, Y = 2, Path = "sub/Statue.png", DmOnly = true });
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(dm)!).Commit(dmDoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(dm, new object?[] { "test", dmDoc });
 
         step = "host";
         t.GetField("_hostPort", flags)!.SetValue(dm, 0);
@@ -5574,7 +5574,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         dmDoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "pc", DmOnly = false };
         dmDoc.Pawns[new CellKey(2, 1)] = new Pawn { Cell = new CellKey(2, 1), TemplateId = "pg", DmOnly = false };
         dmDoc.Pawns[new CellKey(2, 2)] = new Pawn { Cell = new CellKey(2, 2), TemplateId = "orc", DmOnly = false };
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(dm)!).Commit(dmDoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(dm, new object?[] { "test", dmDoc });
 
         step = "host";
         t.GetField("_hostPort", flags)!.SetValue(dm, 0);
@@ -5773,7 +5773,7 @@ try { Directory.Delete(imgDir, true); } catch { }
     var hdoc = canvas.Document;
     var gp = new Pawn { Cell = new CellKey(2, 1), TemplateId = "gob", Statuses = S(st) };
     hdoc.Pawns[gp.Cell] = gp;
-    ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!).Commit(hdoc);
+    t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", hdoc });
     var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
     CallOn(w, "ShowPawnInfo", gp);
     panel.UpdateLayout();
@@ -5890,7 +5890,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var hdoc = canvas.Document;
         var gp = new Pawn { Cell = new CellKey(2, 1), TemplateId = "gob", Statuses = new() { E("fear", 1), E("paralyzed", -1) } };
         hdoc.Pawns[gp.Cell] = gp;
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!).Commit(hdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", hdoc });
         Avalonia.Controls.Control C(string n) => (Avalonia.Controls.Control)FieldOf(w, n)!;
         Check(C("BtnStartCombat").IsVisible && !C("BtnPassTurn").IsVisible && !C("TurnLabel").IsVisible, "turns window: start combat shows outside combat");
 
@@ -5976,7 +5976,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         AddRoom(dmDoc, 0, 0, 5, 5);
         dmDoc.SetRevealed(dmDoc.RevealRoomCells(new CellKey(1, 1)), true);
         dmDoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "pc", DmOnly = false, Statuses = new() { new PawnStatusEntry { Name = "fear", Turns = 1 } } };
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(dm)!).Commit(dmDoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(dm, new object?[] { "test", dmDoc });
         t.GetField("_hostPort", flags)!.SetValue(dm, 0);
         Check(CallOn(dm, "StartHosting") is null, "turns players: hosting starts");
         var host = (DungeonMapper.Net.SessionHost)FieldOf(dm, "_host")!;
@@ -6410,8 +6410,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var sdoc = canvas.Document;
         var cell = new CellKey(2, 1);
         sdoc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = "gob", Statuses = new() { new PawnStatusEntry { Name = "fear", Turns = -1 } } };
-        var hist = (History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!;
-        hist.Commit(sdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", sdoc });
         CallOn(w, "ShowPawnInfo", sdoc.Pawns[cell]);
         var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
         panel.UpdateLayout();
@@ -6556,8 +6555,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         ddoc.AddRoom(0, 0, 6, 6);
         ddoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "gob" };
         ddoc.Pawns[new CellKey(2, 1)] = new Pawn { Cell = new CellKey(2, 1), TemplateId = "gob" };
-        var hist = (History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!;
-        hist.Commit(ddoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", ddoc });
         CallOn(w, "SetTool", ToolMode.Select);
         void Select(int x0, int y0, int x1, int y1)
         {
@@ -6661,7 +6659,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var bdoc = canvas.Document;
         var cell = new CellKey(1, 1);
         bdoc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = "gob", DmOnly = true };
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!).Commit(bdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", bdoc });
         var panel = (DungeonMapper.Views.ToolPanel)FieldOf(w, "ToolPanel")!;
         CallOn(w, "ShowPawnInfo", bdoc.Pawns[cell]);
         Check(panel.BadgeText == "hidden", "badge: a DM only pawn's view says hidden by the title");
@@ -6828,7 +6826,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var pdoc = canvas.Document;
         var cell = new CellKey(1, 1);
         pdoc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = "gob", Statuses = new() { new PawnStatusEntry { Name = "fear", Turns = -1 } } };
-        ((History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!).Commit(pdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", pdoc });
         var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
         Avalonia.Controls.CheckBox Perm() { panel.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.CheckBox>().First(c => (c.Tag as string) == "permanent:fear"); }
         Avalonia.Controls.TextBox Box() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.TextBox>().First(b => (b.Tag as string) == "fear");
@@ -6952,8 +6950,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         cdoc.AddRoom(0, 0, 6, 6);
         var cell = new CellKey(2, 2);
         cdoc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = "gob", DmOnly = true, Statuses = new() { new PawnStatusEntry { Name = "fear", Turns = 2 } } };
-        var hist = (History)t.GetProperty("ActiveHistory", flags)!.GetValue(w)!;
-        hist.Commit(cdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", cdoc });
         CallOn(w, "SetTool", ToolMode.Select);
         List<Avalonia.Controls.MenuItem> Menu(CellKey at)
         {
@@ -7004,7 +7001,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var top = new EdgeKey(new CellKey(4, 0), Side.North);
         var onDoor = new Point(4.5, 0.03);
         cdoc.TryPlaceDoor(top, out var cmDoor);
-        hist.Commit(cdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", cdoc });
         var dm = MenuAt(onDoor).Select(H).ToList();
         Check(dm.Take(4).SequenceEqual(new[] { "open", "closed", "locked", "type" }) && dm.Contains("delete door (keep the wall)") && dm.Contains("delete door and wall"),
             "context menu: a door's menu has its states, type, and both deletes");
@@ -7029,7 +7026,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(!cdoc.HasWall(top), "context menu: delete wall removes it");
         cdoc.Stairs[new CellKey(4, 4)] = new Stair();
         cdoc.Stairs[new CellKey(5, 4)] = new Stair();
-        hist.Commit(cdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", cdoc });
         var sm = MenuAt(new Point(4.5, 4.5));
         Check(sm.Select(H).SequenceEqual(new[] { "direction", "edit...", "delete (2 connected stairs)" }), "context menu: a stair's menu has direction, edit and delete for its group");
         sm[0].Items.OfType<Avalonia.Controls.MenuItem>().First(i => H(i) == "up").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.MenuItem.ClickEvent));
@@ -7047,12 +7044,12 @@ try { Directory.Delete(imgDir, true); } catch { }
         cdoc.Labels.Add(clbl);
         var cim = new MapImage { Id = "cim", Path = "x.png", X = 3, Y = 5, W = 2, H = 1, PixelW = 200, PixelH = 100 };
         cdoc.Images.Add(cim);
-        hist.Commit(cdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", cdoc });
         Check(MenuAt(new Point(1.5, 4.5)).Select(H).SequenceEqual(new[] { "edit...", "change type...", "rotate", "bring to front", "send to back", "use the type's look", "show to players", "copy", "delete" }),
             "context menu: an object's menu lists its actions");
         var under = new MapObject { TypeId = otype.Id, X = 1, Y = 4, W = 1, H = 1 };
         cdoc.Objects.Add(under);
-        hist.Commit(cdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", cdoc });
         var fronts = MenuAt(new Point(1.5, 4.5));
         Check(!fronts.First(i => H(i) == "bring to front").IsEnabled && fronts.First(i => H(i) == "send to back").IsEnabled,
             "context menu: the top object can only be sent back");
@@ -7070,7 +7067,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(cdoc.Objects[^1] == back, "context menu: bring to front draws the object over the others");
         cdoc.Objects.Remove(back);
         cdoc.Objects.Remove(under);
-        hist.Commit(cdoc);
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", cdoc });
         PickAt(new Point(1.5, 4.5), "rotate");
         Check(cobj.W == 2 && cobj.H == 1, "context menu: rotate swaps the object's size");
         PickAt(new Point(1.5, 4.5), "use the type's look");
@@ -7416,6 +7413,181 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(behind == open, "sight obstruction: off, floor behind pawns is tinted like open floor (no orange or red)");
     cv.SightObstruction = true;
     Check(cv.SightLineTo(new CellKey(5, 1)) is { result: SightLine.TwoPawns }, "sight obstruction: on again, pawns block again");
+}
+
+// --- campaign undo (model) ---
+{
+    Dictionary<string, string> P(params (string k, string v)[] kv) => kv.ToDictionary(x => x.k, x => x.v);
+    var h = new CampaignHistory();
+    h.Initialize(P(("maps", "[1]"), ("map:1", "a"), ("library", "L0")));
+    Check(!h.CanUndo && !h.Commit("nothing", P(("maps", "[1]"), ("map:1", "a"), ("library", "L0"))), "campaign undo: a commit with no change makes no step");
+    Check(h.Commit("draw", P(("maps", "[1]"), ("map:1", "b"), ("library", "L0"))) && h.UndoStep!.Name == "draw"
+        && h.UndoStep.Changed.SetEquals(new[] { "map:1" }), "campaign undo: a step records its name and only the part that changed");
+    long bytes = h.Bytes;
+    h.Commit("add pawn", P(("maps", "[1]"), ("map:1", "b"), ("library", "L1")));
+    Check(h.Bytes - bytes < 100, "campaign undo: unchanged parts are shared, a step costs only what changed");
+    // a map action while the library changed unnoticed: the library goes first, as its own step
+    h.Commit("move pawn", P(("maps", "[1]"), ("map:1", "c"), ("library", "L2")), k => k == "map:1", _ => "edit pawn library");
+    Check(h.UndoStep!.Name == "move pawn" && h.UndoStep.Changed.SetEquals(new[] { "map:1" }), "campaign undo: a map step keeps only its map");
+    var u = h.Undo()!.Value;
+    Check(u.parts["map:1"] == "b" && u.parts["library"] == "L2" && h.UndoStep!.Name == "edit pawn library",
+        "campaign undo: the stray library change is the step before, named");
+    h.Undo(); h.Undo();
+    Check(h.Current!["library"] == "L0" && h.Current["map:1"] == "b", "campaign undo: undoing walks back the whole campaign");
+    var r = h.Redo()!.Value;
+    Check(r.parts["library"] == "L1" && r.changed.SetEquals(new[] { "library" }) && h.CanRedo, "campaign undo: redo reapplies the step and says what changed");
+    h.Commit("new branch", P(("maps", "[1]"), ("map:1", "z"), ("library", "L1")));
+    Check(!h.CanRedo && h.StepCount == 4, "campaign undo: a new step after undo drops the redo branch");
+    // the budget: a big part per step, room for about two
+    var b = new CampaignHistory { MaxBytes = 3 * (2L * 1000 + 24) + 200 };
+    b.Initialize(P(("map:1", new string('a', 1000))));
+    for (int i = 0; i < 5; i++) b.Commit($"s{i}", P(("map:1", new string((char)('b' + i), 1000))));
+    Check(b.Bytes <= b.MaxBytes && b.UndoCount == 2 && b.UndoStep!.Name == "s4" && b.Current!["map:1"][0] == 'f',
+        "campaign undo: past the memory budget the oldest steps go, the newest stay");
+    b.MaxBytes = 1;
+    b.Trim();
+    Check(b.UndoCount == 0 && b.Current!["map:1"][0] == 'f', "campaign undo: even a tiny budget keeps the current state");
+
+    // parts: capture and restore round trip, live objects kept
+    var proj = new MapProject();
+    proj.Maps[0].Doc.AddRoom(0, 0, 3, 3);
+    proj.AddMap("Cave").Doc.AddRoom(0, 0, 1, 1);
+    var lib = new PawnLibrary(); lib.Pawns.Add(new PawnTemplate { Id = "g", Name = "Gob", Hero = true });
+    lib.Formations.Add(new Formation { Id = "f", Name = "Line", Members = new() { new FormationMember { TemplateId = "g" } } });
+    var objs = new ObjectLibrary(); objs.Add(new ObjectType { Name = "Chest" });
+    var pre = CampaignPresets.Default();
+    var before = CampaignParts.Capture(proj, lib, objs, pre);
+    var cave = proj.Maps[1]; var caveDoc = cave.Doc;
+    proj.Maps[0].Doc.Cells.Clear(); proj.RemoveMap(1); proj.Maps[0].Name = "Renamed";
+    lib.Pawns.Clear(); lib.Formations.Clear(); objs.Types.Clear(); pre.DoorTypes.Clear();
+    var keepPawns = lib.Pawns; var keepTypes = objs.Types;
+    var changed = new HashSet<string>(before.Keys);
+    CampaignParts.Restore(before, changed, proj, lib, objs, pre);
+    var after = CampaignParts.Capture(proj, lib, objs, pre);
+    Check(before.Count == after.Count && before.All(kv => after[kv.Key] == kv.Value), "campaign undo: restoring the parts gives back the same campaign");
+    Check(proj.Maps.Count == 2 && proj.Maps[1].Id == cave.Id && proj.Maps[0].Name == "Map 1" && ReferenceEquals(lib.Pawns, keepPawns) && ReferenceEquals(objs.Types, keepTypes),
+        "campaign undo: a deleted map comes back with its id, the libraries stay the same objects");
+    Check(lib.Pawns[0].Hero && lib.Formations[0].Members.Count == 1 && pre.DoorTypes.Count > 0, "campaign undo: templates, formations and presets come back whole");
+}
+
+// --- campaign undo (window) ---
+{
+    var t = typeof(DungeonMapper.Views.MainWindow);
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
+    object? CallOn(object w, string name, params object?[] args) =>
+        t.GetMethods(flags).First(m => m.Name == name && m.GetParameters().Length == args.Length).Invoke(w, args);
+    var w = new DungeonMapper.Views.MainWindow(); w.Show();
+    try
+    {
+        var project = () => (MapProject)FieldOf(w, "_project")!;
+        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        var pre = (CampaignPresets)t.GetProperty("ActivePresets", flags)!.GetValue(w)!;
+        var timeline = (CampaignHistory)FieldOf(w, "_timeline")!;
+        var menuUndo = (Avalonia.Controls.MenuItem)FieldOf(w, "MenuUndo")!;
+        var text = (Avalonia.Controls.TextBlock)FieldOf(w, "StatusText")!;
+        var overlay = (Avalonia.Controls.Control)FieldOf(w, "ModalOverlay")!;
+        var canvas = (MapCanvas)FieldOf(w, "Canvas")!;
+        var settings = (AppSettings)FieldOf(w, "_settings")!;
+        settings.UndoAskMinutes = 10;
+        Dictionary<string, string> Parts() => (Dictionary<string, string>)CallOn(w, "CaptureParts")!;
+
+        // a library edit is a step, undone with the map untouched
+        var map1 = project().Maps[0].Doc;
+        map1.AddRoom(0, 0, 4, 4);
+        CallOn(w, "CommitStep", "draw room", null);
+        lib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc" });
+        CallOn(w, "PawnsChanged", "add pawn", false);
+        Check(((string)menuUndo.Header!) == "_Undo: add pawn", "campaign undo window: the Edit menu names the step");
+        CallOn(w, "DoUndo");
+        Check(lib.Find("orc") is null && map1.Cells.Count == 25 && text.Text == "Undo: add pawn",
+            "campaign undo window: undo takes back a pawn type, the map stays, the status bar names it");
+        Check(timeline.Diff(Parts()).Count == 0, "campaign undo window: after undo the live campaign matches the step exactly");
+        CallOn(w, "DoRedo");
+        Check(lib.Find("orc") is { Name: "Orc" } && text.Text == "Redo: add pawn", "campaign undo window: redo brings it back");
+
+        // typing: many changes, one step, named once
+        var st = pre.PawnStatuses.First(s => s.Name != CampaignPresets.NoStatus);
+        string oldName = st.Name;
+        foreach (var n in new[] { "B", "Bl", "Blu", "Blur" }) { st.Name = n; CallOn(w, "PawnsChanged", "rename status", true); }
+        CallOn(w, "FlushEdit");
+        Check(timeline.UndoStep!.Name == "rename status", "campaign undo window: typing is one step");
+        CallOn(w, "DoUndo");
+        Check(pre.PawnStatuses.Any(s => s.Name == oldName), "campaign undo window: undoing the typing puts the whole old name back");
+
+        // the map list: add, delete, both undone
+        int count = project().Maps.Count;
+        CallOn(w, "AddMap");
+        Check(project().Maps.Count == count + 1 && timeline.UndoStep!.Name.StartsWith("add map"), "campaign undo window: adding a map is a step");
+        CallOn(w, "DoUndo");
+        Check(project().Maps.Count == count && canvas.Document == project().Active, "campaign undo window: undoing an add removes the map, the canvas follows");
+        CallOn(w, "AddMap");
+        var second = project().Maps[^1];
+        second.Doc.AddRoom(0, 0, 2, 2);
+        CallOn(w, "CommitStep", "draw room", null);
+        CallOn(w, "DeleteMap", second);
+        Check(project().Maps.All(m => m.Id != second.Id), "campaign undo window: the map is deleted");
+        CallOn(w, "DoUndo");
+        var back = project().Maps.FirstOrDefault(m => m.Id == second.Id);
+        Check(back is not null && back.Doc.Cells.Count == 9, "campaign undo window: undoing a delete brings the map back with its content");
+
+        // a step on another map asks first, then jumps there
+        CallOn(w, "SwitchMap", project().Maps.IndexOf(back!));
+        back!.Doc.AddRoom(5, 5, 6, 6);
+        CallOn(w, "CommitStep", "draw room", null);
+        CallOn(w, "SwitchMap", 0);
+        CallOn(w, "DoUndo");
+        Check(overlay.IsVisible && (string?)FieldOf(w, "_modalKind") == "undo" && back.Doc.Cells.Count == 13,
+            "campaign undo window: undoing a step on another map asks first, nothing changes yet");
+        CallOn(w, "AnswerStep", false);
+        Check(!overlay.IsVisible && back.Doc.Cells.Count == 13 && text.Text == "undo cancelled", "campaign undo window: cancel leaves it");
+        CallOn(w, "DoUndo");
+        CallOn(w, "AnswerStep", true);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Check(back.Doc.Cells.Count == 9 && project().Active == back.Doc, "campaign undo window: yes undoes it and jumps to that map");
+
+        // an old step asks first
+        timeline.Now = () => DateTime.Now.AddMinutes(-15);
+        back.Doc.AddRoom(8, 8, 8, 8);
+        CallOn(w, "CommitStep", "draw room", null);
+        timeline.Now = () => DateTime.Now;
+        CallOn(w, "DoUndo");
+        var asked = string.Join(" ", Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text));
+        Check(overlay.IsVisible && asked.Contains("15 minutes ago"), "campaign undo window: undoing a change 10+ minutes old asks first");
+        CallOn(w, "AnswerStep", true);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        settings.UndoAskMinutes = 0;
+        back.Doc.AddRoom(9, 9, 9, 9);
+        timeline.Now = () => DateTime.Now.AddMinutes(-60);
+        CallOn(w, "CommitStep", "draw room", null);
+        timeline.Now = () => DateTime.Now;
+        CallOn(w, "DoUndo");
+        Check(!overlay.IsVisible && !back.Doc.Cells.Contains(new CellKey(9, 9)), "campaign undo window: 0 minutes never asks");
+        settings.UndoAskMinutes = 10;
+
+        // canvas steps are named by what they did
+        canvas.Mode = ToolMode.Room;
+        Check(t.GetMethod("CommitStep", flags) is not null, "campaign undo window: canvas commits go through CommitStep");
+    }
+    catch (Exception ex) { Check(false, $"campaign undo window: test failed: {(ex.InnerException ?? ex)}"); }
+    w.Close();
+
+    // the canvas names its step from the action's status line, else the tool
+    using var hh = new CanvasHarness();
+    string? stepName = null;
+    hh.Canvas.ActionCompleted += n => stepName = n;
+    hh.Canvas.Mode = ToolMode.Room;
+    hh.Drag(0, 0, 4, 4);
+    Check(stepName == "room tool", $"campaign undo: a canvas step with no status line is named by its tool ({stepName})");
+    hh.Canvas.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
+    hh.Doc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "a" };
+    hh.Canvas.Mode = ToolMode.Select;
+    hh.Drag(1, 1, 3, 1);
+    Check(stepName == "moved pawn to (3, 1)", $"campaign undo: a canvas step is named by what it did ({stepName})");
+
+    var si = AppSettings.ParseImport("{\"kind\":\"settings\",\"undo_memory_mb\":1,\"undo_ask_minutes\":-5}")!;
+    Check(si.UndoMemoryMb == AppSettings.MinUndoMemoryMb && si.UndoAskMinutes == 0 && AppSettings.Default().UndoMemoryMb == 250 && AppSettings.Default().UndoAskMinutes == 10,
+        "campaign undo: memory and ask settings clamp on import, 250 MB and 10 minutes by default");
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");

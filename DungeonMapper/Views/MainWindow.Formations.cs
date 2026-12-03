@@ -90,7 +90,7 @@ public partial class MainWindow
                 if (done) return;
                 done = true;
                 var n = (box.Text ?? "").Trim();
-                if (keep && n.Length > 0 && n != f.Name) { f.Name = n; SendFormation(f); SetStatus($"formation renamed to {n}"); }
+                if (keep && n.Length > 0 && n != f.Name) { string was = f.Name; f.Name = n; SendFormation(f); SetStatus($"formation renamed to {n}"); CommitCampaignStep($"rename formation {was} to {n}"); }
                 _formationRenaming = null;
                 RefreshFormations();
                 FocusCanvas();
@@ -197,6 +197,7 @@ public partial class MainWindow
             if (_client is { } cl) { var fid = f.Id; _ = System.Threading.Tasks.Task.Run(() => cl.SendFormationDelete(fid)); }
             _formationUnticked.Remove(f.Id);
             if (_lastFormationId == f.Id) _lastFormationId = null;
+            CommitCampaignStep($"delete formation {f.Name}");
             RefreshFormations();
             SetStatus($"deleted formation {f.Name}");
         });
@@ -298,6 +299,7 @@ public partial class MainWindow
                 _formationOpen = f.Id;
                 _formationRenaming = f.Id; // name it right away
                 SetStatus($"saved a formation of {Plural(members.Count, "pawn")}. type a name, enter keeps it");
+                CommitCampaignStep($"save formation of {Plural(members.Count, "pawn")}");
             }
             else if (PanelLibrary.Formations.Contains(target))
             {
@@ -306,6 +308,7 @@ public partial class MainWindow
                 _formationUnticked.Remove(target.Id);
                 _formationOpen = target.Id;
                 SetStatus($"updated {target.Name}: {Plural(members.Count, "pawn")}");
+                CommitCampaignStep($"update formation {target.Name}");
             }
             if (Canvas.Mode == ToolMode.Pawn) RefreshPawnPanel();
         }

@@ -437,12 +437,13 @@
   <li><b>Autosave:</b> the app saves a copy every few minutes (the interval is in settings) to <code>maps/autosaves</code>, next to the program. Nothing is written when nothing has changed.</li>
   <li><b>Backups:</b> whenever you open a file, an untouched copy goes into <code>maps/backups</code> first.</li>
   <li><b>Exiting</b> with unsaved changes asks whether to save first.</li>
-  <li><b>Undo:</b> <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo and redo changes to the map. Each map has its own undo history. Changes in the management windows (pawn types, object types, presets) and settings can't be undone yet.</li>
+  <li><b>Undo:</b> <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo and redo on one timeline for the whole campaign: every map, the pawn library, formations, object types, door types, statuses, affiliations and the map list. App settings and hotkeys are not part of it. The Edit menu names the next step, and the status bar says what was undone. Typing a name or dragging a color is one step once you stop.</li>
+  <li>Undoing a change on another map asks first, then switches to that map. So does a change older than 10 minutes (set in settings; 0 never asks). Opening a campaign starts a new timeline. Players in a session have no undo.</li>
 </ul>
 
 <!-- ================================================================ -->
 <h2 id="settings">Settings and hotkeys</h2>
-<p>File → Settings covers how the map looks and behaves: grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, the door wall gap, pawn status gap and turn timers, the measure and sight colors, the sight door padding, the dim color and darkness used for hidden floor and unseen areas, the default label text, the autosave interval and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the status gap and timer distance show a small pawn so you can see the result.</p>
+<p>File → Settings covers how the map looks and behaves: grid spacing and colors, how strong the grid lines inside rooms are, map colors, wall thickness, the door wall gap, pawn status gap and turn timers, the measure and sight colors, the sight door padding, the dim color and darkness used for hidden floor and unseen areas, the default label text, the autosave interval, how much memory undo may use and when it asks first, and the images folder. Settings with a range have a slider beside the box and change the map as you drag; the status gap and timer distance show a small pawn so you can see the result.</p>
 <p>If the map goes blank on a computer with a weak graphics card, turn on <b>draw with the CPU</b> (it needs a restart).</p>
 <p>Settings belong to the computer, not the campaign. They can be exported to a file and imported on another computer.</p>
 <p>Manage → Hotkeys changes every tool's letter, plus the zoom to fit, deploy last formation, pass turn and ping keys. Hotkeys can be letters, digits or punctuation keys.</p>

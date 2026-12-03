@@ -80,7 +80,7 @@ public partial class MainWindow
         CloseModals();
         if (n > 0)
         {
-            ActiveHistory.Commit(_doc); // one undo step for every door closed
+            CommitStep(n == 1 ? "close 1 door" : $"close {n} doors"); // one undo step for every door closed
             Canvas.Refresh();
             RefreshMaps();
             RefreshToolInfo();

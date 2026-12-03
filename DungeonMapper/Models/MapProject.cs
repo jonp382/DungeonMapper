@@ -8,6 +8,11 @@ namespace DungeonMapper.Models;
 /// document with a display name.
 public sealed class MapEntry
 {
+    private static int _nextId;
+    /// a session-only id (never saved) that names this map in the undo
+    /// timeline, so a step still finds it after renames, moves and deletes
+    public int Id { get; set; } = System.Threading.Interlocked.Increment(ref _nextId);
+
     public string Name { get; set; } = "Map 1";
     public MapDocument Doc { get; set; } = new();
 }

@@ -37,7 +37,7 @@ public partial class MainWindow
     {
         if (Joined || TurnTracker.InCombat(_doc)) return;
         TurnTracker.Start(_doc);
-        ActiveHistory.Commit(_doc);
+        CommitStep("start combat");
         AfterCombatChange(Enumerable.Empty<TurnTracker.WoreOff>(), "combat started: turn 1");
     }
 
@@ -46,7 +46,7 @@ public partial class MainWindow
         if (Joined || !TurnTracker.InCombat(_doc)) return;
         var gone = TurnTracker.Pass(_doc);
         TickHeroesElsewhere(clear: false);
-        ActiveHistory.Commit(_doc);
+        CommitStep($"pass turn {_doc.CombatTurn}");
         AfterCombatChange(gone, $"turn {_doc.CombatTurn}" + (gone.Count > 0 ? $": {Statuses(gone.Count)} wore off" : ""));
     }
 
@@ -55,15 +55,15 @@ public partial class MainWindow
         if (Joined || !TurnTracker.InCombat(_doc)) return;
         var gone = TurnTracker.End(_doc);
         TickHeroesElsewhere(clear: true);
-        ActiveHistory.Commit(_doc);
+        CommitStep("end combat");
         AfterCombatChange(gone, "combat ended" + (gone.Count > 0 ? $": {Statuses(gone.Count)} wore off" : ""));
     }
 
     private static string Statuses(int n) => n == 1 ? "1 status" : $"{n} statuses";
 
     // heroes on the other maps count down too, so a hero's timed status keeps
-    // running wherever the hero is. each map changed gets an undo step of its
-    // own; floating text only shows on the open map
+    // running wherever the hero is. the maps changed are part of the turn's
+    // undo step; floating text only shows on the open map
     private void TickHeroesElsewhere(bool clear)
     {
         foreach (var m in _project.Maps)
@@ -72,7 +72,7 @@ public partial class MainWindow
             var heroes = m.Doc.Pawns.Values.Where(p => ActiveLibrary.Find(p.TemplateId)?.Hero == true && p.Statuses.Any(s => s.Turns > 0)).ToList();
             if (heroes.Count == 0) continue;
             if (clear) TurnTracker.ClearTimed(heroes); else TurnTracker.Tick(heroes);
-            HistoryFor(m).Commit(m.Doc);
+            _alsoTouched.Add(m.Doc);
         }
     }
 
