@@ -7118,6 +7118,29 @@ try { Directory.Delete(imgDir, true); } catch { }
         CallOn(w, "DoUndo");
         Check(cdoc.Doors[EdgeKey.Normalize(new CellKey(1, 1), Side.North)].State == DoorState.Closed && cdoc.Doors[EdgeKey.Normalize(new CellKey(2, 2), Side.East)].State == DoorState.Locked,
             "context menu: open all is one undo step");
+        // two door types: a box asks which, all ticked to start
+        cdoc.SetWall(new EdgeKey(new CellKey(3, 3), Side.North), true);
+        cdoc.TryPlaceDoor(new EdgeKey(new CellKey(3, 3), Side.North), "portcullis", "open", out var rd3); rd3.State = DoorState.Open;
+        cdoc.Doors[EdgeKey.Normalize(new CellKey(1, 1), Side.North)].State = DoorState.Open;
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "doors 2", cdoc });
+        PickAt(new Point(2.5, 2.5), "close all");
+        var dov = (Avalonia.Controls.Control)FieldOf(w, "ModalOverlay")!;
+        dov.UpdateLayout();
+        var dboxes = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(dov).OfType<Avalonia.Controls.CheckBox>().ToList();
+        var dtexts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(dov).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? "").ToList();
+        Check(dov.IsVisible && (string?)FieldOf(w, "_modalKind") == "door-region" && dboxes.Count == 2 && dboxes.All(b => b.IsChecked == true)
+            && dtexts.Contains("closes 2 doors.") && rd3.State == DoorState.Open,
+            "context menu: doors of two types ask which to close, all ticked, nothing changed yet");
+        dboxes.First(b => (string?)b.Tag == "portcullis").IsChecked = false;
+        dov.UpdateLayout();
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(dov).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "closes 1 door."), "context menu: unticking a type updates the count");
+        var dbtn = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(dov).OfType<Avalonia.Controls.Button>().First(b => (b.Content as string) == "close" && b.IsEffectivelyVisible && b.Classes.Contains("primary"));
+        dbtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(!dov.IsVisible && rd3.State == DoorState.Open && cdoc.Doors[EdgeKey.Normalize(new CellKey(1, 1), Side.North)].State == DoorState.Closed,
+            "context menu: only the ticked types close");
+        CallOn(w, "DoUndo"); CallOn(w, "DoUndo");
+        cdoc.Doors.Remove(EdgeKey.Normalize(new CellKey(3, 3), Side.North));
+        cdoc.SetWall(new EdgeKey(new CellKey(3, 3), Side.North), false);
         CallOn(w, "DoUndo");
         PickAt(new Point(2.5, 2.5), "reveal floor to players");
         Check(cdoc.Revealed.Contains(new CellKey(1, 1)) && !cdoc.Revealed.Contains(new CellKey(5, 5)), "context menu: reveal floor reveals the selection's floor only");

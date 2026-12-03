@@ -69,7 +69,7 @@ public partial class MainWindow
     // item close
     private void RefreshOpenMenus()
     {
-        if (ModalOverlay.IsVisible && _modalKind is "close-doors" or "delete-region" or "add-status")
+        if (ModalOverlay.IsVisible && _modalKind is "close-doors" or "delete-region" or "door-region" or "add-status")
         {
             ModalOverlay.IsVisible = false;
             _modalKind = null;

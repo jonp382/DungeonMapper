@@ -408,17 +408,13 @@ public partial class MainWindow
         bool pawns = _doc.Pawns.Keys.Any(c => c.X >= x0 && c.X <= x1 && c.Y >= y0 && c.Y <= y1);
         bool items = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.All).Count > 0;
         var doors = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.Doors).OfType<IDoorConfig>().ToList();
-        // open all opens closed doors only; locked doors stay locked either way
+        // open all opens closed doors only; locked doors stay locked either
+        // way. doors of more than one type ask which types first
         void SetDoors(bool open)
         {
-            int n = 0;
-            foreach (var d in doors)
-            {
-                if (open && d.State == DoorState.Closed) { d.State = DoorState.Open; n++; }
-                else if (!open && d.State == DoorState.Open) { d.State = DoorState.Closed; n++; }
-            }
-            if (n > 0) MenuCommit($"{(open ? "opened" : "closed")} {Plural(n, "door")}");
-            FocusCanvas();
+            var hit = doors.Where(d => open ? d.State == DoorState.Closed : d.State == DoorState.Open).ToList();
+            if (hit.Select(d => d.Type).Distinct().Count() > 1) ShowDoorRegion(open, hit);
+            else { ApplyDoorStates(open, hit); FocusCanvas(); }
         }
         return new()
         {
