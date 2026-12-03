@@ -289,7 +289,7 @@ Check(!doc.TryPlaceDoor(new EdgeKey(new CellKey(1, 1), Side.North), out _), "doo
     var t = new CampaignPresets { DoorTypes = { new DoorType("gate", 1, 2, 3) } }.Tidy();
     Check(t.DoorTypes.Count == 1 && t.PawnStatuses.Count == 0 && t.AffiliationColors.Count == 0, "presets: tidy adds nothing");
 
-    Check(d.Classify(new DoorType("portcullis", 180, 180, 190)) == PawnLibrary.ImportKind.Have, "presets: same name same look is have");
+    Check(d.Classify(new DoorType("portcullis", 180, 180, 190) { SeeThrough = true }) == PawnLibrary.ImportKind.Have, "presets: same name same look is have");
     Check(d.Classify(new DoorType("portcullis", 1, 2, 3)) == PawnLibrary.ImportKind.NewLook, "presets: same name new look");
     Check(d.Classify(new DoorType("gate", 1, 2, 3)) == PawnLibrary.ImportKind.New, "presets: unknown name is new");
     Check(d.Classify(new PawnStatus("fear", 245, 245, 245, 1)) == PawnLibrary.ImportKind.NewLook, "presets: status thickness counts as look");
@@ -7588,6 +7588,86 @@ try { Directory.Delete(imgDir, true); } catch { }
     var si = AppSettings.ParseImport("{\"kind\":\"settings\",\"undo_memory_mb\":1,\"undo_ask_minutes\":-5}")!;
     Check(si.UndoMemoryMb == AppSettings.MinUndoMemoryMb && si.UndoAskMinutes == 0 && AppSettings.Default().UndoMemoryMb == 250 && AppSettings.Default().UndoAskMinutes == 10,
         "campaign undo: memory and ask settings clamp on import, 250 MB and 10 minutes by default");
+}
+
+// --- see-through doors ---
+{
+    var none = new List<(double, double)>();
+    // a 10 by 10 room split by a wall along x = 5, a door at y = 2..3
+    var d = new MapDocument();
+    d.AddRoom(0, 0, 9, 9);
+    for (int y = 0; y < 10; y++) d.SetWall(new EdgeKey(new CellKey(4, y), Side.East), true);
+    d.TryPlaceDoor(new EdgeKey(new CellKey(4, 2), Side.East), "portcullis", "closed", out var door);
+    door.State = DoorState.Closed;
+    bool Bars(string n) => n == "portcullis";
+    Check(Sight.Line(2.5, 2.5, 7.5, 2.5, 100, Sight.Blockers(d), none).result == SightLine.Blocked, "see-through: without the flag a closed door blocks");
+    var segs = Sight.Blockers(d, 0, Bars);
+    var screens = Sight.Screens(d, Bars);
+    Check(screens.Count == 1 && screens[0] == new SightSegment(5, 2, 5, 3), "see-through: a closed see-through door is a screen on its edge");
+    var l1 = Sight.Line(2.5, 2.5, 7.5, 2.5, 100, segs, none, screens, out int doors1);
+    Check(l1 == (SightLine.OnePawn, 1) && doors1 == 1, "see-through: looking through it is orange, one door in the way");
+    var pawn = new List<(double, double)> { (6.5, 2.5) };
+    var l2 = Sight.Line(2.5, 2.5, 8.5, 2.5, 100, segs, pawn, screens, out int doors2);
+    Check(l2 == (SightLine.TwoPawns, 2) && doors2 == 1, "see-through: the door and a pawn behind it is red");
+    Check(Sight.Line(2.5, 5.5, 7.5, 5.5, 100, segs, none, screens, out _).result == SightLine.Blocked, "see-through: the wall beside it still blocks");
+    door.State = DoorState.Locked;
+    Check(Sight.Screens(d, Bars).Count == 1, "see-through: locked counts too");
+    door.State = DoorState.Open;
+    Check(Sight.Screens(d, Bars).Count == 0 && Sight.Line(2.5, 2.5, 7.5, 2.5, 100, Sight.Blockers(d, 0, Bars), none, Sight.Screens(d, Bars), out _).result == SightLine.Clear,
+        "see-through: open, it is just an open door (green)");
+    door.State = DoorState.Closed;
+    // door padding widens a see-through door too, and the widened part counts as the door
+    Check(Sight.Line(2.5, 3.5, 7.5, 3.5, 100, Sight.Blockers(d, 0, Bars), none, Sight.Screens(d, Bars), out _).result == SightLine.Blocked,
+        "see-through: without padding the row beside the door is blocked");
+    var padded = Sight.Line(2.5, 3.5, 7.5, 3.5, 100, Sight.Blockers(d, 1, Bars), none, Sight.Screens(d, Bars, 1), out int padDoors);
+    Check(padded.result == SightLine.OnePawn && padDoors == 1, "see-through: with padding it opens beside the door, counted as the door (orange)");
+    Check(Sight.Screens(d, Bars, 1).Sum(x => Math.Abs(x.By - x.Ay)) == 3, "see-through: the door and one cell of padding each side are its screen");
+    var sh = Sight.ScreenShadow(2.5, 2.5, screens[0], 20)!;
+    Check(sh.Count == 4 && Sight.ScreenShadow(5, 0, screens[0], 20) is null, "see-through: its shadow is the area behind it, none when seen edge on");
+    Check(Sight.Fingerprint(d) != Fingerprint2(), "see-through: changing a door's type changes the sight cache key");
+    long Fingerprint2() { var keep = door.Type; door.Type = "standard"; long f = Sight.Fingerprint(d); door.Type = keep; return f; }
+
+    // vertex and angled see-through doors
+    var v = new MapDocument();
+    v.AddRoom(0, 0, 9, 9);
+    for (int x = 0; x < 10; x++) v.SetWall(new EdgeKey(new CellKey(x, 5), Side.North), true);
+    v.TryPlaceVertexDoor(5, 5, true, "portcullis", "closed", out var vd);
+    vd.State = DoorState.Closed;
+    Check(Sight.Line(5.0, 6.5, 5.0, 3.5, 100, Sight.Blockers(v, 0, Bars), none, Sight.Screens(v, Bars), out int vdoors).result == SightLine.OnePawn && vdoors == 1,
+        "see-through: a vertex door works the same");
+
+    // the preset: copied, compared, saved
+    var pt = new DoorType("bars", 1, 2, 3) { SeeThrough = true };
+    Check(CampaignPresets.Copy(pt).SeeThrough && !CampaignPresets.SameLook(pt, new DoorType("bars", 1, 2, 3)), "see-through: copies keep it, the import compare sees it");
+    Check(CampaignPresets.Default().FindDoorType("portcullis").SeeThrough && !CampaignPresets.Default().FindDoorType("magical").SeeThrough,
+        "see-through: a new campaign's portcullis is see-through, the other starters are not");
+    var pr = CampaignPresets.Default(); pr.DoorTypes.Add(pt);
+    var back = CampaignPresets.ForCampaign(MapSerializer.ImportFromJson(MapSerializer.ProjectToJson(new MapProject(), null, pr), "x").Presets);
+    Check(back.FindDoorType("bars").SeeThrough && !back.FindDoorType(CampaignPresets.StandardDoor).SeeThrough, "see-through: saved with the campaign's door types");
+
+    Check(MapCanvas.InTheWay(1, 1) == "1 door in the way" && MapCanvas.InTheWay(1, 0) == "1 pawn in the way" && MapCanvas.InTheWay(2, 1) == "1 door and 1 pawn in the way"
+        && MapCanvas.InTheWay(3, 0) == "3 pawns in the way" && MapCanvas.InTheWay(2, 2) == "2 doors in the way", "see-through: the hover label says what is in the way");
+
+    // on the canvas: orange behind it, lit through it in light source mode
+    using var h = new CanvasHarness();
+    var cv = h.Canvas;
+    cv.Presets.FindDoorType("portcullis").SeeThrough = true;
+    h.Doc.AddRoom(0, 0, 9, 5);
+    for (int y = 0; y < 6; y++) h.Doc.SetWall(new EdgeKey(new CellKey(4, y), Side.East), true);
+    h.Doc.TryPlaceDoor(new EdgeKey(new CellKey(4, 2), Side.East), "portcullis", "closed", out var cd);
+    cd.State = DoorState.Closed;
+    cv.Mode = ToolMode.Sight;
+    h.Click(1, 2);
+    Check(cv.SightLineTo(new CellKey(7, 2)) is { result: SightLine.OnePawn, doors: 1 }, "see-through canvas: the hover line counts the door");
+    var bmp = h.Render();
+    var near = h.PixelAt(bmp, (int)h.ScreenOf(2, 4).X, (int)h.ScreenOf(2, 4).Y);
+    var past = h.PixelAt(bmp, (int)h.ScreenOf(7, 2).X, (int)h.ScreenOf(7, 2).Y);
+    Check(near.g > near.r && past.r > past.b && past.r > near.r, "see-through canvas: green on this side, orange behind the door");
+    cv.SightObstruction = false;
+    Check(cv.SightLineTo(new CellKey(7, 2)) is { result: SightLine.Clear }, "see-through canvas: a light source shines through it");
+    cv.SightObstruction = true;
+    cv.Presets.FindDoorType("portcullis").SeeThrough = false;
+    Check(cv.SightLineTo(new CellKey(7, 2)) is { result: SightLine.Blocked }, "see-through canvas: unticking the type blocks again straight away");
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");

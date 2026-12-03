@@ -213,7 +213,7 @@
 <p>The side panel of the door tool sets what <b>new doors</b> get:</p>
 <ul>
   <li><b>Type</b>: door types are named colors, like "standard", "secret", "portcullis" or "magical". You make and edit them in Manage → Door presets, and each campaign has its own list.</li>
-  <li><b>State</b>: open, closed or locked. Closed and locked doors block <a href="#sight">line of sight</a>; open doors do not.</li>
+  <li><b>State</b>: open, closed or locked. Closed and locked doors block <a href="#sight">line of sight</a>; open doors do not. A door type marked <b>see-through</b> in the door presets (a portcullis, for example) lets sight past when closed, counted as one thing in the way, like a pawn.</li>
 </ul>
 <p>Click an existing door to open its own view, where you change that one door's type, state and whether players can see it. The view's title says "door at …" and the door gets a dashed ring on the map, so you can tell it apart from the defaults for new doors. During play, the quickest way to open or lock a door is to right-click it.</p>
 <p><b>Close open doors…</b> in the door tool's panel closes every open door of one type on the current map in one step (locked doors are left alone). It is useful after the party leaves an area.</p>
@@ -375,6 +375,7 @@
 <video src="videos/sight-obstruction.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Green is clear, orange is behind one pawn, red is behind two or more.</p>
 <p>The colors show what the viewer can act on, such as shooting or casting at a target, counting every pawn in between, whatever side it is on. Cells with nothing in the way are <b>green</b>. Cells with one pawn in the way are <b>orange</b>, for example shooting over an ally's shoulder. Cells with two or more pawns in the way are <b>red</b>. A pawn's own cell takes the color of what lies between it and the viewer. The three colors, the tint strength and how dark the unseen area is are all in settings.</p>
+<p>A closed door of a <b>see-through</b> type counts the same way: orange behind it, red with a pawn as well. Door padding widens it like an open door, and the widened part counts as the door.</p>
 <p>Turn off <b>obstruction detection</b> in the panel to treat the viewer as a light source instead. Pawns don't count, so there is no orange or red, and the hover line says lit instead of clear. Walls and closed doors still block the light.</p>
 
 <!-- ================================================================ -->

@@ -13,6 +13,9 @@ public sealed class DoorType
     [JsonPropertyName("r")] public int R { get; set; } = 245;
     [JsonPropertyName("g")] public int G { get; set; } = 220;
     [JsonPropertyName("b")] public int B { get; set; } = 60;
+    /// sight passes a closed door of this type (a portcullis, bars). the sight
+    /// tool counts it as one thing in the way, like a pawn. additive
+    [JsonPropertyName("see_through")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool SeeThrough { get; set; }
 
     public DoorType() { }
     public DoorType(string name, int r, int g, int b) { Name = name; R = r; G = g; B = b; }

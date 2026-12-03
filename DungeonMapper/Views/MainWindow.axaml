@@ -612,6 +612,10 @@
                                     <TextBlock x:Name="DoorNameError" Classes="refusal" IsVisible="False" Margin="0,4,0,0" />
                                     <TextBlock Classes="label" Text="COLOR" />
                                     <ContentControl x:Name="DoorColorHost" />
+                                    <TextBlock Classes="label" Text="SIGHT" />
+                                    <CheckBox x:Name="DoorSeeThrough" Classes="toggle" Content="see-through" />
+                                    <TextBlock Classes="muted" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
+                                               Text="the sight tool sees past it when it is closed, like a portcullis. it counts as one thing in the way, like a pawn." />
                                     <TextBlock Classes="label" Text="DEFAULT" />
                                     <Button x:Name="DoorMakeDefault" Classes="btn" Content="set as default" HorizontalAlignment="Left" />
                                     <TextBlock x:Name="DoorDefaultNote" Classes="muted" FontSize="11" Margin="0,4,0,0"

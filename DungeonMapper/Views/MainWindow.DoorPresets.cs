@@ -18,6 +18,7 @@ public partial class MainWindow
 {
     private const string StandardDoor = "standard";
     private DoorType? _doorSel;
+    private bool _doorEditorLoading;
 
     // wired once from the constructor
     private void InitDoorPresets()
@@ -26,7 +27,7 @@ public partial class MainWindow
         DoorAdd.Click += (_, _) => AddDoorType(new DoorType(UniqueDoorName("new type"), 245, 220, 60));
         DoorDuplicate.Click += (_, _) =>
         {
-            if (_doorSel is { } t) AddDoorType(new DoorType(UniqueDoorName(t.Name + " copy"), t.R, t.G, t.B));
+            if (_doorSel is { } t) AddDoorType(new DoorType(UniqueDoorName(t.Name + " copy"), t.R, t.G, t.B) { SeeThrough = t.SeeThrough });
         };
         DoorMakeDefault.Click += (_, _) =>
         {
@@ -35,6 +36,15 @@ public partial class MainWindow
             DoorSettingsChanged();
         };
         DoorDelete.Click += (_, _) => DeleteSelectedDoorType();
+        DoorSeeThrough.IsCheckedChanged += (_, _) =>
+        {
+            if (_doorSel is not { } t || _doorEditorLoading) return;
+            bool on = DoorSeeThrough.IsChecked == true;
+            if (on == t.SeeThrough) return;
+            t.SeeThrough = on;
+            CommitCampaignStep($"door type {t.Name} {(on ? "see-through" : "not see-through")}");
+            DoorSettingsChanged();
+        };
         DoorImport.Click += (_, _) => ShowPresetImport(CampaignPresets.Part.Doors);
         DoorExport.Click += (_, _) => ExportPresets(CampaignPresets.Part.Doors);
 
@@ -155,6 +165,10 @@ public partial class MainWindow
             Canvas.Refresh();
             RefreshDoorRows();
         });
+
+        _doorEditorLoading = true;
+        DoorSeeThrough.IsChecked = t.SeeThrough;
+        _doorEditorLoading = false;
 
         bool isDefault = t.Name == Canvas.DefaultDoorType;
         DoorMakeDefault.IsEnabled = !isDefault;

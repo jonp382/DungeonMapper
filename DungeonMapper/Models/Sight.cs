@@ -34,8 +34,13 @@ public static class Sight
     /// merged so long walls are one segment (fewer rays, and no seams).
     /// doorPad (cells) widens every open door's gap on each side along its
     /// wall, stopping at the wall's end, a wall joining it, or a closed door.
-    public static List<SightSegment> Blockers(MapDocument d, double doorPad = 0)
+    /// seeThrough says which door types sight passes when closed: those doors
+    /// leave a gap here, padded like open ones, and the gap (door and padding)
+    /// goes into screens when given (see Screens)
+    public static List<SightSegment> Blockers(MapDocument d, double doorPad = 0, Func<string, bool>? seeThrough = null,
+        List<SightSegment>? screens = null)
     {
+        bool Passes(IDoorConfig door) => door.State == DoorState.Open || seeThrough?.Invoke(door.Type) == true;
         // axis aligned pieces in half cell steps: horizontal on line y from x
         // to x+1 (half units), vertical the same
         var hor = new HashSet<(int line, int at)>();
@@ -59,7 +64,7 @@ public static class Sight
         var openHalves = new HashSet<(bool horizontal, int line, int at)>();
         foreach (var (k, door) in d.VertexDoors)
         {
-            if (door.State != DoorState.Open) continue;
+            if (!Passes(door)) continue;
             if (k.Horizontal) { openHalves.Add((true, k.Y * 2, k.X * 2 - 1)); openHalves.Add((true, k.Y * 2, k.X * 2)); }
             else { openHalves.Add((false, k.X * 2, k.Y * 2 - 1)); openHalves.Add((false, k.X * 2, k.Y * 2)); }
         }
@@ -67,7 +72,7 @@ public static class Sight
         foreach (var (key, on) in d.Walls)
         {
             if (!on) continue;
-            if (d.Doors.TryGetValue(key, out var door) && door.State == DoorState.Open) continue;
+            if (d.Doors.TryGetValue(key, out var door) && Passes(door)) continue;
             Edge(key, true, true);
         }
 
@@ -89,7 +94,8 @@ public static class Sight
         var runs = new Dictionary<(bool horizontal, int line), List<(double a, double b)>>();
         foreach (var (line, rs) in Runs(hor)) runs[(true, line)] = rs.Select(r => (r.a / 2.0, r.b / 2.0)).ToList();
         foreach (var (line, rs) in Runs(ver)) runs[(false, line)] = rs.Select(r => (r.a / 2.0, r.b / 2.0)).ToList();
-        if (doorPad > Eps) PadDoors(d, doorPad, runs, hor, ver);
+        if (screens is not null && seeThrough is not null) AxisScreens(d, seeThrough, screens);
+        if (doorPad > Eps) PadDoors(d, doorPad, runs, hor, ver, seeThrough, screens);
 
         var segs = new List<SightSegment>();
         foreach (var ((horizontal, line), rs) in runs)
@@ -102,18 +108,21 @@ public static class Sight
             double dx = w.Bx - w.Ax, dy = w.By - w.Ay, len = Math.Sqrt(dx * dx + dy * dy);
             if (len < Eps) continue;
             var doors = d.GetAngledDoors(w);
-            var gaps = doors.Where(o => o.State == DoorState.Open)
+            var gaps = doors.Where(Passes)
                 .Select(o =>
                 {
                     // padding stops at the next closed door along the wall
                     double lo = o.T - 0.5 - doorPad, hi = o.T + 0.5 + doorPad;
                     foreach (var c in doors)
                     {
-                        if (c.State == DoorState.Open) continue;
+                        if (Passes(c)) continue;
                         if (c.T < o.T) lo = Math.Max(lo, Math.Min(o.T - 0.5, c.T + 0.5));
                         else hi = Math.Min(hi, Math.Max(o.T + 0.5, c.T - 0.5));
                     }
-                    return (lo: Math.Max(0, lo), hi: Math.Min(len, hi));
+                    lo = Math.Max(0, lo); hi = Math.Min(len, hi);
+                    // a closed see-through door and its padding count as the door
+                    if (screens is not null && o.State != DoorState.Open) screens.Add(Piece(w, dx, dy, len, lo, hi));
+                    return (lo, hi);
                 })
                 .OrderBy(g => g.lo).ToList();
             double from = 0;
@@ -147,22 +156,27 @@ public static class Sight
     // closed door, so one door never opens a neighbouring room's wall
     private static void PadDoors(MapDocument d, double pad,
         Dictionary<(bool horizontal, int line), List<(double a, double b)>> runs,
-        HashSet<(int line, int at)> hor, HashSet<(int line, int at)> ver)
+        HashSet<(int line, int at)> hor, HashSet<(int line, int at)> ver, Func<string, bool>? seeThrough,
+        List<SightSegment>? screens)
     {
-        var open = new List<(bool h, int line, double lo, double hi)>();
+        // gaps to widen (screen: a closed see-through door, whose padding
+        // counts as the door) and closed doors that stop the widening
+        var open = new List<(bool h, int line, double lo, double hi, bool screen)>();
         var closed = new List<(bool h, int line, double lo, double hi)>();
+        void Sort(IDoorConfig door, (bool h, int line, double lo, double hi) g)
+        {
+            if (door.State == DoorState.Open) open.Add((g.h, g.line, g.lo, g.hi, false));
+            else if (seeThrough?.Invoke(door.Type) == true) open.Add((g.h, g.line, g.lo, g.hi, true));
+            else closed.Add(g);
+        }
         foreach (var (key, door) in d.Doors)
         {
             if (!d.Walls.TryGetValue(key, out bool on) || !on) continue;
             int x = key.Cell.X, y = key.Cell.Y;
-            var g = key.Side == Side.North ? (true, y * 2, (double)x, x + 1.0) : (false, (x + 1) * 2, (double)y, y + 1.0);
-            (door.State == DoorState.Open ? open : closed).Add(g);
+            Sort(door, key.Side == Side.North ? (true, y * 2, (double)x, x + 1.0) : (false, (x + 1) * 2, (double)y, y + 1.0));
         }
         foreach (var (k, door) in d.VertexDoors)
-        {
-            var g = k.Horizontal ? (true, k.Y * 2, k.X - 0.5, k.X + 0.5) : (false, k.X * 2, k.Y - 0.5, k.Y + 0.5);
-            (door.State == DoorState.Open ? open : closed).Add(g);
-        }
+            Sort(door, k.Horizontal ? (true, k.Y * 2, k.X - 0.5, k.X + 0.5) : (false, k.X * 2, k.Y - 0.5, k.Y + 0.5));
 
         // a wall of the other orientation touches vertex v on this line
         bool Joint(bool h, int line, int v)
@@ -172,7 +186,13 @@ public static class Sight
         }
 
         var cuts = new Dictionary<(bool, int), List<(double lo, double hi)>>();
-        foreach (var (h, line, lo, hi) in open)
+        void Screen(bool h, int line, double a, double b)
+        {
+            if (screens is null) return;
+            double at = line / 2.0;
+            screens.Add(h ? new SightSegment(a, at, b, at) : new SightSegment(at, a, at, b));
+        }
+        foreach (var (h, line, lo, hi, screen) in open)
         {
             if (!runs.TryGetValue((h, line), out var rs)) continue;
             var list = cuts.TryGetValue((h, line), out var l) ? l : cuts[(h, line)] = new();
@@ -185,7 +205,11 @@ public static class Sight
                     if (Joint(h, line, v)) { limit = v; break; }
                 foreach (var c in closed)
                     if (c.h == h && c.line == line && c.hi <= lo + Eps) limit = Math.Max(limit, c.hi);
-                if (lo - limit > Eps) list.Add((Math.Max(limit, lo - pad), lo));
+                if (lo - limit > Eps)
+                {
+                    list.Add((Math.Max(limit, lo - pad), lo));
+                    if (screen) Screen(h, line, Math.Max(limit, lo - pad), lo);
+                }
             }
             // toward higher coordinates, from the run starting at the gap
             foreach (var (a, b) in rs)
@@ -196,7 +220,11 @@ public static class Sight
                     if (Joint(h, line, v)) { limit = v; break; }
                 foreach (var c in closed)
                     if (c.h == h && c.line == line && c.lo >= hi - Eps) limit = Math.Min(limit, c.lo);
-                if (limit - hi > Eps) list.Add((hi, Math.Min(limit, hi + pad)));
+                if (limit - hi > Eps)
+                {
+                    list.Add((hi, Math.Min(limit, hi + pad)));
+                    if (screen) Screen(h, line, hi, Math.Min(limit, hi + pad));
+                }
             }
         }
 
@@ -216,6 +244,59 @@ public static class Sight
             }
             runs[k] = left;
         }
+    }
+
+    /// closed doors sight passes (see-through types): each a one cell
+    /// segment that counts as one thing in the way, like a pawn. with door
+    /// padding the widened part beside it counts as the door too
+    public static List<SightSegment> Screens(MapDocument d, Func<string, bool> seeThrough, double doorPad = 0)
+    {
+        var list = new List<SightSegment>();
+        Blockers(d, doorPad, seeThrough, list);
+        return list;
+    }
+
+    // the edge and vertex see-through doors themselves (Blockers adds the
+    // angled ones and any padding)
+    private static void AxisScreens(MapDocument d, Func<string, bool> seeThrough, List<SightSegment> list)
+    {
+        foreach (var (key, door) in d.Doors)
+        {
+            if (door.State == DoorState.Open || !seeThrough(door.Type)) continue;
+            if (!d.Walls.TryGetValue(key, out bool on) || !on) continue;
+            int x = key.Cell.X, y = key.Cell.Y;
+            list.Add(key.Side == Side.North ? new SightSegment(x, y, x + 1, y) : new SightSegment(x + 1, y, x + 1, y + 1));
+        }
+        foreach (var (k, door) in d.VertexDoors)
+        {
+            if (door.State == DoorState.Open || !seeThrough(door.Type)) continue;
+            list.Add(k.Horizontal ? new SightSegment(k.X - 0.5, k.Y, k.X + 0.5, k.Y) : new SightSegment(k.X, k.Y - 0.5, k.X, k.Y + 0.5));
+        }
+    }
+
+    /// the area behind a see-through door as seen from (ox, oy), out past
+    /// range r. null when the viewer is in line with it (it hides nothing)
+    public static List<(double x, double y)>? ScreenShadow(double ox, double oy, SightSegment s, double r)
+    {
+        double cross = (s.Ax - ox) * (s.By - oy) - (s.Ay - oy) * (s.Bx - ox);
+        if (Math.Abs(cross) < 1e-9) return null;
+        double da = Dist(ox, oy, s.Ax, s.Ay), db = Dist(ox, oy, s.Bx, s.By);
+        if (da < Eps || db < Eps) return null;
+        double far = r + Math.Max(da, db) + 2;
+        return new List<(double, double)>
+        {
+            (s.Ax, s.Ay), (s.Bx, s.By),
+            (ox + (s.Bx - ox) / db * far, oy + (s.By - oy) / db * far),
+            (ox + (s.Ax - ox) / da * far, oy + (s.Ay - oy) / da * far),
+        };
+    }
+
+    /// the angular span a see-through door covers from the viewer
+    public static (double mid, double half) ScreenSpan(double ox, double oy, SightSegment s)
+    {
+        double a = Math.Atan2(s.Ay - oy, s.Ax - ox), b = Math.Atan2(s.By - oy, s.Bx - ox);
+        double diff = Math.IEEERemainder(b - a, 2 * Math.PI);
+        return (a + diff / 2, Math.Abs(diff) / 2);
     }
 
     private static SightSegment Piece(AngledWall w, double dx, double dy, double len, double from, double to)
@@ -251,10 +332,11 @@ public static class Sight
         Mix(sum); sum = 0;
         foreach (var c in d.Cells) sum = unchecked(sum + c.GetHashCode());
         Mix(sum); sum = 0;
-        foreach (var (k, door) in d.Doors) sum = unchecked(sum + k.GetHashCode() * 3 + (int)door.State);
-        foreach (var (k, door) in d.VertexDoors) sum = unchecked(sum + k.GetHashCode() * 3 + (int)door.State);
+        // the type too: a see-through type changes what blocks
+        foreach (var (k, door) in d.Doors) sum = unchecked(sum + k.GetHashCode() * 3 + (int)door.State + door.Type.GetHashCode() * 7);
+        foreach (var (k, door) in d.VertexDoors) sum = unchecked(sum + k.GetHashCode() * 3 + (int)door.State + door.Type.GetHashCode() * 7);
         foreach (var (w, list) in d.AngledDoors)
-            foreach (var door in list) sum = unchecked(sum + w.GetHashCode() * 3 + door.T.GetHashCode() + (int)door.State);
+            foreach (var door in list) sum = unchecked(sum + w.GetHashCode() * 3 + door.T.GetHashCode() + (int)door.State + door.Type.GetHashCode() * 7);
         Mix(sum); sum = 0;
         foreach (var w in d.AngledWalls) sum = unchecked(sum + w.GetHashCode());
         foreach (var fr in d.FloodRegions)
@@ -365,7 +447,14 @@ public static class Sight
     /// centers in the way (not the viewer's or the target's own).
     public static (SightLine result, int pawns) Line(double ox, double oy, double tx, double ty, double r,
         List<SightSegment> segs, IEnumerable<(double x, double y)> pawns)
+        => Line(ox, oy, tx, ty, r, segs, pawns, null, out _);
+
+    /// the same, with see-through doors: each one crossed counts as one in
+    /// the way. the count returned is pawns and doors together
+    public static (SightLine result, int pawns) Line(double ox, double oy, double tx, double ty, double r,
+        List<SightSegment> segs, IEnumerable<(double x, double y)> pawns, List<SightSegment>? screens, out int doors)
     {
+        doors = 0;
         double len = Dist(ox, oy, tx, ty);
         if (len > r + Eps) return (SightLine.OutOfRange, 0);
         if (len > Eps)
@@ -377,6 +466,13 @@ public static class Sight
         int n = 0;
         foreach (var (px, py) in pawns)
             if (Dist(px, py, tx, ty) > PawnRadius && SegmentDistance(px, py, ox, oy, tx, ty) < PawnRadius) n++;
+        if (screens is not null && len > Eps)
+        {
+            double dx = (tx - ox) / len, dy = (ty - oy) / len;
+            foreach (var s in screens)
+                if (RayHit(ox, oy, dx, dy, s) <= len + Eps) doors++;
+            n += doors;
+        }
         return (n == 0 ? SightLine.Clear : n == 1 ? SightLine.OnePawn : SightLine.TwoPawns, n);
     }
 

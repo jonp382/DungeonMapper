@@ -134,10 +134,15 @@ public sealed partial class MapCanvas
         public required List<List<(double x, double y)>> Shadows;
         public required List<(int a, int b)> Pairs; // shadows that overlap
         public required List<(double x, double y)> Pawns;
+        // closed see-through doors in range (empty with obstruction detection off)
+        public required List<SightSegment> Screens;
     }
     private SightResult? _sightCache;
     private (long print, CellKey viewer, int feet, bool drag, CellKey start, bool obstruction)? _sightKey;
-    private (long print, List<SightSegment> segs)? _sightSegs;
+    private (long print, List<SightSegment> segs, List<SightSegment> screens)? _sightSegs;
+
+    // closed doors of these types let sight through (door presets)
+    private bool SeeThroughType(string name) => Presets.FindDoorType(name).SeeThrough;
 
     private SightResult? SightNow()
     {
@@ -145,12 +150,17 @@ public sealed partial class MapCanvas
         // the door padding changes the blockers, so it is part of the key
         int padInches = Math.Clamp(Settings.SightDoorPadding, 0, AppSettings.MaxSightDoorPadding);
         long print = unchecked(Sight.Fingerprint(Document) * 131 + padInches);
+        foreach (var t in Presets.DoorTypes)
+            if (t.SeeThrough) print = unchecked(print * 31 + t.Name.GetHashCode());
         bool drag = _pawnDragging && _pawnDragPawn is not null;
         var key = (print, viewer, _sightFeet, drag, drag ? _pawnDragStart : default, _sightObstruction);
         if (_sightCache is not null && _sightKey == key) return _sightCache;
 
         if (_sightSegs is not { } cached || cached.print != print)
-            _sightSegs = (print, Sight.Blockers(Document, padInches / 60.0));
+        {
+            var bars = new List<SightSegment>();
+            _sightSegs = (print, Sight.Blockers(Document, padInches / 60.0, SeeThroughType, bars), bars);
+        }
         var segs = _sightSegs.Value.segs;
         double ox = viewer.X + 0.5, oy = viewer.Y + 0.5, r = SightRangeCells;
         var near = Sight.Near(segs, ox, oy, r);
@@ -167,21 +177,42 @@ public sealed partial class MapCanvas
             shadows.Add(sh);
             spans.Add(Sight.ShadowSpan(ox, oy, px, py));
         }
+        // a closed see-through door is one thing in the way, like a pawn. a
+        // light source shines through it
+        var screens = _sightObstruction ? Sight.Near(_sightSegs.Value.screens, ox, oy, r) : new List<SightSegment>();
+        foreach (var sc in screens)
+        {
+            if (Sight.ScreenShadow(ox, oy, sc, r) is not { } sh) continue;
+            shadows.Add(sh);
+            spans.Add(Sight.ScreenSpan(ox, oy, sc));
+        }
         var pairs = new List<(int, int)>();
         for (int i = 0; i < spans.Count; i++)
             for (int j = i + 1; j < spans.Count; j++)
                 if (Sight.SpansOverlap(spans[i], spans[j])) pairs.Add((i, j));
-        _sightCache = new SightResult { Segments = near, Region = region, Shadows = shadows, Pairs = pairs, Pawns = pawns };
+        _sightCache = new SightResult { Segments = near, Region = region, Shadows = shadows, Pairs = pairs, Pawns = pawns, Screens = screens };
         _sightKey = key;
         return _sightCache;
     }
 
     /// what a straight line from the viewer to a cell's center meets (the
     /// hover line), or null with no viewer
-    public (SightLine result, int pawns)? SightLineTo(CellKey target)
+    /// count is everything in the way, doors the see-through doors among it
+    public (SightLine result, int pawns, int doors)? SightLineTo(CellKey target)
     {
         if (ViewerCell() is not CellKey viewer || SightNow() is not { } s) return null;
-        return Sight.Line(viewer.X + 0.5, viewer.Y + 0.5, target.X + 0.5, target.Y + 0.5, SightRangeCells, s.Segments, s.Pawns);
+        var (result, n) = Sight.Line(viewer.X + 0.5, viewer.Y + 0.5, target.X + 0.5, target.Y + 0.5, SightRangeCells, s.Segments, s.Pawns, s.Screens, out int doors);
+        return (result, n, doors);
+    }
+
+    // "1 pawn in the way", "1 door in the way", "door and 1 pawn in the way"
+    public static string InTheWay(int count, int doors)
+    {
+        int pawns = count - doors;
+        string P(int n) => n == 1 ? "1 pawn" : $"{n} pawns";
+        string D(int n) => n == 1 ? "1 door" : $"{n} doors";
+        string what = doors == 0 ? P(pawns) : pawns == 0 ? D(doors) : $"{D(doors)} and {P(pawns)}";
+        return what + " in the way";
     }
 
     // ---- pointer ----
@@ -327,8 +358,8 @@ public sealed partial class MapCanvas
         var (col, text) = line.result switch
         {
             SightLine.Clear => (SightClearColor, _sightObstruction ? "clear" : "lit"),
-            SightLine.OnePawn => (SightOneColor, "1 pawn in the way"),
-            SightLine.TwoPawns => (SightTwoColor, $"{line.pawns} pawns in the way"),
+            SightLine.OnePawn => (SightOneColor, InTheWay(line.pawns, line.doors)),
+            SightLine.TwoPawns => (SightTwoColor, InTheWay(line.pawns, line.doors)),
             SightLine.Blocked => (Color.FromRgb(150, 150, 160), "blocked"),
             _ => (Color.FromRgb(150, 150, 160), "out of range"),
         };

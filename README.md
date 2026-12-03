@@ -63,7 +63,7 @@ A save file is a campaign. One campaign can hold many maps, such as one per dung
 
 Each campaign has its own:
 
-- **Door types:** named door colors, such as locked or secret.
+- **Door types:** named door colors, such as locked or secret. A type marked **see-through** (the portcullis starts that way) lets the sight tool see past its doors when they are closed.
 - **Pawn statuses:** rings drawn around a pawn, such as poisoned or asleep. A pawn can have several: its ring splits into one colored arc per status, with a small gap between them (the **pawn status gap** setting, in degrees).
 - **Affiliations:** pawn colors by side, such as party or enemy.
 
@@ -145,6 +145,7 @@ The sight tool shows everything a pawn can see. It is for the DM only: players i
 - What it can see is tinted **green**. The other colors are for acting on a target, such as shooting: **orange** where one pawn is in the way (over an ally's shoulder), **red** where two or more are. Every pawn counts, whoever's side it is on. The shading is exact, so a cell that is partly visible is partly shaded.
 - Turn off **obstruction detection** in the panel to treat the viewer as a light source instead. Pawns don't count, so there is no orange or red, and the hover line says lit instead of clear. Walls and closed doors still block it. It stays off until you turn it back on or close the app.
 - Walls, closed and locked doors (DM only doors too) and the edge of the floor block sight. Open doors and stairs do not. Objects are ignored: some block and some do not, so judge those yourself.
+- A closed door of a **see-through** type (set in the door presets; a portcullis, for example) does not block. It counts as one thing in the way, like a pawn: orange behind it, red with a pawn as well. The hover line says "1 door in the way" or "1 door and 1 pawn in the way". Door padding widens it like an open door, and the widened part counts as the door. In light source mode, light passes it.
 - The **sight: door padding** setting removes extra wall on each side of an open door (in inches, default 0), so pawns can peek around corners. It never goes past the wall's corner or a closed door.
 - Everything it can not see is dimmed.
 - Hover over a cell for a line to its center, labelled clear, 1 pawn in the way, 2 pawns in the way, blocked or out of range.
