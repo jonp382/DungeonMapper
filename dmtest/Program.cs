@@ -7099,8 +7099,24 @@ try { Directory.Delete(imgDir, true); } catch { }
         typeof(MapCanvas).GetField("_selectStart", flags)!.SetValue(canvas, new CellKey(0, 0));
         typeof(MapCanvas).GetField("_selectEnd", flags)!.SetValue(canvas, new CellKey(3, 3));
         var rm = MenuAt(new Point(2.5, 2.5));
-        Check(rm.Select(H).SequenceEqual(new[] { "copy", "cut", "delete...", "reveal floor to players", "hide floor from players", "show items to players", "hide items from players", "new formation from its pawns", "clear selection" }),
+        Check(rm.Select(H).SequenceEqual(new[] { "copy", "cut", "delete...", "reveal floor to players", "hide floor from players", "show items to players", "hide items from players", "doors", "open all", "close all", "new formation from its pawns", "clear selection" }),
             "context menu: inside the selection (even on a pawn) the region's menu opens");
+        Check(rm.First(i => H(i) == "doors").IsHitTestVisible == false && !rm.First(i => H(i) == "open all").IsEnabled && !rm.First(i => H(i) == "close all").IsEnabled,
+            "context menu: a doors label, open all and close all are off with no doors in the area");
+        cdoc.SetWall(new EdgeKey(new CellKey(1, 1), Side.North), true);
+        cdoc.SetWall(new EdgeKey(new CellKey(2, 2), Side.East), true);
+        cdoc.TryPlaceDoor(new EdgeKey(new CellKey(1, 1), Side.North), out var rd1); rd1.State = DoorState.Open;
+        cdoc.TryPlaceDoor(new EdgeKey(new CellKey(2, 2), Side.East), out var rd2); rd2.State = DoorState.Locked;
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "doors", cdoc });
+        PickAt(new Point(2.5, 2.5), "close all");
+        Check(rd1.State == DoorState.Closed && rd2.State == DoorState.Locked, "context menu: close all closes the open doors, locked stay locked");
+        PickAt(new Point(2.5, 2.5), "open all");
+        Check(cdoc.Doors[EdgeKey.Normalize(new CellKey(1, 1), Side.North)].State == DoorState.Open && cdoc.Doors[EdgeKey.Normalize(new CellKey(2, 2), Side.East)].State == DoorState.Locked,
+            "context menu: open all opens the closed doors in the area, locked stay locked");
+        CallOn(w, "DoUndo");
+        Check(cdoc.Doors[EdgeKey.Normalize(new CellKey(1, 1), Side.North)].State == DoorState.Closed && cdoc.Doors[EdgeKey.Normalize(new CellKey(2, 2), Side.East)].State == DoorState.Locked,
+            "context menu: open all is one undo step");
+        CallOn(w, "DoUndo");
         PickAt(new Point(2.5, 2.5), "reveal floor to players");
         Check(cdoc.Revealed.Contains(new CellKey(1, 1)) && !cdoc.Revealed.Contains(new CellKey(5, 5)), "context menu: reveal floor reveals the selection's floor only");
         PickAt(new Point(2.5, 2.5), "show items to players");

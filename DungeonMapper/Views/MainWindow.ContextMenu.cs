@@ -85,6 +85,15 @@ public partial class MainWindow
         return mi;
     }
 
+    // a section title inside a menu (not clickable)
+    private static MenuItem MenuLabel(string header) => new()
+    {
+        Header = header,
+        FontWeight = Avalonia.Media.FontWeight.Bold,
+        IsHitTestVisible = false,
+        Focusable = false,
+    };
+
     private static MenuItem SubMenu(string header, IEnumerable<Control> items)
     {
         var mi = new MenuItem { Header = header };
@@ -398,6 +407,19 @@ public partial class MainWindow
         var floor = _doc.FloorCells().Where(c => c.X >= x0 && c.X <= x1 && c.Y >= y0 && c.Y <= y1).ToList();
         bool pawns = _doc.Pawns.Keys.Any(c => c.X >= x0 && c.X <= x1 && c.Y >= y0 && c.Y <= y1);
         bool items = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.All).Count > 0;
+        var doors = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.Doors).OfType<IDoorConfig>().ToList();
+        // open all opens closed doors only; locked doors stay locked either way
+        void SetDoors(bool open)
+        {
+            int n = 0;
+            foreach (var d in doors)
+            {
+                if (open && d.State == DoorState.Closed) { d.State = DoorState.Open; n++; }
+                else if (!open && d.State == DoorState.Open) { d.State = DoorState.Closed; n++; }
+            }
+            if (n > 0) MenuCommit($"{(open ? "opened" : "closed")} {Plural(n, "door")}");
+            FocusCanvas();
+        }
         return new()
         {
             MenuAction("copy", () => { Canvas.CopySelection(); Canvas.Refresh(); FocusCanvas(); }),
@@ -424,6 +446,10 @@ public partial class MainWindow
                 int n = _doc.SetDmOnly(x0, y0, x1, y1, RevealItems.All, true);
                 MenuCommit($"{Plural(n, "item")} hidden from players");
             }, items),
+            new Separator(),
+            MenuLabel("doors"),
+            MenuAction("open all", () => SetDoors(true), doors.Any(d => d.State == DoorState.Closed)),
+            MenuAction("close all", () => SetDoors(false), doors.Any(d => d.State == DoorState.Open)),
             new Separator(),
             MenuAction("new formation from its pawns", () =>
             {
