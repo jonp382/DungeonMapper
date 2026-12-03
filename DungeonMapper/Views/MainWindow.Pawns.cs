@@ -245,7 +245,8 @@ public partial class MainWindow
                 && (_pawnFilter == "all"
                     || (_pawnFilter == "on map" && Get(counts, t.Id) > 0)
                     || PawnTemplate.NormalizeAffiliation(t.Affiliation) == _pawnFilter))
-            .OrderBy(t => PawnName(t), StringComparer.OrdinalIgnoreCase).ToList();
+            // heroes first in every group, then A to Z
+            .OrderByDescending(t => t.Hero).ThenBy(t => PawnName(t), StringComparer.OrdinalIgnoreCase).ToList();
         if (shown.Count == 0)
         {
             _pawnListHost.Children.Add(Tx("no pawns match", "muted"));

@@ -7805,5 +7805,28 @@ try { Directory.Delete(imgDir, true); } catch { }
     w.Close();
 }
 
+// --- pawn tool: heroes first ---
+{
+    var t = typeof(DungeonMapper.Views.MainWindow);
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    var w = new DungeonMapper.Views.MainWindow(); w.Show();
+    try
+    {
+        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        lib.Pawns.Add(new PawnTemplate { Id = "a", Name = "Aaron", Affiliation = "Player" });
+        lib.Pawns.Add(new PawnTemplate { Id = "z", Name = "Zed", Affiliation = "Player", Hero = true });
+        lib.Pawns.Add(new PawnTemplate { Id = "m", Name = "Mona", Affiliation = "Player" });
+        lib.Pawns.Add(new PawnTemplate { Id = "y", Name = "Yara", Affiliation = "Player", Hero = true });
+        t.GetMethods(flags).First(m => m.Name == "SetTool" && m.GetParameters().Length == 1).Invoke(w, new object?[] { ToolMode.Pawn });
+        var host = (Avalonia.Controls.Panel)t.GetField("_pawnListHost", flags)!.GetValue(w)!;
+        host.UpdateLayout();
+        var names = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(host).OfType<Avalonia.Controls.TextBlock>()
+            .Select(b => b.Text).Where(n => n is "Aaron" or "Zed" or "Mona" or "Yara").ToList();
+        Check(names.SequenceEqual(new[] { "Yara", "Zed", "Aaron", "Mona" }), $"pawn tool: heroes come first, then A to Z ({string.Join(", ", names)})");
+    }
+    catch (Exception ex) { Check(false, $"pawn tool heroes: test failed: {(ex.InnerException ?? ex)}"); }
+    w.Close();
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
