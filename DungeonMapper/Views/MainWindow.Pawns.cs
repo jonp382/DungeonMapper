@@ -451,6 +451,7 @@ public partial class MainWindow
         // objects ride along: their legend and menu counts follow the map too
         RefreshObjectPanel();
         RefreshObjectManager();
+        RefreshCombatTracker(); // statuses and pawns in the combat tracker
     }
 
     private Control BuildPawnsTab()

@@ -119,7 +119,7 @@ public static class PlayerPawns
         var pawns = moves.Select(m => doc.Pawns[m.from]).ToList();
         foreach (var (from, _) in moves) doc.Pawns.Remove(from);
         for (int i = 0; i < moves.Count; i++)
-            doc.Pawns[moves[i].to] = new Pawn { Cell = moves[i].to, TemplateId = pawns[i].TemplateId, Statuses = pawns[i].CloneStatuses(), DmOnly = false };
+            doc.Pawns[moves[i].to] = new Pawn { HasGone = pawns[i].HasGone, Cell = moves[i].to, TemplateId = pawns[i].TemplateId, Statuses = pawns[i].CloneStatuses(), DmOnly = false };
     }
 
     /// moves the pawn (status kept, visible). call CheckMove first
@@ -127,7 +127,7 @@ public static class PlayerPawns
     {
         var p = doc.Pawns[from];
         doc.Pawns.Remove(from);
-        doc.Pawns[to] = new Pawn { Cell = to, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = false };
+        doc.Pawns[to] = new Pawn { HasGone = p.HasGone, Cell = to, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = false };
     }
 
     /// places the pawn, visible. a hero moves from where it stands on this

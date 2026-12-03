@@ -7709,5 +7709,85 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(cv.KeptMeasures.Count == 0, "keep measure: clear kept removes the rest");
 }
 
+// --- combat tracker ---
+{
+    // "has gone" rides along when a pawn moves (a move makes a new Pawn), and is saved
+    using var hh = new CanvasHarness();
+    hh.Canvas.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
+    hh.Doc.AddRoom(0, 0, 9, 9);
+    hh.Doc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "a", HasGone = true };
+    hh.Canvas.Mode = ToolMode.Select;
+    hh.Drag(1, 1, 4, 1);
+    Check(hh.Doc.Pawns.TryGetValue(new CellKey(4, 1), out var movedP) && movedP.HasGone, "combat tracker: a dragged pawn stays gone");
+    hh.Doc.Pawns[new CellKey(5, 1)] = new Pawn { Cell = new CellKey(5, 1), TemplateId = "a", HasGone = true };
+    PlayerPawns.ApplyMove(hh.Doc, new CellKey(5, 1), new CellKey(6, 2));
+    Check(hh.Doc.Pawns[new CellKey(6, 2)].HasGone, "combat tracker: a player's move keeps it");
+    var saved = MapSerializer.FromJson(MapSerializer.ToJson(hh.Doc));
+    Check(saved.Pawns[new CellKey(6, 2)].HasGone && saved.Pawns[new CellKey(4, 1)].HasGone, "combat tracker: gone is saved with the map");
+    var fresh = new MapDocument(); fresh.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "a" };
+    Check(!MapSerializer.ToJson(fresh).Contains("\"gone\""), "combat tracker: gone is only written when set");
+
+    var t = typeof(DungeonMapper.Views.MainWindow);
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
+    object? CallOn(object w, string name, params object?[] args) =>
+        t.GetMethods(flags).First(m => m.Name == name && m.GetParameters().Length == args.Length).Invoke(w, args);
+    var w = new DungeonMapper.Views.MainWindow(); w.Show();
+    try
+    {
+        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        var canvas = (MapCanvas)FieldOf(w, "Canvas")!;
+        var tracker = (Avalonia.Controls.Border)FieldOf(w, "CombatTracker")!;
+        var tl = (CampaignHistory)FieldOf(w, "_timeline")!;
+        var md = canvas.Document;
+        lib.Pawns.Add(new PawnTemplate { Id = "hero", Name = "Hero", Affiliation = "Player" });
+        lib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc", Affiliation = "Enemy" });
+        md.AddRoom(0, 0, 9, 9);
+        md.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "hero", Statuses = new() { new PawnStatusEntry { Name = "blessed", Turns = 3 } } };
+        md.Pawns[new CellKey(5, 5)] = new Pawn { Cell = new CellKey(5, 5), TemplateId = "orc" };
+        CallOn(w, "CommitStep", "setup", null);
+        Check(!tracker.IsVisible, "combat tracker: hidden out of combat");
+        CallOn(w, "StartCombat");
+        tracker.UpdateLayout();
+        List<string> Texts() { tracker.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? "").ToList(); }
+        List<Avalonia.Controls.CheckBox> Boxes() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.CheckBox>().ToList();
+        Check(tracker.IsVisible && Texts().Contains("turn 1") && Texts().Contains("0 of 2 gone"), "combat tracker: start combat shows it with the turn and nobody gone");
+        var names = Texts();
+        Check(names.IndexOf("Hero") >= 0 && names.IndexOf("Orc") > names.IndexOf("Hero") && names.Contains("3"),
+            "combat tracker: one row per pawn, grouped by affiliation (Player before Enemy), status turns shown");
+        Boxes()[0].IsChecked = true;
+        Check(Texts().Contains("1 of 2 gone") && md.Pawns[new CellKey(1, 1)].HasGone, "combat tracker: ticking a box marks the pawn as gone");
+        Check(tl.UndoStep!.Name == "Hero has gone", $"combat tracker: a tick is a named undo step ({tl.UndoStep.Name})");
+        // a status added in the pawn's view shows in the tracker straight away
+        int dots = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.Shapes.Ellipse>().Count();
+        var orcP = md.Pawns[new CellKey(5, 5)];
+        CallOn(w, "SetPawnStatuses", orcP, new List<PawnStatusEntry> { new() { Name = "blessed", Turns = 7 } });
+        tracker.UpdateLayout();
+        Check(Texts().Contains("7") && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.Shapes.Ellipse>().Count() > dots,
+            "combat tracker: a new status shows at once");
+        CallOn(w, "SetPawnStatuses", orcP, new List<PawnStatusEntry>());
+        Check(!Texts().Contains("7"), "combat tracker: a removed status goes at once");
+        // only the open map's pawns
+        var otherMap = new MapEntry { Name = "Elsewhere" };
+        otherMap.Doc.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "orc" };
+        ((MapProject)FieldOf(w, "_project")!).Maps.Add(otherMap);
+        CallOn(w, "RefreshCombatTracker");
+        Check(Texts().Contains("1 of 2 gone"), "combat tracker: pawns on other maps are not listed");
+        ((MapProject)FieldOf(w, "_project")!).Maps.Remove(otherMap);
+        CallOn(w, "PassTurn");
+        Check(Texts().Contains("turn 2") && Texts().Contains("0 of 2 gone") && Boxes().All(b => b.IsChecked != true), "combat tracker: pass turn unticks everyone");
+        CallOn(w, "DoUndo");
+        Check(Texts().Contains("turn 1") && Texts().Contains("1 of 2 gone"), "combat tracker: undoing pass turn brings the ticks back");
+        CallOn(w, "DoUndo"); CallOn(w, "DoUndo"); CallOn(w, "DoUndo");
+        Check(Texts().Contains("0 of 2 gone"), "combat tracker: undoing the tick unticks it");
+        CallOn(w, "DoRedo"); CallOn(w, "DoRedo"); CallOn(w, "DoRedo"); CallOn(w, "DoRedo");
+        Check(Texts().Contains("turn 2") && Texts().Contains("0 of 2 gone"), "combat tracker: redo goes forward again");
+        CallOn(w, "EndCombat");
+        Check(!tracker.IsVisible && md.Pawns.Values.All(p => !p.HasGone), "combat tracker: end combat hides it and clears the ticks");
+    }
+    catch (Exception ex) { Check(false, $"combat tracker: window test failed: {(ex.InnerException ?? ex)}"); }
+    w.Close();
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

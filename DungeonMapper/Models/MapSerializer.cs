@@ -221,6 +221,8 @@ public sealed class PawnDto
 {
     [JsonPropertyName("cell")] public string Cell { get; set; } = "";
     [JsonPropertyName("template_id")] public string TemplateId { get; set; } = "";
+    // combat tracker tick, written only when set (additive)
+    [JsonPropertyName("gone")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Gone { get; set; }
     // legacy fields (pre-hard-reference map files); ignored on load
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("class")] public string Class { get; set; } = "";
@@ -477,6 +479,7 @@ public static class MapSerializer
         TemplateId = p.TemplateId,
         Statuses = p.Statuses.Count == 0 ? null : StatusesToDto(p.Statuses),
         DmOnly = p.DmOnly,
+        Gone = p.HasGone,
     };
 
     public static List<PawnStatusDto> StatusesToDto(IEnumerable<PawnStatusEntry> list) =>
@@ -499,7 +502,7 @@ public static class MapSerializer
             if (!TryParseCell(d.Cell, out var c)) continue;
             var statuses = d.Statuses is not null ? StatusesFromDto(d.Statuses)
                 : StatusesFromDto(string.IsNullOrEmpty(d.Status) ? null : new[] { new PawnStatusDto { Name = d.Status } });
-            doc.Pawns[c] = new Pawn { Cell = c, TemplateId = d.TemplateId, Statuses = statuses, DmOnly = d.DmOnly };
+            doc.Pawns[c] = new Pawn { Cell = c, TemplateId = d.TemplateId, Statuses = statuses, DmOnly = d.DmOnly, HasGone = d.Gone };
         }
     }
 

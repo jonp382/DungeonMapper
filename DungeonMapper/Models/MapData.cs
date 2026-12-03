@@ -237,6 +237,10 @@ public sealed class Pawn
     /// hidden from players even on revealed cells (multiplayer). new items
     /// start hidden, files from before the flag load as visible
     public bool DmOnly { get; set; } = true;
+    /// ticked in the combat tracker: has gone this round. saved with the map
+    /// and part of undo; pass turn clears it. a move or swap carries it along
+    /// (a move makes a new Pawn)
+    public bool HasGone { get; set; }
 }
 
 /// one status on a pawn: the status preset's name and the turns it has left
@@ -1703,7 +1707,7 @@ public sealed partial class MapDocument
         foreach (var (e, d) in Doors) if (SegmentIn(e)) snap.Doors[e] = d;
         foreach (var (c, s) in Stairs) if (region.Contains(c)) snap.Stairs[c] = s;
         foreach (var l in Labels) if (region.Contains(l.Cell)) snap.Labels.Add(l);
-        foreach (var (c, p) in Pawns) if (region.Contains(c)) snap.Pawns.Add(new Pawn { Cell = p.Cell, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly });
+        foreach (var (c, p) in Pawns) if (region.Contains(c)) snap.Pawns.Add(new Pawn { HasGone = p.HasGone, Cell = p.Cell, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly });
         // an object travels when all of it is inside the region
         foreach (var o in Objects) if (o.Inside(x0, y0, x1, y1)) snap.Objects.Add(o.Copy());
         foreach (var im in Images) if (im.Inside(x0, y0, x1, y1)) snap.Images.Add(im.Copy());
@@ -1750,6 +1754,7 @@ public sealed partial class MapDocument
         foreach (var p in snap.Pawns)
             Pawns[new CellKey(p.Cell.X + dx, p.Cell.Y + dy)] = new Pawn
             {
+                HasGone = p.HasGone,
                 Cell = new CellKey(p.Cell.X + dx, p.Cell.Y + dy),
                 TemplateId = p.TemplateId,
                 Statuses = p.CloneStatuses(),
@@ -1962,7 +1967,7 @@ public sealed partial class MapDocument
         foreach (var p in snap.Pawns)
         {
             var (rx, ry) = RotCell(p.Cell.X, p.Cell.Y);
-            s.Pawns.Add(new Pawn { Cell = new CellKey(rx, ry), TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly });
+            s.Pawns.Add(new Pawn { HasGone = p.HasGone, Cell = new CellKey(rx, ry), TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly });
         }
         foreach (var o in snap.Objects)
         {

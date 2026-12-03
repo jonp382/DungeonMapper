@@ -96,6 +96,7 @@ public partial class MainWindow
         if (_timeline.Commit(name, CaptureParts(), keys.Contains, stray => pending ?? StrayName(stray)))
             _ageConfirmed = false;
         RefreshUndoLabels();
+        RefreshCombatTracker(); // any change to the map's pawns (statuses too) shows at once
     }
 
     /// an action on the campaign: the library, presets, object types, the map
@@ -106,6 +107,7 @@ public partial class MainWindow
         FlushEdit();
         if (_timeline.Commit(name, CaptureParts())) _ageConfirmed = false;
         RefreshUndoLabels();
+        RefreshCombatTracker(); // names, statuses and affiliations it shows
     }
 
     /// typing or dragging a color: the step is recorded after a short pause,
@@ -131,6 +133,7 @@ public partial class MainWindow
         _pendingEdit = null;
         if (_timeline.Commit(name, CaptureParts())) _ageConfirmed = false;
         RefreshUndoLabels();
+        RefreshCombatTracker();
     }
 
     // a name for changes nobody named, by what they touched

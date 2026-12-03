@@ -31,12 +31,14 @@ public partial class MainWindow
         BtnEndCombat.IsVisible = !joined && turn > 0;
         TurnLabel.IsVisible = turn > 0;
         TurnLabel.Text = $"turn {turn}";
+        RefreshCombatTracker();
     }
 
     private void StartCombat()
     {
         if (Joined || TurnTracker.InCombat(_doc)) return;
         TurnTracker.Start(_doc);
+        ClearGone(_doc);
         CommitStep("start combat");
         AfterCombatChange(Enumerable.Empty<TurnTracker.WoreOff>(), "combat started: turn 1");
     }
@@ -45,6 +47,7 @@ public partial class MainWindow
     {
         if (Joined || !TurnTracker.InCombat(_doc)) return;
         var gone = TurnTracker.Pass(_doc);
+        ClearGone(_doc); // a new round: nobody has gone
         TickHeroesElsewhere(clear: false);
         CommitStep($"pass turn {_doc.CombatTurn}");
         AfterCombatChange(gone, $"turn {_doc.CombatTurn}" + (gone.Count > 0 ? $": {Statuses(gone.Count)} wore off" : ""));
@@ -54,6 +57,7 @@ public partial class MainWindow
     {
         if (Joined || !TurnTracker.InCombat(_doc)) return;
         var gone = TurnTracker.End(_doc);
+        ClearGone(_doc);
         TickHeroesElsewhere(clear: true);
         CommitStep("end combat");
         AfterCombatChange(gone, "combat ended" + (gone.Count > 0 ? $": {Statuses(gone.Count)} wore off" : ""));
