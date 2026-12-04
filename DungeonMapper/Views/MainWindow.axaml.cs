@@ -220,6 +220,9 @@ public partial class MainWindow : Window
         MenuSave.Click += (_, _) => SaveCurrent();
         MenuSaveAs.Click += (_, _) => SaveMap();
         MenuLoad.Click += (_, _) => LoadMap();
+        MenuLoadLast.Click += (_, _) => { if (LastCampaignPath() is { } p) LoadCampaignFrom(p); };
+        MenuFile.SubmenuOpened += (_, _) => RefreshLastCampaign();
+        RefreshLastCampaign();
         MenuImportMaps.Click += (_, _) => ImportMaps();
         MenuExportMap.Click += (_, _) => ExportMap(_project.Maps[_project.ActiveIndex]);
         MenuMaps.Click += (_, _) => { CloseModals(); ShowMaps(); };
@@ -649,6 +652,7 @@ public partial class MainWindow : Window
         try { MapSerializer.SaveProject(_project, path, ActiveLibrary, ActivePresets, ActiveObjects); }
         catch (Exception ex) { SetStatus($"save failed: {ex.Message}", StatusKind.Error); return false; }
         _currentMapPath = path; // Ctrl+S saves over this file from now on
+        RememberCampaign(path);
         MarkSaved();
         SetStatus($"saved {path}", StatusKind.Success);
         return true;
@@ -665,6 +669,7 @@ public partial class MainWindow : Window
         if (_currentMapPath is null) return await SaveMapAsync();
         try { MapSerializer.SaveProject(_project, _currentMapPath, ActiveLibrary, ActivePresets, ActiveObjects); }
         catch (Exception ex) { SetStatus($"save failed: {ex.Message}", StatusKind.Error); return false; }
+        RememberCampaign(_currentMapPath);
         MarkSaved();
         SetStatus($"saved {_currentMapPath}", StatusKind.Success);
         return true;
@@ -677,9 +682,41 @@ public partial class MainWindow : Window
             AllowMultiple = false,
         });
         if (files.Count == 0) return;
+        LoadCampaignFrom(files[0].Path.LocalPath);
+    }
+
+    // ---- File > Load Last Campaign: the campaign file last opened or saved
+    // (settings last_campaign, this machine only). greyed out when there is
+    // none or the file is gone, nothing said about it.
+    private string? LastCampaignPath()
+    {
+        var p = _settings.LastCampaign;
+        return !string.IsNullOrWhiteSpace(p) && System.IO.File.Exists(p) ? p : null;
+    }
+
+    private void RefreshLastCampaign()
+    {
+        var p = LastCampaignPath();
+        MenuLoadLast.IsEnabled = p is not null;
+        MenuLoadLast.Header = p is null ? "Load Last Campaign"
+            : $"Load Last Campaign: {System.IO.Path.GetFileNameWithoutExtension(p)}";
+    }
+
+    private void RememberCampaign(string path)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        if (_settings.LastCampaign != path)
+        {
+            _settings.LastCampaign = path;
+            _settings.Save();
+        }
+        RefreshLastCampaign();
+    }
+
+    private void LoadCampaignFrom(string path)
+    {
         try
         {
-            var path = files[0].Path.LocalPath;
             // VERY FIRST step, before ANY parsing/rendering/modification: save a
             // backup copy in maps/backups, preserving the name + datetime stamp.
             string text = System.IO.File.ReadAllText(path);
@@ -723,6 +760,7 @@ public partial class MainWindow : Window
             // Ctrl+S saves over the opened campaign. a map file is not a
             // campaign, so the first save asks where to put the new campaign.
             _currentMapPath = kind == SaveFileKind.Campaign ? path : null;
+            if (kind == SaveFileKind.Campaign) RememberCampaign(path);
             Canvas.Document = _doc;
             ResetTimeline(); // a loaded campaign starts its own undo timeline
             Canvas.ClearSelection();

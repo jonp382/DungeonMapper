@@ -64,6 +64,7 @@
                             <MenuItem x:Name="MenuSave" Header="_Save campaign" InputGesture="Ctrl+S" />
                             <MenuItem x:Name="MenuSaveAs" Header="Save campaign _as..." />
                             <MenuItem x:Name="MenuLoad" Header="_Open campaign..." />
+                            <MenuItem x:Name="MenuLoadLast" Header="Load Last Campaign" IsEnabled="False" />
                             <Separator />
                             <MenuItem x:Name="MenuImportMaps" Header="_Import maps..." />
                             <MenuItem x:Name="MenuExportMap" Header="_Export current map..." />

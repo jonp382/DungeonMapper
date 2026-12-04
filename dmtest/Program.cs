@@ -7953,5 +7953,78 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(worst > 245, $"floor: no seam between floor rectangles (darkest {worst})");
 }
 
+// --- File > Load Last Campaign (user, Dec 4) ---
+{
+    var a = new AppSettings { LastCampaign = "/somewhere/camp.json" };
+    Check(!a.ExportJson().Contains("last_campaign") && !a.ExportJson().Contains("camp.json"), "last campaign: a settings export leaves it out");
+    var mine = new AppSettings { LastCampaign = "/mine.json" };
+    mine.CopyAppWideFrom(new AppSettings { LastCampaign = "/theirs.json" });
+    Check(mine.LastCampaign == "/mine.json", "last campaign: a settings import keeps this machine's");
+
+    _ = new CanvasHarness();
+    var settingsPath = new AppSettings().SettingsPath();
+    string? backup = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
+    var dir = Path.Combine(Path.GetTempPath(), "dm_lastcamp_" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+        var item = (Avalonia.Controls.MenuItem)t.GetField("MenuLoadLast", flags)!.GetValue(w)!;
+        void Refresh() => t.GetMethod("RefreshLastCampaign", flags)!.Invoke(w, null);
+
+        settings.LastCampaign = "";
+        Refresh();
+        Check(!item.IsEnabled && (string)item.Header! == "Load Last Campaign", "last campaign: greyed out when none is remembered");
+        settings.LastCampaign = Path.Combine(dir, "gone.json");
+        Refresh();
+        Check(!item.IsEnabled && (string)item.Header! == "Load Last Campaign", "last campaign: greyed out when the file is gone");
+
+        // a campaign with two maps on disk
+        var proj = new MapProject();
+        proj.Maps.Add(new MapEntry { Name = "Second" });
+        proj.Maps[0].Doc.AddRoom(0, 0, 2, 2);
+        var campPath = Path.Combine(dir, "Barrow Run.json");
+        MapSerializer.SaveProject(proj, campPath);
+        settings.LastCampaign = campPath;
+        Refresh();
+        Check(item.IsEnabled && (string)item.Header! == "Load Last Campaign: Barrow Run", "last campaign: shows the campaign's name when the file is there");
+
+        t.GetMethod("LoadCampaignFrom", flags)!.Invoke(w, new object[] { campPath });
+        var lastLoaded = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        Check(lastLoaded.Maps.Count == 2 && lastLoaded.Maps[1].Name == "Second" && (string?)t.GetField("_currentMapPath", flags)!.GetValue(w) == campPath,
+            "last campaign: loads that campaign and Ctrl+S saves over it");
+
+        // opening a campaign remembers it
+        settings.LastCampaign = "";
+        t.GetMethod("LoadCampaignFrom", flags)!.Invoke(w, new object[] { campPath });
+        Check(settings.LastCampaign == Path.GetFullPath(campPath) && AppSettings.Load().LastCampaign == Path.GetFullPath(campPath),
+            "last campaign: opening a campaign file remembers it in settings.json");
+
+        // opening a single map file does not (it is not a campaign file)
+        var mapPath = Path.Combine(dir, "one map.json");
+        MapSerializer.SaveMapFile(proj.Maps[0], mapPath);
+        t.GetMethod("LoadCampaignFrom", flags)!.Invoke(w, new object[] { mapPath });
+        Check(settings.LastCampaign == Path.GetFullPath(campPath), "last campaign: opening a single map file leaves it alone");
+
+        // Ctrl+S onto a campaign file remembers it
+        var savedPath = Path.Combine(dir, "saved.json");
+        t.GetField("_currentMapPath", flags)!.SetValue(w, savedPath);
+        var ok = ((Task<bool>)t.GetMethod("SaveCurrentAsync", flags)!.Invoke(w, null)!).Result;
+        Refresh();
+        Check(ok && settings.LastCampaign == Path.GetFullPath(savedPath) && (string)item.Header! == "Load Last Campaign: saved",
+            "last campaign: saving a campaign remembers it");
+    }
+    catch (Exception ex) { Check(false, $"last campaign: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        if (backup is null) File.Delete(settingsPath); else File.WriteAllText(settingsPath, backup);
+        Directory.Delete(dir, true);
+    }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

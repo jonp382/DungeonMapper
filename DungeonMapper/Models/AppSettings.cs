@@ -272,6 +272,9 @@ public sealed class AppSettings
     [JsonPropertyName("join_address")] public string JoinAddress { get; set; } = "";
     [JsonPropertyName("join_port")] public int JoinPort { get; set; } = 0;
     [JsonPropertyName("join_code")] public string JoinCode { get; set; } = "";
+    // File > Load Last Campaign: the campaign file last opened or saved. not
+    // in the settings menu. belongs to this machine: not exported, kept on import
+    [JsonPropertyName("last_campaign")] public string LastCampaign { get; set; } = "";
 
     // Tool hotkeys, keyed by ToolMode name, value = Key enum name (e.g. "R").
     // FitHotkey is the one non tool entry (zoom to fit).
@@ -441,7 +444,7 @@ public sealed class AppSettings
         {
             node.Remove(k);
             // the last joined session (with its code) stays on this machine
-            if (k.StartsWith("join_") || k == "cpu_renderer") continue;
+            if (k.StartsWith("join_") || k == "cpu_renderer" || k == "last_campaign") continue;
             outNode[k] = v;
         }
         return outNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -502,12 +505,14 @@ public sealed class AppSettings
         var folder = ImagesFolder;
         var (jn, ja, jp, jc) = (JoinName, JoinAddress, JoinPort, JoinCode);
         var cpu = CpuRenderer;
+        var last = LastCampaign;
         foreach (var p in DmJson.Default.AppSettings.Properties)
             if (p.Get is not null && p.Set is not null)
                 p.Set(this, p.Get(other));
         ImagesFolder = folder;
         (JoinName, JoinAddress, JoinPort, JoinCode) = (jn, ja, jp, jc);
         CpuRenderer = cpu;
+        LastCampaign = last;
         ToolHotkeys = new Dictionary<string, string>(other.ToolHotkeys);
     }
 }
