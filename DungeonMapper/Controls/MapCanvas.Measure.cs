@@ -52,6 +52,18 @@ public sealed partial class MapCanvas
         return true;
     }
 
+    /// sets a finished measurement as if drawn by hand (the settings demo map)
+    public void ShowMeasure(MeasureKind kind, IEnumerable<Point> pts, Point center, int radius)
+    {
+        ClearMeasure();
+        _measureKind = kind;
+        _measurePts.AddRange(pts);
+        _measureCenter = center;
+        _measureRadius = radius;
+        MeasureChanged?.Invoke();
+        InvalidateVisual();
+    }
+
     public void RemoveKept(KeptMeasure k)
     {
         if (_kept.Remove(k)) { MeasureChanged?.Invoke(); InvalidateVisual(); }
@@ -356,21 +368,26 @@ public sealed partial class MapCanvas
     }
 
     // large, high contrast readout next to the end point (shown on a tv)
+    /// size of the measure readouts (the settings demo map draws them smaller
+    /// so they fit its small view)
+    public double MeasureLabelScale { get; set; } = 1;
+
     private void DrawMeasureLabel(DrawingContext ctx, Point at, List<string> lines, Color col)
     {
         if (lines.Count == 0) return;
         var tf = new Typeface("Inter", FontStyle.Normal, FontWeight.Bold);
+        double k = MeasureLabelScale;
         var fts = lines.Select((t, i) => new FormattedText(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            tf, i == 0 ? 20 : 15, i == 0 ? new SolidColorBrush(col) : Brushes.White)).ToList();
-        double w = fts.Max(f => f.Width) + 16, h = fts.Sum(f => f.Height) + 10;
-        double x = at.X + 14, y = at.Y + 14;
+            tf, (i == 0 ? 20 : 15) * k, i == 0 ? new SolidColorBrush(col) : Brushes.White)).ToList();
+        double w = fts.Max(f => f.Width) + 16 * k, h = fts.Sum(f => f.Height) + 10 * k;
+        double x = at.X + 14 * k, y = at.Y + 14 * k;
         // keep it on screen
-        if (x + w > Bounds.Width) x = at.X - 14 - w;
-        if (y + h > Bounds.Height) y = at.Y - 14 - h;
+        if (x + w > Bounds.Width) x = at.X - 14 * k - w;
+        if (y + h > Bounds.Height) y = at.Y - 14 * k - h;
         x = Math.Max(2, x); y = Math.Max(2, y);
         ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(225, 12, 12, 16)), new Pen(new SolidColorBrush(col), 1.5),
-            new Rect(x, y, w, h), 6, 6);
-        double ty = y + 5;
-        foreach (var f in fts) { ctx.DrawText(f, new Point(x + 8, ty)); ty += f.Height; }
+            new Rect(x, y, w, h), 6 * k, 6 * k);
+        double ty = y + 5 * k;
+        foreach (var f in fts) { ctx.DrawText(f, new Point(x + 8 * k, ty)); ty += f.Height; }
     }
 }

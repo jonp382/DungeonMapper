@@ -13,7 +13,7 @@ namespace DungeonMapper.Views;
 //   x: 0 . . . . . . 7 | 8 . . . . . 13
 //   y0..4  hall: label, stairs | east room, doors between (open, closed)
 //   ----- door (see-through) at x6 ----- door (locked) at x10 -----
-//   y5..9  south hall: pawns
+//   y5..9  south hall: pawns, a kept measure line, a radius by the orc
 public static class SettingsDemo
 {
     /// the timers show from this zoom in the demo (the map needs 120)
@@ -40,6 +40,7 @@ public static class SettingsDemo
         ["pawns"] = new Rect(2, 6, 10, 2),
         ["pawns/status ring"] = new Rect(3, 7, 1, 1), // the fighter alone, close: the gaps must be easy to see
         ["pawns/turn timers"] = new Rect(2.8, 7.1, 1.4, 0.8),
+        ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
     };
 
     // framings that need a tighter margin than the usual cell
@@ -63,6 +64,26 @@ public static class SettingsDemo
     public const int StatusThickness = 8;
     public static readonly PawnStatus Red = new("demo red", 220, 50, 50, 3);
     public static readonly PawnStatus Green = new("demo green", 60, 190, 80, 3);
+
+    // measurements (in cells), laid out so their readouts miss the pawns: a
+    // kept line from the fighter up the west side (readout above the pawns),
+    // and the current radius below the orc and goblin, catching both
+    // (readout below them)
+    public static readonly Point[] MeasureLine = [new(3.5, 7.5), new(1.5, 7.5), new(1.5, 5.5)];
+    public static readonly Point MeasureCenter = new(10.5, 8.5);
+    public const int MeasureRadius = 2;
+    /// the readouts are sized for a whole map view; the demo is small
+    public const double MeasureLabelScale = 0.75;
+
+    /// puts the demo measurements on the demo canvas
+    public static void AddMeasures(MapCanvas canvas)
+    {
+        canvas.MeasureLabelScale = MeasureLabelScale;
+        canvas.ClearKept();
+        canvas.ShowMeasure(MapCanvas.MeasureKind.Line, MeasureLine, default, 0);
+        canvas.KeepMeasure();
+        canvas.ShowMeasure(MapCanvas.MeasureKind.Radius, [], MeasureCenter, MeasureRadius);
+    }
 
     /// builds the demo map. door types, affiliations and the plain ring come
     /// from the campaign's presets so the demo looks like the user's maps;

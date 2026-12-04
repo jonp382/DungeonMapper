@@ -348,6 +348,7 @@ public partial class MainWindow
         _settingsDemo.Document = doc;
         _settingsDemo.TimerZoom = SettingsDemo.TimerZoom;
         _settingsDemo.CursorCell = SettingsDemo.HoverCell;
+        SettingsDemo.AddMeasures(_settingsDemo);
         if (SettingsDemoHost.Child != _settingsDemo)
         {
             SettingsDemoHost.Child = _settingsDemo;

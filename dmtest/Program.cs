@@ -8306,6 +8306,17 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(demo.TimersOn(fighter) && !demo.TimersOn(cleric), "settings demo: with hover only, the fighter (under the pretend mouse) shows timers and the cleric does not");
         settings.StatusTimersOnHover = false;
         Check(demo.TimersOn(fighter) && demo.TimersOn(cleric), "settings demo: without hover only, every pawn shows timers");
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "measure" });
+        HoverOn("measure", null);
+        demo.FinishGlide();
+        Check(demoHost.IsVisible && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Framings["measure"],
+            "settings demo: the measure category frames the measurements");
+        Check(demo.MeasureMode == MapCanvas.MeasureKind.Radius && demo.MeasureRadius == DungeonMapper.Views.SettingsDemo.MeasureRadius
+            && demo.KeptMeasures.Count == 1 && demo.KeptMeasures[0].Kind == MapCanvas.MeasureKind.Line && canvas.KeptMeasures.Count == 0 && !canvas.HasMeasure,
+            "settings demo: a radius and a kept line, the real map gets neither");
+        Check(demo.MeasureCaughtPawns().Count == 2, "settings demo: the radius catches the orc and the goblin");
+        t.GetMethod("BuildSettingsDemo", flags)!.Invoke(w, null);
+        Check(demo.KeptMeasures.Count == 1, "settings demo: reopening the panel does not stack kept lines");
         Check(demo.Document.Pawns[cleric].Statuses.Count > 0 && demo.Document.Pawns[fighter].Statuses.Any(st => st.Turns < 0),
             "settings demo: the cleric has a timed status and the fighter a permanent one");
         t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "hotkeys" });
