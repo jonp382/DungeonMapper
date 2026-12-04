@@ -100,7 +100,7 @@ public partial class MainWindow
         var ctrl = e.KeyModifiers == Avalonia.Input.KeyModifiers.Control;
         if (e.Key == Avalonia.Input.Key.Escape)
         {
-            if (ModalOverlay.IsVisible || SettingsOverlay.IsVisible || HotkeysOverlay.IsVisible
+            if (ModalOverlay.IsVisible || SettingsOverlay.IsVisible
                 || DoorPresetsOverlay.IsVisible || MapsOverlay.IsVisible) return false;
             SetPlayerPreview(false);
             return true;

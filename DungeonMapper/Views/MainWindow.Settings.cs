@@ -208,7 +208,7 @@ public partial class MainWindow
             $"put every {CategoryTitle(_settingsCategory)} setting back to its default?",
             () => ResetSettingsCategory(_settingsCategory), SettingsResetCategory.Content as string ?? "reset");
         SettingsResetAll.Click += (_, _) => ConfirmFlyout(SettingsResetAll,
-            "put every setting on this page back to its default? door presets and hotkeys are not touched.",
+            "put every setting here back to its default, hotkeys included? door presets are not touched.",
             ResetAllSettings, "reset all");
         SetImagesFolder.Click += async (_, _) =>
         {
@@ -230,6 +230,7 @@ public partial class MainWindow
         FlushSettings();
         SettingsOverlay.IsVisible = true;
         RestoreSettingsPanel();
+        BuildHotkeyRows();
         RefreshSettings();
     }
 
@@ -401,6 +402,7 @@ public partial class MainWindow
     private void ResetAllSettings()
     {
         ResetSettingsWhere(_ => true);
+        ResetAllHotkeys();
         SetStatus("settings reset to defaults");
     }
 
@@ -409,7 +411,8 @@ public partial class MainWindow
     {
         var page = SettingsCategoryPages.FirstOrDefault(p => (string)p.Tag! == key);
         if (page is null) return;
-        ResetSettingsWhere(c => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c));
+        if (key == "hotkeys") ResetAllHotkeys();
+        else ResetSettingsWhere(c => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c));
         SetStatus($"{CategoryTitle(key)} settings reset to defaults");
     }
 

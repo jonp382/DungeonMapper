@@ -538,6 +538,17 @@
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
+                                    <StackPanel Tag="hotkeys" Spacing="6">
+                                        <TextBlock Classes="title" Text="hotkeys" Tag="cat-title" Margin="0,8,0,0" />
+                                        <TextBlock Classes="section" Text="tools" />
+                                        <Border Classes="group">
+                                            <StackPanel x:Name="HotkeyRows" Spacing="2" />
+                                        </Border>
+                                        <TextBlock Classes="section" Text="fixed shortcuts" />
+                                        <Border Classes="group">
+                                            <StackPanel x:Name="FixedKeyRows" Spacing="6" />
+                                        </Border>
+                                    </StackPanel>
                                     <StackPanel Tag="saving" Spacing="6">
                                         <TextBlock Classes="title" Text="saving &amp; undo" Tag="cat-title" Margin="0,8,0,0" />
                                         <TextBlock Classes="section" Text="saving" />
@@ -720,41 +731,6 @@
                         </Border>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="380" Margin="14,10,14,7">
                             <StackPanel x:Name="MapsRows" />
-                        </ScrollViewer>
-                    </DockPanel>
-                </Border>
-            </ThemeVariantScope>
-            <!-- hotkeys modal: one letter per tool, then the fixed shortcuts.
-                 the frame is fixed here, MainWindow.Hotkeys.cs builds the tool
-                 rows into HotkeyRows and the shortcut rows into FixedKeyRows. -->
-            <ThemeVariantScope RequestedThemeVariant="Dark" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Border x:Name="HotkeysOverlay" Classes="modal" IsVisible="False" Width="480" Height="580">
-                    <DockPanel>
-                        <Border Classes="header" DockPanel.Dock="Top">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Classes="title" Text="Hotkeys" />
-                                <Button x:Name="HotkeysClose" Grid.Column="1" Classes="btn" Content="close" />
-                            </Grid>
-                        </Border>
-                        <Border Classes="footer" DockPanel.Dock="Bottom" Margin="14,0,14,10">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Classes="muted" FontSize="11" VerticalAlignment="Center"
-                                           Text="changes apply right away and are saved when you close." />
-                                <Button x:Name="HotkeysResetAll" Grid.Column="1" Classes="btn" Content="reset all" Margin="10,0,0,0" />
-                            </Grid>
-                        </Border>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel Margin="14,12,14,12" Spacing="6">
-                                <TextBlock Classes="section" Text="tools" />
-                                <TextBlock Classes="hint" Text="click a box and press a letter. hotkeys do nothing while you type in a text box." />
-                                <Border Classes="group">
-                                    <StackPanel x:Name="HotkeyRows" Spacing="2" />
-                                </Border>
-                                <TextBlock Classes="section" Text="fixed shortcuts" Margin="2,12,0,0" />
-                                <Border Classes="group">
-                                    <StackPanel x:Name="FixedKeyRows" Spacing="6" />
-                                </Border>
-                            </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
                 </Border>

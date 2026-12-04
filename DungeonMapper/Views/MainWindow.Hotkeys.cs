@@ -11,10 +11,11 @@ using static DungeonMapper.Views.Ui;
 
 namespace DungeonMapper.Views;
 
-// hotkeys modal. the frame is fixed in MainWindow.axaml and styled by
-// Styles/Ui.axaml. the tool rows come from _settings.ToolHotkeys and the
-// fixed rows from FixedShortcuts, both built here with the shared classes.
-// a letter applies as soon as it is pressed and is written to disk on close.
+// the hotkeys category of the settings panel (moved in from its own menu,
+// user Dec 4). the sections are fixed in MainWindow.axaml; the tool rows come
+// from _settings.ToolHotkeys and the fixed rows from FixedShortcuts, both
+// built here with the shared classes. a letter applies as soon as it is
+// pressed and is written to disk when the panel closes.
 public partial class MainWindow
 {
     private static readonly Dictionary<string, string> HotkeyDefaults = AppSettings.Default().ToolHotkeys;
@@ -42,10 +43,6 @@ public partial class MainWindow
     // wired once from the constructor
     private void InitHotkeys()
     {
-        HotkeysClose.Click += (_, _) => CloseHotkeys();
-        HotkeysResetAll.Click += (_, _) => ConfirmFlyout(HotkeysResetAll,
-            "put every hotkey back to its default letter?", ResetAllHotkeys, "reset all");
-
         foreach (var (keys, what) in FixedShortcuts)
         {
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*") };
@@ -64,18 +61,11 @@ public partial class MainWindow
         }
     }
 
+    // Manage > Hotkeys: the settings panel on its hotkeys category
     private void ShowHotkeys()
     {
-        FlushSettings();
-        BuildHotkeyRows();
-        HotkeysOverlay.IsVisible = true;
-    }
-
-    private void CloseHotkeys()
-    {
-        FlushSettings();
-        HotkeysOverlay.IsVisible = false;
-        FocusCanvas();
+        ShowSettings();
+        SelectSettingsCategory("hotkeys");
     }
 
     // one row per tool: name and any refusal on the left, the letter box,
@@ -96,6 +86,7 @@ public partial class MainWindow
             // read only so typed text never lands in it. the key handler sets
             // the letter, which is what the window's hotkey loop understands.
             var box = new TextBox { Classes = { "field", "key" }, IsReadOnly = true, VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(box, "click the box and press a letter. hotkeys do nothing while you type in a text box.");
             Grid.SetColumn(box, 1);
             g.Children.Add(box);
 
@@ -114,6 +105,7 @@ public partial class MainWindow
         }
         _hotkeyRows = [.. rows];
         RefreshHotkeys();
+        ApplySettingsView(); // new rows follow the search
     }
 
     private void HotkeyKeyDown(HotkeyRow row, KeyEventArgs e)
@@ -176,6 +168,5 @@ public partial class MainWindow
         MarkSetting();
         RefreshToolLabels();
         BuildHotkeyRows();
-        SetStatus("hotkeys reset to defaults");
     }
 }

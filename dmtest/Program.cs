@@ -8120,8 +8120,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         var catList = F<Avalonia.Controls.StackPanel>("SettingsCategories");
         Avalonia.Controls.StackPanel Page(string key) => pages.First(p => (string)p.Tag! == key);
         bool RowShown(string control) { var c = F<Avalonia.Controls.Control>(control); return Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(c).Prepend(c).OfType<Avalonia.Controls.Control>().TakeWhile(x => x != panel).All(x => x.IsVisible); }
-        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "pawns", "measure", "sight", "reveal", "saving", "app" }) && catList.Children.Count == 7,
-            "settings categories: map, pawns, measure, sight, reveal, saving & undo, app, each in the list");
+        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "pawns", "measure", "sight", "reveal", "hotkeys", "saving", "app" }) && catList.Children.Count == 8,
+            "settings categories: map, pawns, measure, sight, reveal, hotkeys, saving & undo, app, each in the list");
         Pump();
         Check(Page("map").IsVisible && pages.Count(p => p.IsVisible) == 1, "settings categories: opens on map, one category at a time");
         Check(RowShown("SetDoorWallGap") && RowShown("SetStairColor") && RowShown("SetLabelText") && RowShown("SetGridSpacing"),
@@ -8197,6 +8197,42 @@ try { Directory.Delete(imgDir, true); } catch { }
         Pump();
         Check(!resetCat.IsVisible, "settings reset: no category reset while searching");
         search.Text = "";
+
+        // ---- step 4: hotkeys are a category ----
+        settings.ToolHotkeys["Wall"] = "Q";
+        t.GetMethod("CloseSettings", flags)!.Invoke(w, null);
+        t.GetMethod("ShowHotkeys", flags)!.Invoke(w, null);
+        Pump();
+        var hotRows = F<Avalonia.Controls.StackPanel>("HotkeyRows");
+        Check(panel.IsVisible && Page("hotkeys").IsVisible && pages.Count(p => p.IsVisible) == 1 && hotRows.Children.Count == settings.ToolHotkeys.Count,
+            "settings hotkeys: Manage > Hotkeys opens the settings panel on the hotkeys category");
+        Check(F<Avalonia.Controls.StackPanel>("FixedKeyRows").Children.Count > 5, "settings hotkeys: the fixed shortcuts are listed too");
+        var rowArr = (Array)t.GetField("_hotkeyRows", flags)!.GetValue(w)!;
+        object RowFor(string mode) => rowArr.Cast<object>().First(r => (string)r.GetType().GetProperty("Mode")!.GetValue(r)! == mode);
+        var wallBox = (Avalonia.Controls.TextBox)RowFor("Wall").GetType().GetProperty("Box")!.GetValue(RowFor("Wall"))!;
+        Check(wallBox.Text == "Q", "settings hotkeys: rows show the current letters");
+        t.GetMethod("SetHotkey", flags)!.Invoke(w, new object[] { RowFor("Wall"), "J" });
+        Check(settings.ToolHotkeys["Wall"] == "J" && wallBox.Text == "J", "settings hotkeys: a new letter applies right away");
+        Check(Avalonia.Controls.ToolTip.GetTip(wallBox) is string tip && tip.Contains("press a letter"), "settings hotkeys: how to set one is the box's tooltip");
+        search.Text = "zoom to fit";
+        Pump();
+        Check(Page("hotkeys").IsVisible && hotRows.Children.OfType<Avalonia.Controls.Control>().Count(c => c.IsVisible) == 1 && !Page("map").IsVisible,
+            "settings search: finds a hotkey by its name");
+        search.Text = "undo redo";
+        Pump();
+        Check(Page("hotkeys").IsVisible && F<Avalonia.Controls.StackPanel>("FixedKeyRows").Children.OfType<Avalonia.Controls.Control>().Count(c => c.IsVisible) == 1,
+            "settings search: finds a fixed shortcut");
+        search.Text = "";
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "hotkeys" });
+        Pump();
+        Check(resetCat.IsVisible && (string?)resetCat.Content == "reset hotkeys", "settings hotkeys: the category has its own reset");
+        t.GetMethod("ResetSettingsCategory", flags)!.Invoke(w, new object[] { "hotkeys" });
+        Check(settings.ToolHotkeys["Wall"] == AppSettings.Default().ToolHotkeys["Wall"], "settings hotkeys: reset hotkeys puts the letters back");
+        settings.ToolHotkeys["Wall"] = "Q";
+        settings.SightDim = defaults.SightDim == 70 ? 71 : 70;
+        t.GetMethod("ResetAllSettings", flags)!.Invoke(w, null);
+        Check(settings.ToolHotkeys["Wall"] == AppSettings.Default().ToolHotkeys["Wall"] && settings.SightDim == defaults.SightDim,
+            "settings hotkeys: reset all resets the hotkeys too");
     }
     catch (Exception ex) { Check(false, $"settings panel: window test failed: {(ex.InnerException ?? ex)}"); }
     finally

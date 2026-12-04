@@ -310,6 +310,7 @@ public partial class MainWindow
     {
         var page = SettingsCategoryPages.FirstOrDefault(p => (string)p.Tag! == key);
         if (page is null) return false;
+        if (key == "hotkeys") return true;
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
         return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetLabelText);
     }

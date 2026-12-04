@@ -355,7 +355,6 @@ public partial class MainWindow : Window
             if (ModalOverlay.IsVisible && _modalKind == "preset-import" && _presetImportBack is { } back) { back(); e.Handled = true; return; }
             if (SettingsOverlay.IsVisible && !string.IsNullOrEmpty(SettingsSearch.Text)) { SettingsSearch.Text = ""; e.Handled = true; return; }
             if (SettingsOverlay.IsVisible) { CloseSettings(); e.Handled = true; return; }
-            if (HotkeysOverlay.IsVisible) { CloseHotkeys(); e.Handled = true; return; }
             // a formation capture or an armed formation goes first
             if (Canvas.PickingArea) { Canvas.CancelAreaPick(); SetStatus("formation capture cancelled"); e.Handled = true; return; }
             if (Canvas.FormationArmed) { Canvas.CancelFormation(); SetStatus("deploy cancelled"); e.Handled = true; return; }
@@ -544,7 +543,6 @@ public partial class MainWindow : Window
         _presetImportBack = null;
         SettingsOverlay.IsVisible = false;
         DoorPresetsOverlay.IsVisible = false;
-        HotkeysOverlay.IsVisible = false;
         FinishMapRename(true);
         MapsOverlay.IsVisible = false;
     }
