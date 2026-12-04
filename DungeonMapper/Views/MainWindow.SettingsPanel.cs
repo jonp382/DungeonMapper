@@ -1,0 +1,174 @@
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace DungeonMapper.Views;
+
+// the settings panel floats over the map (user, Dec 4): moved by its title,
+// resized from any edge or corner, folded to its title. its place and size are
+// kept in settings.json (settings_panel_*, this machine only) and it always
+// stays inside the map area.
+public partial class MainWindow
+{
+    public const double SettingsPanelDefault = 540, SettingsPanelMinW = 360, SettingsPanelMinH = 240;
+    private bool _settingsFolded;
+    private bool _settingsPanelWired;
+    // what a press on the title or an edge started: the pointer and the
+    // panel's box at that moment, and which edges move (left, top, right, bottom)
+    private Point? _panelDragFrom;
+    private Rect _panelDragBox;
+    private (bool l, bool t, bool r, bool b) _panelEdges;
+
+    // the panel's box over the map. folded, the panel is only its title, but
+    // the box keeps the full size for unfolding
+    private Rect _panelBox;
+    private Rect SettingsPanelBox => _panelBox;
+
+    private void WireSettingsPanel()
+    {
+        if (_settingsPanelWired) return;
+        _settingsPanelWired = true;
+        SettingsHeader.PointerPressed += (s, e) =>
+        {
+            if (e.Source is Visual v && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(v, true) is not null) return;
+            BeginPanelDrag(s, e, (true, true, true, true));
+        };
+        SettingsHeader.PointerMoved += PanelDragMove;
+        SettingsHeader.PointerReleased += PanelDragEnd;
+        SettingsFold.Click += (_, _) => FoldSettings(!_settingsFolded);
+
+        // thin grips over the edges and corners, on top of the panel's content
+        var frame = SettingsFrame;
+        SettingsOverlay.Child = null;
+        var host = new Panel();
+        host.Children.Add(frame);
+        const double g = 6;
+        void Grip(HorizontalAlignment h, VerticalAlignment v, double w, double ht, StandardCursorType cur, (bool, bool, bool, bool) edges)
+        {
+            var grip = new Border
+            {
+                Background = Brushes.Transparent, HorizontalAlignment = h, VerticalAlignment = v,
+                Width = w, Height = ht, Cursor = new Cursor(cur), Tag = "settings-grip",
+            };
+            grip.PointerPressed += (s, e) => BeginPanelDrag(s, e, edges);
+            grip.PointerMoved += PanelDragMove;
+            grip.PointerReleased += PanelDragEnd;
+            host.Children.Add(grip);
+        }
+        Grip(HorizontalAlignment.Left, VerticalAlignment.Stretch, g, double.NaN, StandardCursorType.LeftSide, (true, false, false, false));
+        Grip(HorizontalAlignment.Right, VerticalAlignment.Stretch, g, double.NaN, StandardCursorType.RightSide, (false, false, true, false));
+        Grip(HorizontalAlignment.Stretch, VerticalAlignment.Top, double.NaN, g, StandardCursorType.TopSide, (false, true, false, false));
+        Grip(HorizontalAlignment.Stretch, VerticalAlignment.Bottom, double.NaN, g, StandardCursorType.BottomSide, (false, false, false, true));
+        Grip(HorizontalAlignment.Left, VerticalAlignment.Top, g * 2, g * 2, StandardCursorType.TopLeftCorner, (true, true, false, false));
+        Grip(HorizontalAlignment.Right, VerticalAlignment.Top, g * 2, g * 2, StandardCursorType.TopRightCorner, (false, true, true, false));
+        Grip(HorizontalAlignment.Left, VerticalAlignment.Bottom, g * 2, g * 2, StandardCursorType.BottomLeftCorner, (true, false, false, true));
+        Grip(HorizontalAlignment.Right, VerticalAlignment.Bottom, g * 2, g * 2, StandardCursorType.BottomRightCorner, (false, false, true, true));
+        SettingsOverlay.Child = host;
+
+        // a smaller window keeps the panel inside the map
+        Canvas.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty && SettingsOverlay.IsVisible) PlaceSettingsPanel(SettingsPanelBox, false);
+        };
+    }
+
+    // puts the panel where the settings say, centered the first time
+    private void RestoreSettingsPanel()
+    {
+        WireSettingsPanel();
+        var area = Canvas.Bounds;
+        double w = _settings.SettingsPanelW > 0 ? _settings.SettingsPanelW : SettingsPanelDefault;
+        double h = _settings.SettingsPanelH > 0 ? _settings.SettingsPanelH : SettingsPanelDefault;
+        double x = _settings.SettingsPanelX >= 0 ? _settings.SettingsPanelX : (area.Width - w) / 2;
+        double y = _settings.SettingsPanelY >= 0 ? _settings.SettingsPanelY : (area.Height - h) / 2;
+        PlaceSettingsPanel(new Rect(x, y, w, h), false);
+    }
+
+    // sets the panel's box, shrunk and moved so it fits inside the map area.
+    // save = write the place to the settings (a drag or resize that ended)
+    private void PlaceSettingsPanel(Rect box, bool save)
+    {
+        var area = Canvas.Bounds;
+        double aw = area.Width > 0 ? area.Width : 1000, ah = area.Height > 0 ? area.Height : 700;
+        double w = Math.Clamp(box.Width, Math.Min(SettingsPanelMinW, aw), aw);
+        double h = Math.Clamp(box.Height, Math.Min(SettingsPanelMinH, ah), ah);
+        double x = Math.Clamp(box.X, 0, aw - w);
+        // folded, only the title has to stay on the map
+        double y = Math.Clamp(box.Y, 0, Math.Max(0, ah - (_settingsFolded ? Math.Min(h, 60) : h)));
+        _panelBox = new Rect(x, y, w, h);
+        SettingsOverlay.Margin = new Thickness(x, y, 0, 0);
+        SettingsOverlay.Width = w;
+        ApplySettingsFold();
+        if (!save) return;
+        _settings.SettingsPanelX = Math.Round(x); _settings.SettingsPanelY = Math.Round(y);
+        _settings.SettingsPanelW = Math.Round(w); _settings.SettingsPanelH = Math.Round(h);
+        MarkSetting();
+    }
+
+    private void BeginPanelDrag(object? sender, PointerPressedEventArgs e, (bool l, bool t, bool r, bool b) edges)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        // folded, the edges do nothing; only the title moves the panel
+        if (_settingsFolded && edges != (true, true, true, true)) return;
+        _panelDragFrom = e.GetPosition(this);
+        _panelDragBox = SettingsPanelBox;
+        _panelEdges = edges;
+        e.Pointer.Capture((IInputElement?)sender);
+        e.Handled = true;
+    }
+
+    private void PanelDragMove(object? sender, PointerEventArgs e)
+    {
+        if (_panelDragFrom is not { } from) return;
+        var d = e.GetPosition(this) - from;
+        var b = _panelDragBox;
+        Rect box;
+        if (_panelEdges == (true, true, true, true))
+            box = b.Translate(d);
+        else
+        {
+            // a moving left or top edge keeps the opposite edge where it was
+            double minW = SettingsPanelMinW, minH = SettingsPanelMinH;
+            double l = b.Left, t = b.Top, r = b.Right, bo = b.Bottom;
+            if (_panelEdges.l) l = Math.Clamp(b.Left + d.X, 0, r - minW);
+            if (_panelEdges.r) r = Math.Max(b.Right + d.X, l + minW);
+            if (_panelEdges.t) t = Math.Clamp(b.Top + d.Y, 0, bo - minH);
+            if (_panelEdges.b) bo = Math.Max(b.Bottom + d.Y, t + minH);
+            box = new Rect(l, t, r - l, bo - t);
+        }
+        PlaceSettingsPanel(box, false);
+    }
+
+    private void PanelDragEnd(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_panelDragFrom is null) return;
+        _panelDragFrom = null;
+        e.Pointer.Capture(null);
+        PlaceSettingsPanel(SettingsPanelBox, true);
+    }
+
+    private void FoldSettings(bool folded)
+    {
+        _settingsFolded = folded;
+        // unfolding near the bottom moves the panel up so it fits again
+        PlaceSettingsPanel(_panelBox, false);
+    }
+
+    // folded shows only the title; the box keeps its size for unfolding
+    private void ApplySettingsFold()
+    {
+        SettingsScroll.IsVisible = !_settingsFolded;
+        SettingsFooter.IsVisible = !_settingsFolded;
+        SettingsFold.Content = _settingsFolded ? "▸" : "▾";
+        ToolTip.SetTip(SettingsFold, _settingsFolded ? "show the settings" : "fold to the title");
+        if (SettingsOverlay.Child is Panel host)
+            foreach (var c in host.Children)
+                if (c is Border { Tag: "settings-grip" } grip) grip.IsVisible = !_settingsFolded;
+        // folded: the height follows the title
+        if (_settingsFolded) SettingsOverlay.ClearValue(HeightProperty);
+        else SettingsOverlay.Height = _panelBox.Height;
+    }
+}

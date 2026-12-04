@@ -8026,5 +8026,101 @@ try { Directory.Delete(imgDir, true); } catch { }
     }
 }
 
+// --- floating settings panel (user, Dec 4): moved by the title, resized from
+// the edges, folded, place kept per machine ---
+{
+    var a = new AppSettings { SettingsPanelX = 10, SettingsPanelY = 20, SettingsPanelW = 600, SettingsPanelH = 400 };
+    Check(!a.ExportJson().Contains("settings_panel_"), "settings panel: its place is left out of a settings export");
+    var mine = new AppSettings { SettingsPanelX = 5 };
+    mine.CopyAppWideFrom(new AppSettings { SettingsPanelX = 99 });
+    Check(mine.SettingsPanelX == 5, "settings panel: a settings import keeps this machine's place");
+
+    _ = new CanvasHarness();
+    var settingsPath = new AppSettings().SettingsPath();
+    string? backup = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
+    var w = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 };
+    try
+    {
+        w.Show();
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        T F<T>(string name) => (T)t.GetField(name, flags)!.GetValue(w)!;
+        var settings = F<AppSettings>("_settings");
+        settings.SettingsPanelX = settings.SettingsPanelY = settings.SettingsPanelW = settings.SettingsPanelH = -1;
+        var panel = F<Avalonia.Controls.Border>("SettingsOverlay");
+        var header = F<Avalonia.Controls.Border>("SettingsHeader");
+        var canvas = F<MapCanvas>("Canvas");
+        void Pump() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); }
+        Pump();
+        t.GetMethod("ShowSettings", flags)!.Invoke(w, null);
+        Pump();
+        var area = canvas.Bounds;
+        Check(panel.Width == 540 && panel.Height == 540 && Math.Abs(panel.Margin.Left - (area.Width - 540) / 2) < 1
+            && Math.Abs(panel.Margin.Top - (area.Height - 540) / 2) < 1, "settings panel: opens centered at 540 x 540 the first time");
+
+        // drag the title 100 right, 50 down
+        Point InWindow(Avalonia.Visual v, Point p) => v.TranslatePoint(p, w)!.Value;
+        var grab = InWindow(header, new Point(60, 15));
+        Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, grab, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+        Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, grab + new Point(100, 50), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, grab + new Point(100, 50), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+        Pump();
+        double x0 = (area.Width - 540) / 2 + 100, y0 = (area.Height - 540) / 2 + 50;
+        Check(Math.Abs(panel.Margin.Left - x0) < 1.5 && Math.Abs(panel.Margin.Top - y0) < 1.5, "settings panel: dragging the title moves it");
+        Check(Math.Abs(settings.SettingsPanelX - x0) < 1.5 && Math.Abs(settings.SettingsPanelY - y0) < 1.5, "settings panel: the new place is kept in the settings");
+
+        // resize from the bottom right corner
+        var corner = InWindow(panel, new Point(panel.Bounds.Width - 3, panel.Bounds.Height - 3));
+        Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, corner, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+        Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, corner + new Point(-80, -100), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, corner + new Point(-80, -100), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+        Pump();
+        Check(Math.Abs(panel.Width - 460) < 1.5 && Math.Abs(panel.Height - 440) < 1.5 && Math.Abs(panel.Margin.Left - x0) < 1.5,
+            "settings panel: the corner resizes it, the top left stays");
+        Check(Math.Abs(settings.SettingsPanelW - 460) < 1.5 && Math.Abs(settings.SettingsPanelH - 440) < 1.5, "settings panel: the new size is kept");
+
+        // resize from the left edge: the right edge stays
+        double right = panel.Margin.Left + panel.Width;
+        var left = InWindow(panel, new Point(2, panel.Bounds.Height / 2));
+        Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, left, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+        Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, left + new Point(-60, 0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+        Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, left + new Point(-60, 0), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+        Pump();
+        Check(Math.Abs(panel.Width - 520) < 1.5 && Math.Abs(panel.Margin.Left + panel.Width - right) < 1.5, "settings panel: the left edge resizes it, the right edge stays");
+
+        // never smaller than the minimum, never off the map
+        t.GetMethod("PlaceSettingsPanel", flags)!.Invoke(w, new object[] { new Rect(-500, 5000, 50, 50), false });
+        Pump();
+        Check(panel.Width == DungeonMapper.Views.MainWindow.SettingsPanelMinW && panel.Height == DungeonMapper.Views.MainWindow.SettingsPanelMinH
+            && panel.Margin.Left == 0 && Math.Abs(panel.Margin.Top + panel.Height - area.Height) < 1, "settings panel: kept at least its minimum size and inside the map");
+
+        // fold: only the title shows, unfolding gives the size back
+        t.GetMethod("PlaceSettingsPanel", flags)!.Invoke(w, new object[] { new Rect(100, 100, 500, 450), false });
+        t.GetMethod("FoldSettings", flags)!.Invoke(w, new object[] { true });
+        Pump();
+        var scroll = F<Avalonia.Controls.ScrollViewer>("SettingsScroll");
+        Check(!scroll.IsVisible && panel.Bounds.Height < 80, "settings panel: folding leaves only the title");
+        t.GetMethod("FoldSettings", flags)!.Invoke(w, new object[] { false });
+        Pump();
+        Check(scroll.IsVisible && Math.Abs(panel.Bounds.Height - 450) < 1.5, "settings panel: unfolding gives the size back");
+
+        // closed and opened again: same place
+        t.GetMethod("PlaceSettingsPanel", flags)!.Invoke(w, new object[] { new Rect(120, 80, 500, 450), true });
+        t.GetMethod("CloseSettings", flags)!.Invoke(w, null);
+        t.GetMethod("ShowSettings", flags)!.Invoke(w, null);
+        Pump();
+        Check(panel.Margin.Left == 120 && panel.Margin.Top == 80 && panel.Width == 500 && panel.Height == 450, "settings panel: opens where it was left");
+
+        // the map behind it still takes clicks
+        Check(canvas.IsHitTestVisible && canvas.IsEnabled, "settings panel: the map stays usable");
+    }
+    catch (Exception ex) { Check(false, $"settings panel: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        if (backup is null) File.Delete(settingsPath); else File.WriteAllText(settingsPath, backup);
+    }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

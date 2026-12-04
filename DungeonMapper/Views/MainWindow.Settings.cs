@@ -221,6 +221,7 @@ public partial class MainWindow
     {
         FlushSettings();
         SettingsOverlay.IsVisible = true;
+        RestoreSettingsPanel();
         RefreshSettings();
     }
 

@@ -275,6 +275,12 @@ public sealed class AppSettings
     // File > Load Last Campaign: the campaign file last opened or saved. not
     // in the settings menu. belongs to this machine: not exported, kept on import
     [JsonPropertyName("last_campaign")] public string LastCampaign { get; set; } = "";
+    // the floating settings panel's place and size over the map, -1 = not
+    // moved yet (centered, 540 x 540). this machine only, like last_campaign
+    [JsonPropertyName("settings_panel_x")] public double SettingsPanelX { get; set; } = -1;
+    [JsonPropertyName("settings_panel_y")] public double SettingsPanelY { get; set; } = -1;
+    [JsonPropertyName("settings_panel_w")] public double SettingsPanelW { get; set; } = -1;
+    [JsonPropertyName("settings_panel_h")] public double SettingsPanelH { get; set; } = -1;
 
     // Tool hotkeys, keyed by ToolMode name, value = Key enum name (e.g. "R").
     // FitHotkey is the one non tool entry (zoom to fit).
@@ -444,7 +450,7 @@ public sealed class AppSettings
         {
             node.Remove(k);
             // the last joined session (with its code) stays on this machine
-            if (k.StartsWith("join_") || k == "cpu_renderer" || k == "last_campaign") continue;
+            if (k.StartsWith("join_") || k == "cpu_renderer" || k == "last_campaign" || k.StartsWith("settings_panel_")) continue;
             outNode[k] = v;
         }
         return outNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -506,6 +512,7 @@ public sealed class AppSettings
         var (jn, ja, jp, jc) = (JoinName, JoinAddress, JoinPort, JoinCode);
         var cpu = CpuRenderer;
         var last = LastCampaign;
+        var panel = (SettingsPanelX, SettingsPanelY, SettingsPanelW, SettingsPanelH);
         foreach (var p in DmJson.Default.AppSettings.Properties)
             if (p.Get is not null && p.Set is not null)
                 p.Set(this, p.Get(other));
@@ -513,6 +520,7 @@ public sealed class AppSettings
         (JoinName, JoinAddress, JoinPort, JoinCode) = (jn, ja, jp, jc);
         CpuRenderer = cpu;
         LastCampaign = last;
+        (SettingsPanelX, SettingsPanelY, SettingsPanelW, SettingsPanelH) = panel;
         ToolHotkeys = new Dictionary<string, string>(other.ToolHotkeys);
     }
 }

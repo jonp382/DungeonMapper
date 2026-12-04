@@ -217,16 +217,21 @@
             <!-- settings modal on the shared look in Styles/Ui.axaml. every row
                  is fixed here, MainWindow.Settings.cs fills the values and puts
                  the color buttons into the hosts. -->
-            <ThemeVariantScope RequestedThemeVariant="Dark" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Border x:Name="SettingsOverlay" Classes="modal" IsVisible="False" Width="540" Height="540">
-                    <DockPanel>
-                        <Border Classes="header" DockPanel.Dock="Top">
-                            <Grid ColumnDefinitions="*,Auto">
+            <!-- floating, not modal: moved by the title, resized from the
+                 edges, folded to the title. MainWindow.SettingsPanel.cs -->
+            <ThemeVariantScope RequestedThemeVariant="Dark" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Border x:Name="SettingsOverlay" Classes="modal" IsVisible="False" Width="540" Height="540"
+                        BoxShadow="0 4 14 0 #80000000">
+                    <DockPanel x:Name="SettingsFrame">
+                        <Border x:Name="SettingsHeader" Classes="header" DockPanel.Dock="Top" Background="Transparent" Cursor="SizeAll">
+                            <Grid ColumnDefinitions="*,Auto,Auto">
                                 <TextBlock Classes="title" Text="Settings" />
-                                <Button x:Name="SettingsClose" Grid.Column="1" Classes="btn" Content="close" />
+                                <Button x:Name="SettingsFold" Grid.Column="1" Classes="btn" Content="▾" Margin="0,0,6,0" Cursor="Arrow"
+                                        ToolTip.Tip="fold to the title" />
+                                <Button x:Name="SettingsClose" Grid.Column="2" Classes="btn" Content="close" Cursor="Arrow" />
                             </Grid>
                         </Border>
-                        <Border Classes="footer" DockPanel.Dock="Bottom" Margin="14,0,14,10">
+                        <Border x:Name="SettingsFooter" Classes="footer" DockPanel.Dock="Bottom" Margin="14,0,14,10">
                             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                                 <TextBlock Classes="muted" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
                                            Text="changes show right away and are saved when you close." />
@@ -237,7 +242,7 @@
                                 <Button x:Name="SettingsResetAll" Grid.Column="3" Classes="btn" Content="reset all" Margin="6,0,0,0" />
                             </Grid>
                         </Border>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="14,12,14,12" Spacing="6">
 
                                 <TextBlock Classes="section" Text="grid" />
