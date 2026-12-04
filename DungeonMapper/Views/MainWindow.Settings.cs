@@ -278,7 +278,6 @@ public partial class MainWindow
             + (_settings.CpuRenderer != Program.CpuRendering ? ". changes after a restart" : "");
         SetShowPermanentTimers.IsChecked = _settings.ShowPermanentTimers;
         foreach (var (slider, number) in SliderSettings()) slider.Value = number.Get(_settings);
-        RefreshSettingPreviews();
         SetLabelText.Text = _settings.DefaultLabelText;
         SetLabelText.Classes.Remove("invalid");
         SetLabelTextError.IsVisible = false;
@@ -340,17 +339,6 @@ public partial class MainWindow
         Canvas.Refresh();
         _settingsDemo?.InvalidateVisual(); // the demo map draws with the same settings
         MarkSetting();
-        RefreshSettingPreviews();
-    }
-
-    /// the small pawns beside status gap and timer distance follow the values
-    private void RefreshSettingPreviews()
-    {
-        SetPawnStatusGapPreview.Gap = _settings.PawnStatusGap;
-        SetTimerDistancePreview.Gap = _settings.PawnStatusGap;
-        SetTimerDistancePreview.Distance = _settings.TimerDistance;
-        SetPawnStatusGapPreview.InvalidateVisual();
-        SetTimerDistancePreview.InvalidateVisual();
     }
 
     private void ApplyNumber(NumberSetting n)

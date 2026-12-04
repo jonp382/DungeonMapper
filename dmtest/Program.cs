@@ -7275,12 +7275,10 @@ try { Directory.Delete(imgDir, true); } catch { }
             && Sl("SetTimerDistanceSlider").Maximum == AppSettings.MaxTimerDistance,
             "settings sliders: wall thickness, door wall gap, status gap and timer distance have sliders over their limits");
         Sl("SetPawnStatusGapSlider").Value = 20;
-        var gapPreview = (DungeonMapper.Views.SettingsPawnPreview)FieldOf(w, "SetPawnStatusGapPreview")!;
-        Check(settings.PawnStatusGap == 20 && ((Avalonia.Controls.TextBox)FieldOf(w, "SetPawnStatusGap")!).Text == "20" && gapPreview.Gap == 20,
-            "settings sliders: moving the status gap slider sets it, the box and the pawn preview follow");
+        Check(settings.PawnStatusGap == 20 && ((Avalonia.Controls.TextBox)FieldOf(w, "SetPawnStatusGap")!).Text == "20",
+            "settings sliders: moving the status gap slider sets it and the box follows");
         Sl("SetTimerDistanceSlider").Value = 80;
-        var timerPreview = (DungeonMapper.Views.SettingsPawnPreview)FieldOf(w, "SetTimerDistancePreview")!;
-        Check(settings.TimerDistance == 80 && timerPreview.Distance == 80 && timerPreview.Timers, "settings sliders: the timer distance preview draws timers at the new distance");
+        Check(settings.TimerDistance == 80, "settings sliders: the timer distance slider sets it");
         Sl("SetWallThicknessSlider").Value = AppSettings.MaxWallThickness;
         Check(settings.WallThickness == AppSettings.MaxWallThickness, "settings sliders: the wall thickness slider sets it");
         settings.PawnStatusGap = 8; settings.TimerDistance = 50; settings.WallThickness = new AppSettings().WallThickness;
@@ -8028,12 +8026,23 @@ try { Directory.Delete(imgDir, true); } catch { }
 
 // --- settings demo map (user, Dec 4) ---
 {
-    var (ddoc, dlib) = DungeonMapper.Views.SettingsDemo.Build(CampaignPresets.Default());
+    var campaignPresets = CampaignPresets.Default();
+    campaignPresets.PawnStatuses[1].Thickness = 5;
+    var (ddoc, dlib, dpre) = DungeonMapper.Views.SettingsDemo.Build(campaignPresets);
     Check(ddoc.Doors.Count == 4 && ddoc.Doors.Keys.All(k => ddoc.Walls.ContainsKey(k)), "settings demo: four doors, each on a wall");
     Check(ddoc.Doors.Values.Any(d => d.State == DoorState.Open) && ddoc.Doors.Values.Any(d => d.State == DoorState.Locked)
         && ddoc.Doors.Values.Any(d => d.Type == "portcullis"), "settings demo: open, closed, locked and see-through doors");
     Check(ddoc.Stairs.Count == 4 && ddoc.Labels.Count == 1 && ddoc.Pawns.Count == 4 && dlib.Pawns.Count == 4, "settings demo: stairs, a label and four pawns of its own");
     Check(ddoc.Pawns.Values.Any(p => p.Statuses.Count >= 2), "settings demo: a pawn has several statuses");
+    var fighter = ddoc.Pawns[DungeonMapper.Views.SettingsDemo.HoverCell];
+    Check(fighter.Statuses.Count == 2 && fighter.Statuses.All(e => MapCanvas.ArcFraction(e.Turns) == 1)
+        && ddoc.Pawns.Values.Any(p => p.Statuses.Any(e => MapCanvas.ArcFraction(e.Turns) < 1)),
+        "settings demo: the fighter's two arcs are full (status gap close-up), another pawn shows a shrunk timed arc");
+    var used = ddoc.Pawns.Values.SelectMany(p => p.Statuses).Select(e => e.Name).Distinct().ToList();
+    Check(used.All(n => dpre.PawnStatuses.Any(st => st.Name == n && !(st.R > 200 && st.G > 200 && st.B > 200)))
+        && dpre.PawnStatuses.Where(st => st.Name != CampaignPresets.NoStatus).All(st => st.Thickness == DungeonMapper.Views.SettingsDemo.StatusThickness)
+        && dpre.PawnStatuses.Any(st => st.Name == CampaignPresets.NoStatus) && campaignPresets.PawnStatuses.Count == 3,
+        "settings demo: its own thick red and green statuses, none white, the campaign's list untouched");
     var b = ddoc.ContentBounds()!.Value;
     Check(new Rect(b.minX, b.minY, b.maxX - b.minX + 1, b.maxY - b.minY + 1) == DungeonMapper.Views.SettingsDemo.Whole, "settings demo: the whole framing is the whole map");
     Check(DungeonMapper.Views.SettingsDemo.FramingFor("map", "nothing") == DungeonMapper.Views.SettingsDemo.Whole
@@ -8280,6 +8289,25 @@ try { Directory.Delete(imgDir, true); } catch { }
         var top = ((string, string?)?)t.GetMethod("SettingsDemoSection")!.Invoke(w, null);
         Check(top is { Item1: "map" } && (top.Value.Item2 is "labels" or "stairs"),
             $"settings demo: scrolling makes the section at the top the framed one ({top})");
+        // pawns: zoomed in on the heroes, timers shown, hover only on the fighter
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "pawns" });
+        HoverOn("pawns", "turn timers");
+        demo.FinishGlide();
+        Check(demoHost.IsVisible && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Framings["pawns/turn timers"] && demo.TimersShown,
+            "settings demo: the pawns category zooms in close enough for the turn timers");
+        Check(canvas.TimerZoom == MapCanvas.TimerMinScale, "settings demo: the real map still needs the full zoom for timers");
+        HoverOn("pawns", "status ring");
+        demo.FinishGlide();
+        Check(demo.ViewScale > 140 && demo.ShowAreaTarget == new Rect(3, 7, 1, 1), $"settings demo: status ring zooms in close on one pawn ({demo.ViewScale:0} px a cell)");
+        Check(!w.GetType().Assembly.GetTypes().Any(x => x.Name == "SettingsPawnPreview"), "settings demo: the small pawn previews are gone");
+        var fighter = DungeonMapper.Views.SettingsDemo.HoverCell;
+        var cleric = demo.Document.Pawns.Values.First(p => p.TemplateId == "demo-cleric").Cell;
+        settings.StatusTimersOnHover = true;
+        Check(demo.TimersOn(fighter) && !demo.TimersOn(cleric), "settings demo: with hover only, the fighter (under the pretend mouse) shows timers and the cleric does not");
+        settings.StatusTimersOnHover = false;
+        Check(demo.TimersOn(fighter) && demo.TimersOn(cleric), "settings demo: without hover only, every pawn shows timers");
+        Check(demo.Document.Pawns[cleric].Statuses.Count > 0 && demo.Document.Pawns[fighter].Statuses.Any(st => st.Turns < 0),
+            "settings demo: the cleric has a timed status and the fighter a permanent one");
         t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "hotkeys" });
         Pump();
         Check(!demoHost.IsVisible, "settings demo: hidden for a category without a demo");

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using DungeonMapper.Controls;
 using DungeonMapper.Models;
 
 namespace DungeonMapper.Views;
@@ -15,11 +16,17 @@ namespace DungeonMapper.Views;
 //   y5..9  south hall: pawns
 public static class SettingsDemo
 {
+    /// the timers show from this zoom in the demo (the map needs 120)
+    public const double TimerZoom = 60;
+    /// the demo has no mouse: it acts as if the mouse is on the fighter, so
+    /// "hover only" timers show on that pawn
+    public static readonly CellKey HoverCell = new(3, 7);
+
     // the whole demo map, in cells
     public static readonly Rect Whole = new(0, 0, 14, 10);
 
     // framings per "category/section" (or just "category"); a category with
-    // no entry has no demo. the demo strip is about twice as wide as tall, so
+    // no entry has no demo. the demo strip is about 1.7 times as wide as tall, so
     // framings are wide and short to zoom in properly
     public static readonly Dictionary<string, Rect> Framings = new()
     {
@@ -30,7 +37,19 @@ public static class SettingsDemo
         ["map/doors"] = new Rect(5, 1, 7, 4.5),
         ["map/stairs"] = new Rect(0, 1.5, 4, 3),
         ["map/labels"] = new Rect(0, 0, 7, 2),
+        ["pawns"] = new Rect(2, 6, 10, 2),
+        ["pawns/status ring"] = new Rect(3, 7, 1, 1), // the fighter alone, close: the gaps must be easy to see
+        ["pawns/turn timers"] = new Rect(2.8, 7.1, 1.4, 0.8),
     };
+
+    // framings that need a tighter margin than the usual cell
+    public static readonly Dictionary<string, double> Margins = new()
+    {
+        ["pawns/status ring"] = 0.4, // just room for the timers above and below the ring
+    };
+
+    public static double MarginFor(string category, string? section) =>
+        Margins.TryGetValue($"{category}/{section}", out var m) ? m : 1;
 
     /// the framing for a section, falling back to its category's; null = no demo
     public static Rect? FramingFor(string category, string? section)
@@ -39,11 +58,30 @@ public static class SettingsDemo
         return Framings.TryGetValue(category, out var c) ? c : null;
     }
 
-    /// builds the demo map. door types and statuses come from the campaign's
-    /// presets so the demo looks like the user's maps; the pawns are the
-    /// demo's own (returned library), never the campaign's.
-    public static (MapDocument doc, PawnLibrary library) Build(CampaignPresets presets)
+    // the demo's own status colors (user, Dec 4): the campaign's may be white
+    // or match the floor, and then the status ring and its gaps can't be seen
+    public const int StatusThickness = 8;
+    public static readonly PawnStatus Red = new("demo red", 220, 50, 50, 3);
+    public static readonly PawnStatus Green = new("demo green", 60, 190, 80, 3);
+
+    /// builds the demo map. door types, affiliations and the plain ring come
+    /// from the campaign's presets so the demo looks like the user's maps;
+    /// the statuses (red, green, thick) and pawns are the demo's own, never the
+    /// campaign's (returned presets and library).
+    public static (MapDocument doc, PawnLibrary library, CampaignPresets presets) Build(CampaignPresets campaign)
     {
+        // thick rings (user, Dec 4): the demo zooms in close, where the
+        // campaign's few pixels are hard to see
+        const int thick = StatusThickness;
+        var presets = new CampaignPresets
+        {
+            DoorTypes = campaign.DoorTypes,
+            AffiliationColors = campaign.AffiliationColors,
+            PawnStatuses = campaign.PawnStatuses.Where(s => s.Name == CampaignPresets.NoStatus)
+                .Append(new PawnStatus(Red.Name, Red.R, Red.G, Red.B, thick))
+                .Append(new PawnStatus(Green.Name, Green.R, Green.G, Green.B, thick)).ToList(),
+        };
+
         var doc = new MapDocument();
         doc.AddRoom(0, 0, 7, 4);   // hall
         doc.AddRoom(8, 0, 13, 4);  // east room
@@ -63,26 +101,27 @@ public static class SettingsDemo
 
         doc.Labels.Add(new MapLabel { Cell = new CellKey(1, 0), W = 5, H = 1, Text = "guard room", DmOnly = false });
 
-        // pawns: two heroes and two foes, with the campaign's first statuses
+        // pawns: two heroes and two foes, red and green statuses
         var library = new PawnLibrary();
-        var statuses = presets.PawnStatuses.Where(s => s.Name != CampaignPresets.NoStatus).ToList();
-        PawnStatusEntry? St(int i, int turns) => i < statuses.Count ? new PawnStatusEntry { Name = statuses[i].Name, Turns = turns } : null;
-        void Pawn(string id, string name, string affiliation, int x, int y, params PawnStatusEntry?[] st)
+        PawnStatusEntry St(PawnStatus st, int turns) => new() { Name = st.Name, Turns = turns };
+        void Pawn(string id, string name, string affiliation, int x, int y, params PawnStatusEntry[] st)
         {
             library.Pawns.Add(new PawnTemplate { Id = id, Name = name, Affiliation = affiliation });
             doc.Pawns[new CellKey(x, y)] = new Pawn
             {
                 Cell = new CellKey(x, y), TemplateId = id, DmOnly = false,
-                Statuses = st.Where(s => s is not null).Select(s => s!).ToList(),
+                Statuses = st.ToList(),
             };
         }
-        Pawn("demo-fighter", "Fighter", "Player", 3, 7, St(0, 3), St(1, -1));
-        Pawn("demo-cleric", "Cleric", "Player", 4, 7, St(2, 1));
-        Pawn("demo-orc", "Orc", "Enemy", 9, 7, St(1, 2));
+        // the fighter's arcs are full (6 turns, permanent) so the status gap close-up shows even halves (user)
+        Pawn("demo-fighter", "Fighter", "Player", 3, 7, St(Red, MapCanvas.ArcFullTurns), St(Green, -1));
+        // the cleric has a short timed status: "hover only" visibly hides its timer, and its arc shows the shrink
+        Pawn("demo-cleric", "Cleric", "Player", 4, 7, St(Green, 1));
+        Pawn("demo-orc", "Orc", "Enemy", 9, 7, St(Green, 2)); // green: red would vanish on a red pawn
         Pawn("demo-goblin", "Goblin", "Enemy", 10, 6);
 
         // the hall and east room are revealed, the south hall is not
         foreach (var c in doc.Cells.Where(c => c.Y <= 4)) doc.Revealed.Add(c);
-        return (doc, library);
+        return (doc, library, presets);
     }
 }

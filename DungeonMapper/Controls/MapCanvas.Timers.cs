@@ -31,8 +31,12 @@ public sealed partial class MapCanvas
         return new Point(center.X + d * Math.Cos(a), center.Y + d * Math.Sin(a));
     }
 
+    /// the zoom the timers need. the settings demo map lowers it: its strip
+    /// is too short to zoom to 120 (Views/SettingsDemo.cs)
+    public double TimerZoom { get; set; } = TimerMinScale;
+
     /// zoomed in close enough for timers (both modes)
-    public bool TimersShown => _scale >= TimerMinScale;
+    public bool TimersShown => _scale >= TimerZoom;
 
     /// whether pawn p at cell c shows its timers: every pawn, or with the
     /// hover setting only the one under the cursor (any tool)

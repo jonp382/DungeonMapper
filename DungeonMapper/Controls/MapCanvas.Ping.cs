@@ -16,7 +16,7 @@ public sealed partial class MapCanvas
     private static readonly Color PingColor = Color.FromRgb(80, 220, 255);
 
     /// the cell under the cursor, null when the cursor is off the map
-    public CellKey? CursorCell { get; private set; }
+    public CellKey? CursorCell { get; internal set; } // the settings demo sets it: it has no mouse
 
     private readonly List<(CellKey cell, string name, DateTime at)> _pings = new();
     private Avalonia.Threading.DispatcherTimer? _pingTimer;

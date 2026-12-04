@@ -340,19 +340,21 @@ public partial class MainWindow
     // statuses may have changed since
     private void BuildSettingsDemo()
     {
-        var (doc, lib) = SettingsDemo.Build(ActivePresets);
+        var (doc, lib, presets) = SettingsDemo.Build(ActivePresets);
         _settingsDemo ??= new MapCanvas { IsHitTestVisible = false, Focusable = false };
         _settingsDemo.Settings = _settings;
-        _settingsDemo.Presets = ActivePresets;
+        _settingsDemo.Presets = presets;
         _settingsDemo.Library = lib;
         _settingsDemo.Document = doc;
+        _settingsDemo.TimerZoom = SettingsDemo.TimerZoom;
+        _settingsDemo.CursorCell = SettingsDemo.HoverCell;
         if (SettingsDemoHost.Child != _settingsDemo)
         {
             SettingsDemoHost.Child = _settingsDemo;
             // a new size keeps the same area in view
             _settingsDemo.PropertyChanged += (_, e) =>
             {
-                if (e.Property == BoundsProperty && _settingsDemo.ShowAreaTarget is { } r) _settingsDemo.ShowArea(r, false);
+                if (e.Property == BoundsProperty && _settingsDemo.ShowAreaTarget is { } r) _settingsDemo.ShowArea(r, false, _settingsDemo.ShowAreaMargin);
             };
         }
         UpdateSettingsDemo(false);
@@ -362,7 +364,9 @@ public partial class MainWindow
     /// one showing at the top of the list
     public (string category, string? section)? SettingsDemoSection()
     {
-        if (_settingsHoverSection is { } h) return h;
+        // a hovered section only counts while its category shows: switching
+        // category under the mouse does not always send a pointer exit
+        if (_settingsHoverSection is { } h && SettingsCategoryPages.Any(p => p.IsVisible && (string)p.Tag! == h.category)) return h;
         foreach (var page in SettingsCategoryPages.Where(p => p.IsVisible))
         {
             TextBlock? heading = null;
@@ -382,8 +386,11 @@ public partial class MainWindow
     private void UpdateSettingsDemo(bool animate)
     {
         if (_settingsDemo is null) return;
-        Rect? frame = SettingsDemoSection() is { } s ? SettingsDemo.FramingFor(s.category, s.section) : null;
+        var sec = SettingsDemoSection();
+        Rect? frame = sec is { } s ? SettingsDemo.FramingFor(s.category, s.section) : null;
+        double margin = sec is { } m ? SettingsDemo.MarginFor(m.category, m.section) : 1;
         SettingsDemoHost.IsVisible = frame is not null && !_settingsFolded;
-        if (frame is { } f && f != _settingsDemo.ShowAreaTarget) _settingsDemo.ShowArea(f, animate && _settingsDemo.Bounds.Width > 0);
+        if (frame is { } f && (f != _settingsDemo.ShowAreaTarget || margin != _settingsDemo.ShowAreaMargin))
+            _settingsDemo.ShowArea(f, animate && _settingsDemo.Bounds.Width > 0, margin);
     }
 }

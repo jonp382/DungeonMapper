@@ -16,14 +16,19 @@ public partial class MapCanvas
     /// the world area the last ShowArea asked for (cells), null before any
     public Rect? ShowAreaTarget { get; private set; }
 
-    /// fits the world rectangle (in cells, with half a cell of margin) into
-    /// the view. animate glides there with an ease in and out, else jumps.
-    public void ShowArea(Rect world, bool animate)
+    /// the margin (cells, both sides together) the last ShowArea used
+    public double ShowAreaMargin { get; private set; } = 1;
+
+    /// fits the world rectangle (in cells) into the view with margin cells
+    /// of room around it in all (half each side). animate glides there with
+    /// an ease in and out, else jumps.
+    public void ShowArea(Rect world, bool animate, double margin = 1)
     {
         ShowAreaTarget = world;
+        ShowAreaMargin = margin;
         double availW = Bounds.Width > 0 ? Bounds.Width : 800;
         double availH = Bounds.Height > 0 ? Bounds.Height : 600;
-        double scale = Math.Clamp(Math.Min(availW / (world.Width + 1), availH / (world.Height + 1)), MinScale, MaxScale);
+        double scale = Math.Clamp(Math.Min(availW / (world.Width + margin), availH / (world.Height + margin)), MinScale, MaxScale);
         var center = world.Center;
         if (!animate || Bounds.Width <= 0)
         {
