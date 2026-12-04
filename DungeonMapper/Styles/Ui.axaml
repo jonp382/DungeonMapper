@@ -220,6 +220,10 @@
         <Setter Property="Width" Value="64" />
         <Setter Property="HorizontalContentAlignment" Value="Right" />
     </Style>
+    <!-- settings rows: a number box beside a taller slider stays its own height -->
+    <Style Selector="Grid.setting > TextBox.field.number">
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
 
     <!-- settings style pages: a section heading over a group of rows. each
          row is label (and hint) on the left, control, then a reset button -->

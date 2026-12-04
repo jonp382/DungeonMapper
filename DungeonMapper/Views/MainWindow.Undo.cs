@@ -60,8 +60,8 @@ public partial class MainWindow
         double mb = _timeline.Bytes / (1024.0 * 1024.0);
         int steps = _timeline.StepCount;
         string per = steps > 1 ? $", about {Math.Max(1, (int)(UndoBudgetBytes / Math.Max(1.0, _timeline.Bytes / (double)steps)))} steps at this campaign's size" : "";
-        SetUndoMemoryHint.Text = $"megabytes, {AppSettings.MinUndoMemoryMb} to {AppSettings.MaxUndoMemoryMb}. the oldest undo steps are dropped past this. "
-            + $"now {steps - 1} undo steps in {mb:0.#} MB{per}.";
+        // the description is the row's tooltip (MainWindow.Settings.cs), the live numbers stay on the row
+        SetUndoMemoryHint.Text = $"now {steps - 1} undo steps in {mb:0.#} MB{per}.";
     }
 
     // menus and boxes showing map or campaign data that an undo may have

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -95,8 +96,12 @@ public partial class MainWindow
             new(SetSightDoorPadding, SetSightDoorPaddingError, ResetSightDoorPadding, 0, AppSettings.MaxSightDoorPadding,
                 s => s.SightDoorPadding, (s, v) => s.SightDoorPadding = v),
         ];
-        SetWallThicknessHint.Text = $"pixels, {AppSettings.MinWallThickness} to {AppSettings.MaxWallThickness}.";
-        SetAutosaveHint.Text = $"minutes, 0 to {MaxAutosaveMinutes}. 0 turns autosave off.";
+        // descriptions are tooltips on the setting's name (user, Dec 4). these
+        // two hold limits from code, so they are set here
+        ToolTip.SetTip((Control)SetWallThicknessError.Parent!, $"pixels, {AppSettings.MinWallThickness} to {AppSettings.MaxWallThickness}.");
+        ToolTip.SetTip((Control)SetAutosaveError.Parent!, $"minutes, 0 to {MaxAutosaveMinutes}. 0 turns autosave off.");
+        ToolTip.SetTip((Control)SetUndoMemoryError.Parent!,
+            $"megabytes, {AppSettings.MinUndoMemoryMb} to {AppSettings.MaxUndoMemoryMb}. the oldest undo steps are dropped past this.");
 
         foreach (var c in _colorSettings)
             c.Reset.Click += (_, _) =>
@@ -199,6 +204,9 @@ public partial class MainWindow
         };
 
         SettingsClose.Click += (_, _) => CloseSettings();
+        SettingsResetCategory.Click += (_, _) => ConfirmFlyout(SettingsResetCategory,
+            $"put every {CategoryTitle(_settingsCategory)} setting back to its default?",
+            () => ResetSettingsCategory(_settingsCategory), SettingsResetCategory.Content as string ?? "reset");
         SettingsResetAll.Click += (_, _) => ConfirmFlyout(SettingsResetAll,
             "put every setting on this page back to its default? door presets and hotkeys are not touched.",
             ResetAllSettings, "reset all");
@@ -392,13 +400,29 @@ public partial class MainWindow
     // live in the same file but have their own menus.
     private void ResetAllSettings()
     {
-        foreach (var c in _colorSettings) c.Set(_settings, c.Get(SettingDefaults));
-        foreach (var n in _numberSettings) n.Set(_settings, n.Get(SettingDefaults));
-        _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
-        _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
+        ResetSettingsWhere(_ => true);
+        SetStatus("settings reset to defaults");
+    }
+
+    // reset all, limited to one category's page (user, Dec 4)
+    private void ResetSettingsCategory(string key)
+    {
+        var page = SettingsCategoryPages.FirstOrDefault(p => (string)p.Tag! == key);
+        if (page is null) return;
+        ResetSettingsWhere(c => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c));
+        SetStatus($"{CategoryTitle(key)} settings reset to defaults");
+    }
+
+    // what reset all puts back: every color and number, minor lines and the
+    // label text. on: is this setting's control in the part being reset
+    private void ResetSettingsWhere(Func<Control, bool> on)
+    {
+        foreach (var c in _colorSettings) if (on(c.Host)) c.Set(_settings, c.Get(SettingDefaults));
+        foreach (var n in _numberSettings) if (on(n.Box)) n.Set(_settings, n.Get(SettingDefaults));
+        if (on(SetShowMinor)) _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
+        if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         SettingChanged();
         RefreshSettings();
-        SetStatus("settings reset to defaults");
     }
 
     // every app wide setting: this page, the default label text and the

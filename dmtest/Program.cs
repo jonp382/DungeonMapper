@@ -8155,6 +8155,48 @@ try { Directory.Delete(imgDir, true); } catch { }
         Pump();
         Check(search.Text == "" && Page("app").IsVisible && RowShown("SetCpuRenderer") && pages.Count(p => p.IsVisible) == 1,
             "settings search: picking a category clears the search");
+
+        // ---- step 3: descriptions are tooltips, reset per category ----
+        var allHints = pages.SelectMany(p => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(p)).OfType<Avalonia.Controls.TextBlock>()
+            .Where(b => b.Classes.Contains("hint")).Select(b => b.Name).ToList();
+        Check(allHints.OrderBy(x => x).SequenceEqual(new[] { "SetCpuRendererNow", "SetImagesFolderText", "SetUndoMemoryHint" }),
+            "settings tooltips: only live info stays on the rows (" + string.Join(",", allHints) + ")");
+        string? TipOf(string control) => Avalonia.Controls.ToolTip.GetTip((Avalonia.Controls.Control)F<Avalonia.Controls.Control>(control).Parent!) as string;
+        Check(TipOf("SetDoorWallGapError")?.Contains("wall cleared past each end of a door") == true
+            && TipOf("SetWallThicknessError")?.StartsWith("pixels, ") == true
+            && TipOf("SetAutosaveError")?.Contains("0 turns autosave off") == true
+            && TipOf("SetUndoMemoryError")?.Contains("oldest undo steps are dropped") == true,
+            "settings tooltips: the descriptions are on the setting names");
+        Check(F<Avalonia.Controls.TextBlock>("SetUndoMemoryHint").Text?.StartsWith("now ") == true && !(F<Avalonia.Controls.TextBlock>("SetUndoMemoryHint").Text ?? "").Contains("megabytes"),
+            "settings tooltips: undo memory keeps only its live numbers on the row");
+        search.Text = "peek around corners";
+        Pump();
+        Check(RowShown("SetSightDoorPadding") && !RowShown("SetSightDim"), "settings search: still finds words that are only in a tooltip");
+        search.Text = "";
+
+        var resetCat = F<Avalonia.Controls.Button>("SettingsResetCategory");
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "sight" });
+        Pump();
+        Check(resetCat.IsVisible && (string?)resetCat.Content == "reset sight", "settings reset: the footer button names the open category");
+        var defaults = new AppSettings();
+        settings.SightDim = defaults.SightDim == 70 ? 71 : 70;
+        settings.SightClearR = (defaults.SightClearR + 50) % 256;
+        settings.WallThickness = defaults.WallThickness == 9 ? 8 : 9;
+        settings.ShowMinorGrid = !defaults.ShowMinorGrid;
+        t.GetMethod("ResetSettingsCategory", flags)!.Invoke(w, new object[] { "sight" });
+        Check(settings.SightDim == defaults.SightDim && settings.SightClearR == defaults.SightClearR
+            && settings.WallThickness != defaults.WallThickness && settings.ShowMinorGrid != defaults.ShowMinorGrid,
+            "settings reset: reset sight puts back sight's settings and leaves the map's alone");
+        t.GetMethod("ResetSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
+        Check(settings.WallThickness == defaults.WallThickness && settings.ShowMinorGrid == defaults.ShowMinorGrid,
+            "settings reset: reset map puts back walls and minor lines");
+        settings.SightDim = defaults.SightDim == 70 ? 71 : 70;
+        t.GetMethod("ResetAllSettings", flags)!.Invoke(w, null);
+        Check(settings.SightDim == defaults.SightDim, "settings reset: reset all still resets everything");
+        search.Text = "dim";
+        Pump();
+        Check(!resetCat.IsVisible, "settings reset: no category reset while searching");
+        search.Text = "";
     }
     catch (Exception ex) { Check(false, $"settings panel: window test failed: {(ex.InnerException ?? ex)}"); }
     finally

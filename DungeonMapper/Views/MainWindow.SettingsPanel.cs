@@ -296,5 +296,21 @@ public partial class MainWindow
             }
         }
         SettingsNoMatch.IsVisible = !any;
+        // the category reset names the open category; not while searching,
+        // and not for a category with nothing it would reset
+        SettingsResetCategory.Content = $"reset {CategoryTitle(_settingsCategory)}";
+        SettingsResetCategory.IsVisible = !searching && CategoryHasResets(_settingsCategory);
+    }
+
+    private string CategoryTitle(string key) =>
+        SettingsCategoryPages.FirstOrDefault(p => (string)p.Tag! == key)?.Children.OfType<TextBlock>()
+            .FirstOrDefault(t => t.Tag as string == "cat-title")?.Text ?? key;
+
+    private bool CategoryHasResets(string key)
+    {
+        var page = SettingsCategoryPages.FirstOrDefault(p => (string)p.Tag! == key);
+        if (page is null) return false;
+        bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
+        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetLabelText);
     }
 }
