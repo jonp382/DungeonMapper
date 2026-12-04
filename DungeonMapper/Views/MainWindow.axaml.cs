@@ -353,6 +353,7 @@ public partial class MainWindow : Window
             if (ModalOverlay.IsVisible && _modalKind == "objects") { CloseManage(); e.Handled = true; return; }
             if (DoorPresetsOverlay.IsVisible) { CloseDoorPresets(); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind == "preset-import" && _presetImportBack is { } back) { back(); e.Handled = true; return; }
+            if (SettingsOverlay.IsVisible && !string.IsNullOrEmpty(SettingsSearch.Text)) { SettingsSearch.Text = ""; e.Handled = true; return; }
             if (SettingsOverlay.IsVisible) { CloseSettings(); e.Handled = true; return; }
             if (HotkeysOverlay.IsVisible) { CloseHotkeys(); e.Handled = true; return; }
             // a formation capture or an armed formation goes first

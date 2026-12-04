@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -39,6 +41,8 @@ public partial class MainWindow
         SettingsHeader.PointerMoved += PanelDragMove;
         SettingsHeader.PointerReleased += PanelDragEnd;
         SettingsFold.Click += (_, _) => FoldSettings(!_settingsFolded);
+        BuildSettingsCategories();
+        SettingsSearch.TextChanged += (_, _) => ApplySettingsView();
 
         // thin grips over the edges and corners, on top of the panel's content
         var frame = SettingsFrame;
@@ -160,7 +164,7 @@ public partial class MainWindow
     // folded shows only the title; the box keeps its size for unfolding
     private void ApplySettingsFold()
     {
-        SettingsScroll.IsVisible = !_settingsFolded;
+        SettingsBody.IsVisible = !_settingsFolded;
         SettingsFooter.IsVisible = !_settingsFolded;
         SettingsFold.Content = _settingsFolded ? "▸" : "▾";
         ToolTip.SetTip(SettingsFold, _settingsFolded ? "show the settings" : "fold to the title");
@@ -170,5 +174,127 @@ public partial class MainWindow
         // folded: the height follows the title
         if (_settingsFolded) SettingsOverlay.ClearValue(HeightProperty);
         else SettingsOverlay.Height = _panelBox.Height;
+    }
+
+    // ---- categories and search (step 2) ----
+    // the category open in the panel, kept while the app runs
+    private string _settingsCategory = "map";
+    private readonly Dictionary<string, Border> _settingsCategoryRows = new();
+
+    private IEnumerable<StackPanel> SettingsCategoryPages =>
+        SettingsPages.Children.OfType<StackPanel>().Where(p => p.Tag is string);
+
+    private void BuildSettingsCategories()
+    {
+        SettingsCategories.Children.Clear();
+        _settingsCategoryRows.Clear();
+        foreach (var page in SettingsCategoryPages)
+        {
+            var key = (string)page.Tag!;
+            var title = page.Children.OfType<TextBlock>().First(t => t.Tag as string == "cat-title").Text ?? key;
+            var row = new Border
+            {
+                Classes = { "row", "compact" }, Height = 28,
+                Child = new TextBlock { Text = title, Classes = { "body" }, VerticalAlignment = VerticalAlignment.Center },
+            };
+            row.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+                SelectSettingsCategory(key);
+                e.Handled = true;
+            };
+            _settingsCategoryRows[key] = row;
+            SettingsCategories.Children.Add(row);
+        }
+        ApplySettingsView();
+    }
+
+    // picking a category leaves the search
+    private void SelectSettingsCategory(string key)
+    {
+        _settingsCategory = key;
+        if (!string.IsNullOrEmpty(SettingsSearch.Text)) SettingsSearch.Text = ""; // re-applies through TextChanged
+        else ApplySettingsView();
+        SettingsScroll.Offset = default;
+    }
+
+    // every word typed must appear in the setting's name, description, its
+    // section or its category (so "sight" lists the whole sight category)
+    public static bool SettingsMatch(string haystack, string query)
+    {
+        var words = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var h = haystack.ToLowerInvariant();
+        return words.All(h.Contains);
+    }
+
+    // the words a row can be found by: its texts (not error lines), tooltips
+    // and checkbox captions
+    private static string SettingsRowText(Control row)
+    {
+        var parts = new List<string>();
+        foreach (var v in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(row).Prepend(row))
+        {
+            if (v is TextBlock tb && !tb.Classes.Contains("refusal") && tb.Text is { } t) parts.Add(t);
+            if (v is CheckBox cb && cb.Content is string c) parts.Add(c);
+            if (v is Control ctl && ToolTip.GetTip(ctl) is string tip) parts.Add(tip);
+        }
+        // rows built in xaml but not yet shown have no visual tree: read the logical one too
+        foreach (var l in Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(row))
+        {
+            if (l is TextBlock tb && !tb.Classes.Contains("refusal") && tb.Text is { } t) parts.Add(t);
+            if (l is CheckBox cb && cb.Content is string c) parts.Add(c);
+            if (l is Control ctl && ToolTip.GetTip(ctl) is string tip) parts.Add(tip);
+        }
+        return string.Join(" ", parts);
+    }
+
+    // no search: only the chosen category, without its big title. a search:
+    // every category with a match, titled, only the matching rows and their
+    // sections
+    private void ApplySettingsView()
+    {
+        var query = (SettingsSearch.Text ?? "").Trim();
+        bool searching = query.Length > 0;
+        bool any = false;
+        foreach (var page in SettingsCategoryPages)
+        {
+            var key = (string)page.Tag!;
+            string catTitle = "";
+            bool pageHit = false;
+            TextBlock? section = null;
+            foreach (var child in page.Children)
+            {
+                if (child is TextBlock { Tag: "cat-title" } title)
+                {
+                    catTitle = title.Text ?? "";
+                    title.IsVisible = searching;
+                }
+                else if (child is TextBlock { Classes: var cl } sec && cl.Contains("section"))
+                    section = sec;
+                else if (child is Border group && group.Child is Panel rows)
+                {
+                    bool groupHit = false;
+                    foreach (var row in rows.Children.OfType<Grid>())
+                    {
+                        bool hit = !searching || SettingsMatch($"{catTitle} {section?.Text} {SettingsRowText(row)}", query);
+                        row.IsVisible = hit;
+                        groupHit |= hit;
+                    }
+                    group.IsVisible = groupHit;
+                    if (section is not null) section.IsVisible = groupHit;
+                    section = null;
+                    pageHit |= groupHit;
+                }
+            }
+            page.IsVisible = searching ? pageHit : key == _settingsCategory;
+            any |= page.IsVisible;
+            if (_settingsCategoryRows.TryGetValue(key, out var r))
+            {
+                // searching: the categories with a match light up
+                r.Classes.Set("selected", searching ? pageHit : key == _settingsCategory);
+                r.Opacity = searching && !pageHit ? 0.5 : 1;
+            }
+        }
+        SettingsNoMatch.IsVisible = !any;
     }
 }

@@ -8098,7 +8098,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         t.GetMethod("PlaceSettingsPanel", flags)!.Invoke(w, new object[] { new Rect(100, 100, 500, 450), false });
         t.GetMethod("FoldSettings", flags)!.Invoke(w, new object[] { true });
         Pump();
-        var scroll = F<Avalonia.Controls.ScrollViewer>("SettingsScroll");
+        var scroll = F<Avalonia.Controls.Grid>("SettingsBody");
         Check(!scroll.IsVisible && panel.Bounds.Height < 80, "settings panel: folding leaves only the title");
         t.GetMethod("FoldSettings", flags)!.Invoke(w, new object[] { false });
         Pump();
@@ -8113,6 +8113,48 @@ try { Directory.Delete(imgDir, true); } catch { }
 
         // the map behind it still takes clicks
         Check(canvas.IsHitTestVisible && canvas.IsEnabled, "settings panel: the map stays usable");
+
+        // ---- step 2: categories and search ----
+        var pages = F<Avalonia.Controls.StackPanel>("SettingsPages").Children.OfType<Avalonia.Controls.StackPanel>().Where(p => p.Tag is string).ToList();
+        var search = F<Avalonia.Controls.TextBox>("SettingsSearch");
+        var catList = F<Avalonia.Controls.StackPanel>("SettingsCategories");
+        Avalonia.Controls.StackPanel Page(string key) => pages.First(p => (string)p.Tag! == key);
+        bool RowShown(string control) { var c = F<Avalonia.Controls.Control>(control); return Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(c).Prepend(c).OfType<Avalonia.Controls.Control>().TakeWhile(x => x != panel).All(x => x.IsVisible); }
+        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "pawns", "measure", "sight", "reveal", "saving", "app" }) && catList.Children.Count == 7,
+            "settings categories: map, pawns, measure, sight, reveal, saving & undo, app, each in the list");
+        Pump();
+        Check(Page("map").IsVisible && pages.Count(p => p.IsVisible) == 1, "settings categories: opens on map, one category at a time");
+        Check(RowShown("SetDoorWallGap") && RowShown("SetStairColor") && RowShown("SetLabelText") && RowShown("SetGridSpacing"),
+            "settings categories: map holds the grid, doors, stairs and labels");
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "sight" });
+        Pump();
+        Check(Page("sight").IsVisible && !Page("map").IsVisible && RowShown("SetSightDoorPadding") && !RowShown("SetWallColor"),
+            "settings categories: picking sight shows only sight");
+        Check(((Avalonia.Controls.Border)catList.Children[3]).Classes.Contains("selected") && !((Avalonia.Controls.Border)catList.Children[0]).Classes.Contains("selected"),
+            "settings categories: the open category is highlighted in the list");
+
+        search.Text = "opacity";
+        Pump();
+        Check(RowShown("SetFloorGridOpacity") && !RowShown("SetWallColor") && !Page("sight").IsVisible && Page("map").IsVisible,
+            "settings search: finds a setting in another category and hides the rest");
+        search.Text = "dim";
+        Pump();
+        Check(RowShown("SetDimColor") && RowShown("SetSightDim") && Page("reveal").IsVisible && Page("sight").IsVisible && !Page("map").IsVisible,
+            "settings search: hits from several categories show together");
+        search.Text = "sight";
+        Pump();
+        Check(RowShown("SetSightClearColor") && RowShown("SetSightOpacity") && RowShown("SetSightDoorPadding"),
+            "settings search: a category's name lists the whole category");
+        search.Text = "door gap";
+        Pump();
+        Check(RowShown("SetDoorWallGap") && !RowShown("SetStairColor"), "settings search: every word has to match");
+        search.Text = "zzzz";
+        Pump();
+        Check(F<Avalonia.Controls.TextBlock>("SettingsNoMatch").IsVisible && pages.All(p => !p.IsVisible), "settings search: says when nothing matches");
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "app" });
+        Pump();
+        Check(search.Text == "" && Page("app").IsVisible && RowShown("SetCpuRenderer") && pages.Count(p => p.IsVisible) == 1,
+            "settings search: picking a category clears the search");
     }
     catch (Exception ex) { Check(false, $"settings panel: window test failed: {(ex.InnerException ?? ex)}"); }
     finally

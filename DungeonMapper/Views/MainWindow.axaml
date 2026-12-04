@@ -242,343 +242,415 @@
                                 <Button x:Name="SettingsResetAll" Grid.Column="3" Classes="btn" Content="reset all" Margin="6,0,0,0" />
                             </Grid>
                         </Border>
-                        <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
-                            <StackPanel Margin="14,12,14,12" Spacing="6">
-
-                                <TextBlock Classes="section" Text="grid" />
-                                <Border Classes="group">
-                                    <StackPanel Spacing="8">
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="major lines every" />
-                                                <TextBlock Classes="hint" Text="cells between major lines, 1 to 100. a cell is 5 ft." />
-                                                <TextBlock x:Name="SetGridSpacingError" Classes="refusal" IsVisible="False" />
+                        <!-- step 2 (Dec 4): categories on the left, search on top. every
+                             category is a StackPanel tagged with its key; each section a
+                             TextBlock.section + Border.group. MainWindow.SettingsPanel.cs
+                             builds the list and filters rows for the search. -->
+                        <Grid x:Name="SettingsBody" ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
+                            <TextBox x:Name="SettingsSearch" Grid.ColumnSpan="2" Classes="field" Margin="14,10,14,6"
+                                     Watermark="search settings" />
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="SettingsCategories" Width="130" Margin="8,4,0,10" Spacing="2" />
+                            </ScrollViewer>
+                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="SettingsPages" Margin="10,4,14,12" Spacing="6">
+                                    <TextBlock x:Name="SettingsNoMatch" Classes="muted" Text="no settings match" IsVisible="False" />
+                                    <StackPanel Tag="map" Spacing="6">
+                                        <TextBlock Classes="title" Text="map" Tag="cat-title" Margin="0,8,0,0" />
+                                        <TextBlock Classes="section" Text="colors" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <TextBlock Classes="body" Text="background" />
+                                                    <ContentControl x:Name="SetBackgroundColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetBackgroundColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <TextBlock Classes="body" Text="room fill" />
+                                                    <ContentControl x:Name="SetCellColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetCellColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <TextBox x:Name="SetGridSpacing" Grid.Column="1" Classes="field number" />
-                                            <Button x:Name="ResetGridSpacing" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <TextBlock Classes="body" Text="major line color" />
-                                            <ContentControl x:Name="SetMajorColor" Grid.Column="1" />
-                                            <Button x:Name="ResetMajorColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="minor lines" />
-                                                <TextBlock Classes="hint" Text="every cell edge between major lines." />
+                                        </Border>
+                                        <TextBlock Classes="section" Text="walls" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <TextBlock Classes="body" Text="walls" />
+                                                    <ContentControl x:Name="SetWallColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetWallColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="wall thickness" />
+                                                        <TextBlock x:Name="SetWallThicknessHint" Classes="hint" />
+                                                        <TextBlock x:Name="SetWallThicknessError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetWallThicknessSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetWallThickness" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetWallThickness" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <CheckBox x:Name="SetShowMinor" Grid.Column="1" Classes="toggle" Content="show" Margin="0,0,10,0" />
-                                            <ContentControl x:Name="SetMinorColor" Grid.Column="2" />
-                                            <Button x:Name="ResetMinorColor" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="floor grid opacity" />
-                                                <TextBlock Classes="hint" Text="lines inside rooms, percent 0 to 100." />
-                                                <TextBlock x:Name="SetFloorGridOpacityError" Classes="refusal" IsVisible="False" />
+                                        </Border>
+                                        <TextBlock Classes="section" Text="grid" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="major lines every" />
+                                                        <TextBlock Classes="hint" Text="cells between major lines, 1 to 100. a cell is 5 ft." />
+                                                        <TextBlock x:Name="SetGridSpacingError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <TextBox x:Name="SetGridSpacing" Grid.Column="1" Classes="field number" />
+                                                    <Button x:Name="ResetGridSpacing" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <TextBlock Classes="body" Text="major line color" />
+                                                    <ContentControl x:Name="SetMajorColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetMajorColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="minor lines" />
+                                                        <TextBlock Classes="hint" Text="every cell edge between major lines." />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetShowMinor" Grid.Column="1" Classes="toggle" Content="show" Margin="0,0,10,0" />
+                                                    <ContentControl x:Name="SetMinorColor" Grid.Column="2" />
+                                                    <Button x:Name="ResetMinorColor" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="floor grid opacity" />
+                                                        <TextBlock Classes="hint" Text="lines inside rooms, percent 0 to 100." />
+                                                        <TextBlock x:Name="SetFloorGridOpacityError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetFloorGridOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetFloorGridOpacity" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetFloorGridOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="grid dots" />
+                                                        <TextBlock Classes="hint" Text="the dots in empty space." />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetDotColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetDotColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <Slider x:Name="SetFloorGridOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
-                                                    SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetFloorGridOpacity" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetFloorGridOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="grid dots" />
-                                                <TextBlock Classes="hint" Text="the dots in empty space." />
+                                        </Border>
+                                        <TextBlock Classes="section" Text="doors" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="door wall gap" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="wall cleared past each end of a door, percent of a wall length, 0 to 50. 0 is no extra gap." />
+                                                        <TextBlock x:Name="SetDoorWallGapError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetDoorWallGapSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetDoorWallGap" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetDoorWallGap" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <ContentControl x:Name="SetDotColor" Grid.Column="1" />
-                                            <Button x:Name="ResetDotColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="stairs" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <TextBlock Classes="body" Text="stairs" />
+                                                    <ContentControl x:Name="SetStairColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetStairColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="labels" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <TextBlock Classes="body" Text="labels" />
+                                                    <ContentControl x:Name="SetLabelColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetLabelColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="starting text" />
+                                                        <TextBlock Classes="hint" Text="what a label says when you place it." />
+                                                        <TextBlock x:Name="SetLabelTextError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <TextBox x:Name="SetLabelText" Grid.Column="1" Classes="field" Width="160" />
+                                                    <Button x:Name="ResetLabelText" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="map colors" />
-                                <Border Classes="group">
-                                    <StackPanel Spacing="8">
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <TextBlock Classes="body" Text="background" />
-                                            <ContentControl x:Name="SetBackgroundColor" Grid.Column="1" />
-                                            <Button x:Name="ResetBackgroundColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <TextBlock Classes="body" Text="room fill" />
-                                            <ContentControl x:Name="SetCellColor" Grid.Column="1" />
-                                            <Button x:Name="ResetCellColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <TextBlock Classes="body" Text="walls" />
-                                            <ContentControl x:Name="SetWallColor" Grid.Column="1" />
-                                            <Button x:Name="ResetWallColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="wall thickness" />
-                                                <TextBlock x:Name="SetWallThicknessHint" Classes="hint" />
-                                                <TextBlock x:Name="SetWallThicknessError" Classes="refusal" IsVisible="False" />
+                                    <StackPanel Tag="pawns" Spacing="6">
+                                        <TextBlock Classes="title" Text="pawns" Tag="cat-title" Margin="0,8,0,0" />
+                                        <TextBlock Classes="section" Text="status ring" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="pawn status gap" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="space between the status colors on a pawn's ring, degrees, 0 to 30." />
+                                                        <TextBlock x:Name="SetPawnStatusGapError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <views:SettingsPawnPreview x:Name="SetPawnStatusGapPreview" Grid.Column="1" Timers="False" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                    <Slider x:Name="SetPawnStatusGapSlider" Grid.Column="2" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetPawnStatusGap" Grid.Column="3" Classes="field number" />
+                                                    <Button x:Name="ResetPawnStatusGap" Grid.Column="4" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <Slider x:Name="SetWallThicknessSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetWallThickness" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetWallThickness" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="door wall gap" />
-                                                <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                           Text="wall cleared past each end of a door, percent of a wall length, 0 to 50. 0 is no extra gap." />
-                                                <TextBlock x:Name="SetDoorWallGapError" Classes="refusal" IsVisible="False" />
+                                        </Border>
+                                        <TextBlock Classes="section" Text="turn timers" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="status turn timers" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="a circle beside each status on a pawn with the turns it has left, when zoomed in close. on every pawn always, or only on the pawn under the mouse." />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetStatusTimersHover" Grid.Column="1" Classes="toggle" Content="hover only" Margin="0,0,10,0" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="timers for permanent statuses" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="show an infinity sign in the circle, or no circle at all." />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetShowPermanentTimers" Grid.Column="1" Classes="toggle" Content="show ∞" Margin="0,0,10,0" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="timer distance" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="how far out the turn timers sit, percent, 0 to 100. 0 is on the ring, 50 just touches it, 100 is clear of it." />
+                                                        <TextBlock x:Name="SetTimerDistanceError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <views:SettingsPawnPreview x:Name="SetTimerDistancePreview" Grid.Column="1" Timers="True" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                    <Slider x:Name="SetTimerDistanceSlider" Grid.Column="2" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetTimerDistance" Grid.Column="3" Classes="field number" />
+                                                    <Button x:Name="ResetTimerDistance" Grid.Column="4" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <Slider x:Name="SetDoorWallGapSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetDoorWallGap" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetDoorWallGap" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="pawn status gap" />
-                                                <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                           Text="space between the status colors on a pawn's ring, degrees, 0 to 30." />
-                                                <TextBlock x:Name="SetPawnStatusGapError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <views:SettingsPawnPreview x:Name="SetPawnStatusGapPreview" Grid.Column="1" Timers="False" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                            <Slider x:Name="SetPawnStatusGapSlider" Grid.Column="2" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetPawnStatusGap" Grid.Column="3" Classes="field number" />
-                                            <Button x:Name="ResetPawnStatusGap" Grid.Column="4" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="status turn timers" />
-                                                <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                           Text="a circle beside each status on a pawn with the turns it has left, when zoomed in close. on every pawn always, or only on the pawn under the mouse." />
-                                            </StackPanel>
-                                            <CheckBox x:Name="SetStatusTimersHover" Grid.Column="1" Classes="toggle" Content="hover only" Margin="0,0,10,0" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="timers for permanent statuses" />
-                                                <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                           Text="show an infinity sign in the circle, or no circle at all." />
-                                            </StackPanel>
-                                            <CheckBox x:Name="SetShowPermanentTimers" Grid.Column="1" Classes="toggle" Content="show ∞" Margin="0,0,10,0" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="timer distance" />
-                                                <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                           Text="how far out the turn timers sit, percent, 0 to 100. 0 is on the ring, 50 just touches it, 100 is clear of it." />
-                                                <TextBlock x:Name="SetTimerDistanceError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <views:SettingsPawnPreview x:Name="SetTimerDistancePreview" Grid.Column="1" Timers="True" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                            <Slider x:Name="SetTimerDistanceSlider" Grid.Column="2" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetTimerDistance" Grid.Column="3" Classes="field number" />
-                                            <Button x:Name="ResetTimerDistance" Grid.Column="4" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <TextBlock Classes="body" Text="stairs" />
-                                            <ContentControl x:Name="SetStairColor" Grid.Column="1" />
-                                            <Button x:Name="ResetStairColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <TextBlock Classes="body" Text="labels" />
-                                            <ContentControl x:Name="SetLabelColor" Grid.Column="1" />
-                                            <Button x:Name="ResetLabelColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="measure" />
-                                                <TextBlock Classes="hint" Text="the measure tool's lines, circle and readout." />
-                                            </StackPanel>
-                                            <ContentControl x:Name="SetMeasureColor" Grid.Column="1" />
-                                            <Button x:Name="ResetMeasureColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="measure shading" />
-                                                <TextBlock Classes="hint" Text="cells inside a measured radius, percent 0 to 100." />
-                                                <TextBlock x:Name="SetMeasureShadeError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <Slider x:Name="SetMeasureShadeSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
-                                                    SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetMeasureShade" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetMeasureShade" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="dim color" />
-                                                <TextBlock Classes="hint" Text="hidden floor in the reveal tool, and everything the sight tool can not see." />
-                                            </StackPanel>
-                                            <ContentControl x:Name="SetDimColor" Grid.Column="1" />
-                                            <Button x:Name="ResetDimColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="dim darkness" />
-                                                <TextBlock Classes="hint" Text="how dark hidden floor is in the reveal tool, percent 0 to 100." />
-                                                <TextBlock x:Name="SetDimOpacityError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <Slider x:Name="SetDimOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
-                                                    SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetDimOpacity" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetDimOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="sight: clear" />
-                                                <TextBlock Classes="hint" Text="the sight tool's tint where nothing is in the way." />
-                                            </StackPanel>
-                                            <ContentControl x:Name="SetSightClearColor" Grid.Column="1" />
-                                            <Button x:Name="ResetSightClearColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="sight: one pawn" />
-                                                <TextBlock Classes="hint" Text="the tint behind one pawn." />
-                                            </StackPanel>
-                                            <ContentControl x:Name="SetSightOneColor" Grid.Column="1" />
-                                            <Button x:Name="ResetSightOneColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="sight: two pawns" />
-                                                <TextBlock Classes="hint" Text="the tint behind two or more pawns." />
-                                            </StackPanel>
-                                            <ContentControl x:Name="SetSightTwoColor" Grid.Column="1" />
-                                            <Button x:Name="ResetSightTwoColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="sight tint" />
-                                                <TextBlock Classes="hint" Text="how strong the sight tint is, percent 0 to 100." />
-                                                <TextBlock x:Name="SetSightOpacityError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <Slider x:Name="SetSightOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
-                                                    SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetSightOpacity" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetSightOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="sight dimming" />
-                                                <TextBlock Classes="hint" Text="how dark everything the sight tool can not see is, percent 0 to 100. uses the dim color." />
-                                                <TextBlock x:Name="SetSightDimError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <Slider x:Name="SetSightDimSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
-                                                    SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetSightDim" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetSightDim" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="sight: door padding" />
-                                                <TextBlock Classes="hint" Text="how much extra wall to remove on each side of an open door, so pawns can peek around corners. inches, 0 to 100." />
-                                                <TextBlock x:Name="SetSightDoorPaddingError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <Slider x:Name="SetSightDoorPaddingSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
-                                                    SmallChange="1" LargeChange="12" IsSnapToTickEnabled="True" TickFrequency="1"
-                                                    VerticalAlignment="Center" Margin="0,0,10,0" />
-                                            <TextBox x:Name="SetSightDoorPadding" Grid.Column="2" Classes="field number" />
-                                            <Button x:Name="ResetSightDoorPadding" Grid.Column="3" Classes="btn quiet" Content="reset" />
-                                        </Grid>
+                                        </Border>
                                     </StackPanel>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="new labels" />
-                                <Border Classes="group">
-                                    <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Classes="body" Text="starting text" />
-                                            <TextBlock Classes="hint" Text="what a label says when you place it." />
-                                            <TextBlock x:Name="SetLabelTextError" Classes="refusal" IsVisible="False" />
-                                        </StackPanel>
-                                        <TextBox x:Name="SetLabelText" Grid.Column="1" Classes="field" Width="160" />
-                                        <Button x:Name="ResetLabelText" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                    </Grid>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="drawing" />
-                                <Border Classes="group">
-                                    <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Classes="body" Text="force CPU rendering" />
-                                            <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                       Text="for systems where a GPU isn't available, or its resources are tied down. takes effect after a restart." />
-                                            <TextBlock x:Name="SetCpuRendererNow" Classes="hint" />
-                                        </StackPanel>
-                                        <CheckBox x:Name="SetCpuRenderer" Grid.Column="1" Classes="toggle" Content="CPU" Margin="0,0,10,0" />
-                                    </Grid>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="updates" />
-                                <Border Classes="group">
-                                    <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Classes="body" Text="check for updates on startup" />
-                                            <TextBlock Classes="hint" TextWrapping="Wrap"
-                                                       Text="asks GitHub for the latest release a few seconds after the app opens and mentions a newer one in the status bar. nothing is ever downloaded or installed." />
-                                        </StackPanel>
-                                        <CheckBox x:Name="SetCheckUpdates" Grid.Column="1" Classes="toggle" Content="check" Margin="0,0,10,0" />
-                                    </Grid>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="saving" />
-                                <Border Classes="group">
-                                    <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Classes="body" Text="autosave every" />
-                                            <TextBlock x:Name="SetAutosaveHint" Classes="hint" />
-                                            <TextBlock x:Name="SetAutosaveError" Classes="refusal" IsVisible="False" />
-                                        </StackPanel>
-                                        <TextBox x:Name="SetAutosave" Grid.Column="1" Classes="field number" />
-                                        <Button x:Name="ResetAutosave" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                    </Grid>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="undo" />
-                                <Border Classes="group">
-                                    <StackPanel>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="undo memory" />
-                                                <TextBlock x:Name="SetUndoMemoryHint" Classes="hint" TextWrapping="Wrap" />
-                                                <TextBlock x:Name="SetUndoMemoryError" Classes="refusal" IsVisible="False" />
+                                    <StackPanel Tag="measure" Spacing="6">
+                                        <TextBlock Classes="title" Text="measure" Tag="cat-title" Margin="0,8,0,0" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="measure" />
+                                                        <TextBlock Classes="hint" Text="the measure tool's lines, circle and readout." />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetMeasureColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetMeasureColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="measure shading" />
+                                                        <TextBlock Classes="hint" Text="cells inside a measured radius, percent 0 to 100." />
+                                                        <TextBlock x:Name="SetMeasureShadeError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetMeasureShadeSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetMeasureShade" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetMeasureShade" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
-                                            <TextBox x:Name="SetUndoMemory" Grid.Column="1" Classes="field number" />
-                                            <Button x:Name="ResetUndoMemory" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
-                                        <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Classes="body" Text="ask before undoing old changes" />
-                                                <TextBlock Classes="hint" TextWrapping="Wrap" Text="minutes, 0 to 999. undo and redo ask first when a change is at least this old. 0 never asks." />
-                                                <TextBlock x:Name="SetUndoAskError" Classes="refusal" IsVisible="False" />
-                                            </StackPanel>
-                                            <TextBox x:Name="SetUndoAsk" Grid.Column="1" Classes="field number" />
-                                            <Button x:Name="ResetUndoAsk" Grid.Column="2" Classes="btn quiet" Content="reset" />
-                                        </Grid>
+                                        </Border>
                                     </StackPanel>
-                                </Border>
-
-                                <TextBlock Classes="section" Text="images" />
-                                <Border Classes="group">
-                                    <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Classes="body" Text="images folder" />
-                                            <TextBlock Classes="hint" Text="where the image tool's pictures live (a shared drive). maps keep only the file names. this computer only." TextWrapping="Wrap" />
-                                            <TextBlock x:Name="SetImagesFolderText" Classes="hint" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <Button x:Name="SetImagesFolder" Grid.Column="1" Classes="btn" Content="choose…" VerticalAlignment="Center" />
-                                        <Button x:Name="ResetImagesFolder" Grid.Column="2" Classes="btn quiet" Content="clear" />
-                                    </Grid>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
+                                    <StackPanel Tag="sight" Spacing="6">
+                                        <TextBlock Classes="title" Text="sight" Tag="cat-title" Margin="0,8,0,0" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="sight: clear" />
+                                                        <TextBlock Classes="hint" Text="the sight tool's tint where nothing is in the way." />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetSightClearColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetSightClearColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="sight: one pawn" />
+                                                        <TextBlock Classes="hint" Text="the tint behind one pawn." />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetSightOneColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetSightOneColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="sight: two pawns" />
+                                                        <TextBlock Classes="hint" Text="the tint behind two or more pawns." />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetSightTwoColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetSightTwoColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="sight tint" />
+                                                        <TextBlock Classes="hint" Text="how strong the sight tint is, percent 0 to 100." />
+                                                        <TextBlock x:Name="SetSightOpacityError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetSightOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetSightOpacity" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetSightOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="sight dimming" />
+                                                        <TextBlock Classes="hint" Text="how dark everything the sight tool can not see is, percent 0 to 100. uses the dim color." />
+                                                        <TextBlock x:Name="SetSightDimError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetSightDimSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetSightDim" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetSightDim" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="sight: door padding" />
+                                                        <TextBlock Classes="hint" Text="how much extra wall to remove on each side of an open door, so pawns can peek around corners. inches, 0 to 100." />
+                                                        <TextBlock x:Name="SetSightDoorPaddingError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetSightDoorPaddingSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="12" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetSightDoorPadding" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetSightDoorPadding" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Tag="reveal" Spacing="6">
+                                        <TextBlock Classes="title" Text="reveal" Tag="cat-title" Margin="0,8,0,0" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="dim color" />
+                                                        <TextBlock Classes="hint" Text="hidden floor in the reveal tool, and everything the sight tool can not see." />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetDimColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetDimColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="dim darkness" />
+                                                        <TextBlock Classes="hint" Text="how dark hidden floor is in the reveal tool, percent 0 to 100." />
+                                                        <TextBlock x:Name="SetDimOpacityError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetDimOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetDimOpacity" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetDimOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Tag="saving" Spacing="6">
+                                        <TextBlock Classes="title" Text="saving &amp; undo" Tag="cat-title" Margin="0,8,0,0" />
+                                        <TextBlock Classes="section" Text="saving" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="autosave every" />
+                                                        <TextBlock x:Name="SetAutosaveHint" Classes="hint" />
+                                                        <TextBlock x:Name="SetAutosaveError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <TextBox x:Name="SetAutosave" Grid.Column="1" Classes="field number" />
+                                                    <Button x:Name="ResetAutosave" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="undo" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="undo memory" />
+                                                        <TextBlock x:Name="SetUndoMemoryHint" Classes="hint" TextWrapping="Wrap" />
+                                                        <TextBlock x:Name="SetUndoMemoryError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <TextBox x:Name="SetUndoMemory" Grid.Column="1" Classes="field number" />
+                                                    <Button x:Name="ResetUndoMemory" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="ask before undoing old changes" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap" Text="minutes, 0 to 999. undo and redo ask first when a change is at least this old. 0 never asks." />
+                                                        <TextBlock x:Name="SetUndoAskError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <TextBox x:Name="SetUndoAsk" Grid.Column="1" Classes="field number" />
+                                                    <Button x:Name="ResetUndoAsk" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Tag="app" Spacing="6">
+                                        <TextBlock Classes="title" Text="app" Tag="cat-title" Margin="0,8,0,0" />
+                                        <TextBlock Classes="section" Text="drawing" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="force CPU rendering" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="for systems where a GPU isn't available, or its resources are tied down. takes effect after a restart." />
+                                                        <TextBlock x:Name="SetCpuRendererNow" Classes="hint" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetCpuRenderer" Grid.Column="1" Classes="toggle" Content="CPU" Margin="0,0,10,0" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="updates" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="check for updates on startup" />
+                                                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                                                   Text="asks GitHub for the latest release a few seconds after the app opens and mentions a newer one in the status bar. nothing is ever downloaded or installed." />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetCheckUpdates" Grid.Column="1" Classes="toggle" Content="check" Margin="0,0,10,0" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="images" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="body" Text="images folder" />
+                                                        <TextBlock Classes="hint" Text="where the image tool's pictures live (a shared drive). maps keep only the file names. this computer only." TextWrapping="Wrap" />
+                                                        <TextBlock x:Name="SetImagesFolderText" Classes="hint" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                    <Button x:Name="SetImagesFolder" Grid.Column="1" Classes="btn" Content="choose…" VerticalAlignment="Center" />
+                                                    <Button x:Name="ResetImagesFolder" Grid.Column="2" Classes="btn quiet" Content="clear" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
                     </DockPanel>
                 </Border>
             </ThemeVariantScope>
