@@ -252,7 +252,11 @@
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                                 <StackPanel x:Name="SettingsCategories" Width="130" Margin="8,4,0,10" Spacing="2" />
                             </ScrollViewer>
-                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
+                            <!-- step 5: the demo map (Views/SettingsDemo.cs), above the list -->
+                            <Border x:Name="SettingsDemoHost" Height="190" Margin="10,4,14,6" CornerRadius="4" ClipToBounds="True"
+                                    BorderBrush="{StaticResource Ui.Line}" BorderThickness="1" IsVisible="False" />
+                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
                                 <StackPanel x:Name="SettingsPages" Margin="10,4,14,12" Spacing="6">
                                     <TextBlock x:Name="SettingsNoMatch" Classes="muted" Text="no settings match" IsVisible="False" />
                                     <StackPanel Tag="map" Spacing="6">
@@ -628,6 +632,7 @@
                                     </StackPanel>
                                 </StackPanel>
                             </ScrollViewer>
+                            </Grid>
                         </Grid>
                     </DockPanel>
                 </Border>

@@ -8026,6 +8026,20 @@ try { Directory.Delete(imgDir, true); } catch { }
     }
 }
 
+// --- settings demo map (user, Dec 4) ---
+{
+    var (ddoc, dlib) = DungeonMapper.Views.SettingsDemo.Build(CampaignPresets.Default());
+    Check(ddoc.Doors.Count == 4 && ddoc.Doors.Keys.All(k => ddoc.Walls.ContainsKey(k)), "settings demo: four doors, each on a wall");
+    Check(ddoc.Doors.Values.Any(d => d.State == DoorState.Open) && ddoc.Doors.Values.Any(d => d.State == DoorState.Locked)
+        && ddoc.Doors.Values.Any(d => d.Type == "portcullis"), "settings demo: open, closed, locked and see-through doors");
+    Check(ddoc.Stairs.Count == 4 && ddoc.Labels.Count == 1 && ddoc.Pawns.Count == 4 && dlib.Pawns.Count == 4, "settings demo: stairs, a label and four pawns of its own");
+    Check(ddoc.Pawns.Values.Any(p => p.Statuses.Count >= 2), "settings demo: a pawn has several statuses");
+    var b = ddoc.ContentBounds()!.Value;
+    Check(new Rect(b.minX, b.minY, b.maxX - b.minX + 1, b.maxY - b.minY + 1) == DungeonMapper.Views.SettingsDemo.Whole, "settings demo: the whole framing is the whole map");
+    Check(DungeonMapper.Views.SettingsDemo.FramingFor("map", "nothing") == DungeonMapper.Views.SettingsDemo.Whole
+        && DungeonMapper.Views.SettingsDemo.FramingFor("app", "drawing") is null, "settings demo: sections fall back to their category, categories without one have none");
+}
+
 // --- floating settings panel (user, Dec 4): moved by the title, resized from
 // the edges, folded, place kept per machine ---
 {
@@ -8233,6 +8247,60 @@ try { Directory.Delete(imgDir, true); } catch { }
         t.GetMethod("ResetAllSettings", flags)!.Invoke(w, null);
         Check(settings.ToolHotkeys["Wall"] == AppSettings.Default().ToolHotkeys["Wall"] && settings.SightDim == defaults.SightDim,
             "settings hotkeys: reset all resets the hotkeys too");
+
+        // ---- step 5: the demo map ----
+        var demoHost = F<Avalonia.Controls.Border>("SettingsDemoHost");
+        var demo = (MapCanvas)demoHost.Child!;
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
+        Pump();
+        demo.FinishGlide();
+        Check(demoHost.IsVisible && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole, "settings demo: the map category shows the whole demo map");
+        Check(ReferenceEquals(demo.Settings, settings) && !demo.IsHitTestVisible, "settings demo: draws with the live settings and takes no clicks");
+        var hover = t.GetField("_settingsHoverSection", flags)!;
+        void HoverOn(string cat, string? sec)
+        {
+            hover.SetValue(w, ((string, string?)?)(cat, sec));
+            t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
+        }
+        HoverOn("map", "doors");
+        Check(demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Framings["map/doors"], "settings demo: hovering the doors section frames the doors");
+        HoverOn("map", "stairs");
+        Check(demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Framings["map/stairs"], "settings demo: hovering the stairs section frames the stairs");
+        HoverOn("map", "grid");
+        Check(demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole, "settings demo: grid shows the whole map");
+        hover.SetValue(w, null);
+        // scrolled down to the labels: the top section is labels
+        var labelGroup = (Avalonia.Controls.Control)F<Avalonia.Controls.Control>("SetLabelText").Parent!.Parent!.Parent!;
+        var scrollV = F<Avalonia.Controls.ScrollViewer>("SettingsScroll");
+        Pump();
+        var y = labelGroup.TranslatePoint(new Point(0, 0), F<Avalonia.Controls.StackPanel>("SettingsPages"))!.Value.Y;
+        scrollV.Offset = new Vector(0, Math.Max(0, y - 2));
+        Pump();
+        t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
+        var top = ((string, string?)?)t.GetMethod("SettingsDemoSection")!.Invoke(w, null);
+        Check(top is { Item1: "map" } && (top.Value.Item2 is "labels" or "stairs"),
+            $"settings demo: scrolling makes the section at the top the framed one ({top})");
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "hotkeys" });
+        Pump();
+        Check(!demoHost.IsVisible, "settings demo: hidden for a category without a demo");
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
+        Pump();
+        demo.FinishGlide();
+        // live: a new background color shows in the demo straight away
+        settings.BackgroundR = 250; settings.BackgroundG = 10; settings.BackgroundB = 10;
+        t.GetMethod("SettingChanged", flags)!.Invoke(w, null);
+        Pump();
+        var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height));
+        shot.Render(w);
+        var probe = demoHost.TranslatePoint(new Point(6, 6), w)!.Value;
+        using (var fb = new MemoryStream())
+        {
+            shot.Save(fb);
+            fb.Position = 0;
+            using var sk = SkiaSharp.SKBitmap.Decode(fb);
+            var px = sk.GetPixel((int)probe.X, (int)probe.Y);
+            Check(px.Red > 200 && px.Green < 60, $"settings demo: a color change shows in the demo at once ({px})");
+        }
     }
     catch (Exception ex) { Check(false, $"settings panel: window test failed: {(ex.InnerException ?? ex)}"); }
     finally

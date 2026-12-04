@@ -230,6 +230,7 @@ public partial class MainWindow
         FlushSettings();
         SettingsOverlay.IsVisible = true;
         RestoreSettingsPanel();
+        BuildSettingsDemo();
         BuildHotkeyRows();
         RefreshSettings();
     }
@@ -337,6 +338,7 @@ public partial class MainWindow
         ApplyUndoBudget();
         RefreshUndoMemoryHint();
         Canvas.Refresh();
+        _settingsDemo?.InvalidateVisual(); // the demo map draws with the same settings
         MarkSetting();
         RefreshSettingPreviews();
     }

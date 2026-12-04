@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using DungeonMapper.Controls;
 
 namespace DungeonMapper.Views;
 
@@ -43,6 +44,7 @@ public partial class MainWindow
         SettingsFold.Click += (_, _) => FoldSettings(!_settingsFolded);
         BuildSettingsCategories();
         SettingsSearch.TextChanged += (_, _) => ApplySettingsView();
+        SettingsScroll.ScrollChanged += (_, _) => UpdateSettingsDemo(true);
 
         // thin grips over the edges and corners, on top of the panel's content
         var frame = SettingsFrame;
@@ -205,6 +207,20 @@ public partial class MainWindow
             };
             _settingsCategoryRows[key] = row;
             SettingsCategories.Children.Add(row);
+            // hovering a section (its heading or its rows) frames it in the demo
+            TextBlock? heading = null;
+            foreach (var child in page.Children)
+            {
+                if (child is TextBlock { Classes: var cl } h && cl.Contains("section")) { heading = h; continue; }
+                if (child is not Border group) continue;
+                var at = (key, heading?.Text);
+                foreach (var c in heading is null ? new Control[] { group } : new Control[] { heading, group })
+                {
+                    c.PointerEntered += (_, _) => { _settingsHoverSection = at; UpdateSettingsDemo(true); };
+                    c.PointerExited += (_, _) => { if (_settingsHoverSection == at) { _settingsHoverSection = null; UpdateSettingsDemo(true); } };
+                }
+                heading = null;
+            }
         }
         ApplySettingsView();
     }
@@ -296,6 +312,7 @@ public partial class MainWindow
             }
         }
         SettingsNoMatch.IsVisible = !any;
+        UpdateSettingsDemo(false);
         // the category reset names the open category; not while searching,
         // and not for a category with nothing it would reset
         SettingsResetCategory.Content = $"reset {CategoryTitle(_settingsCategory)}";
@@ -313,5 +330,60 @@ public partial class MainWindow
         if (key == "hotkeys") return true;
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
         return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetLabelText);
+    }
+
+    // ---- demo map (step 5) ----
+    private MapCanvas? _settingsDemo;
+    private (string category, string? section)? _settingsHoverSection;
+
+    // a fresh demo each time the panel opens: the campaign's door types and
+    // statuses may have changed since
+    private void BuildSettingsDemo()
+    {
+        var (doc, lib) = SettingsDemo.Build(ActivePresets);
+        _settingsDemo ??= new MapCanvas { IsHitTestVisible = false, Focusable = false };
+        _settingsDemo.Settings = _settings;
+        _settingsDemo.Presets = ActivePresets;
+        _settingsDemo.Library = lib;
+        _settingsDemo.Document = doc;
+        if (SettingsDemoHost.Child != _settingsDemo)
+        {
+            SettingsDemoHost.Child = _settingsDemo;
+            // a new size keeps the same area in view
+            _settingsDemo.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == BoundsProperty && _settingsDemo.ShowAreaTarget is { } r) _settingsDemo.ShowArea(r, false);
+            };
+        }
+        UpdateSettingsDemo(false);
+    }
+
+    /// the section the demo frames: the one under the mouse, else the first
+    /// one showing at the top of the list
+    public (string category, string? section)? SettingsDemoSection()
+    {
+        if (_settingsHoverSection is { } h) return h;
+        foreach (var page in SettingsCategoryPages.Where(p => p.IsVisible))
+        {
+            TextBlock? heading = null;
+            foreach (var child in page.Children)
+            {
+                if (child is TextBlock { Classes: var cl } t && cl.Contains("section")) { heading = t; continue; }
+                if (child is not Border { IsVisible: true } group) continue;
+                // the group's bottom, in the scroll viewer's view
+                var p = group.TranslatePoint(new Point(0, group.Bounds.Height), SettingsScroll);
+                if (p is null || p.Value.Y > 4) return ((string)page.Tag!, heading?.Text);
+                heading = null;
+            }
+        }
+        return null;
+    }
+
+    private void UpdateSettingsDemo(bool animate)
+    {
+        if (_settingsDemo is null) return;
+        Rect? frame = SettingsDemoSection() is { } s ? SettingsDemo.FramingFor(s.category, s.section) : null;
+        SettingsDemoHost.IsVisible = frame is not null && !_settingsFolded;
+        if (frame is { } f && f != _settingsDemo.ShowAreaTarget) _settingsDemo.ShowArea(f, animate && _settingsDemo.Bounds.Width > 0);
     }
 }
