@@ -938,12 +938,8 @@ public sealed partial class MapCanvas : Control
         // Two fixes for the seam lines the user sees inside rooms:
         // 1. iterate top-left-first (hashset order is arbitrary, so the greedy
         //    split a room into two rects at an arbitrary column);
-        // 2. overlap each rect by half a pixel into any edge shared with a
-        //    neighboring filled cell. The rects meet at fractional pixel
-        //    coordinates under pan/zoom, and anti-aliasing at the shared edge
-        //    lets the background bleed through as a faint line. Same-color
-        //    overlap is invisible; overlap only happens where the neighbor is
-        //    filled, so rooms never overhang their boundary.
+        // 2. fill every rect together as one shape (below), so shared edges
+        //    are not anti-aliased against the background.
         // cells cut by a diagonal are never in Cells, the flood region rings
         // below paint their floor, so every cell here is a full square.
         // empty space shows a dot on each grid vertex instead of lines. drawn
@@ -997,13 +993,15 @@ public sealed partial class MapCanvas : Control
                 for (int dy = 0; dy < h; dy++)
                     remaining.Remove(new CellKey(c.X + dx, c.Y + dy));
             if (c.X + w < topLeft.X || c.X > bottomRight.X || c.Y + h < topLeft.Y || c.Y > bottomRight.Y) continue;
-            double pad = 0.6;
-            double rw = w * _scale + (Document.Cells.Contains(new CellKey(c.X + w, c.Y)) ? pad : 0);
-            double rh = h * _scale + (Document.Cells.Contains(new CellKey(c.X, c.Y + h)) ? pad : 0);
             var p0 = WorldToScreen(c.X, c.Y);
-            ctx.FillRectangle(CellFill, new Rect(p0.X, p0.Y, rw, rh));
-            floorClip.Children.Add(new RectangleGeometry(new Rect(p0.X, p0.Y, rw, rh)));
+            floorClip.Children.Add(new RectangleGeometry(new Rect(p0.X, p0.Y, w * _scale, h * _scale)));
         }
+        // all the rectangles are filled as ONE shape. filled one by one, the
+        // anti-aliased edges where two rectangles meet let the background show
+        // through as a faint line; the old half pixel overlap only looked at a
+        // rectangle's top row, so a column of rectangles whose top neighbour was
+        // missing kept a seam all the way down (user, Dec 4).
+        if (floorClip.Children.Count > 0) ctx.DrawGeometry(CellFill, null, floorClip);
 
         // flood region floors, polygon floors included
         var floodFloors = new List<(StreamGeometry geo, double x0, double y0, double x1, double y1)>();

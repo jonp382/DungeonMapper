@@ -7929,5 +7929,29 @@ try { Directory.Delete(imgDir, true); } catch { }
     w.Close();
 }
 
+// --- floor seams (user, Dec 4): a floor column whose top neighbour is missing
+// was filled as its own rectangle and the background showed through the seam ---
+{
+    using var h = new CanvasHarness();
+    h.Canvas.Settings.FloorGridOpacity = 0;
+    h.Canvas.Settings.BackgroundR = 255; h.Canvas.Settings.BackgroundG = 0; h.Canvas.Settings.BackgroundB = 0;
+    h.Canvas.Settings.CellFillR = 255; h.Canvas.Settings.CellFillG = 255; h.Canvas.Settings.CellFillB = 255;
+    // row 0 has a gap at x=1, rows 1-3 are full: the greedy split makes three
+    // one wide columns, and the seams at x=1 and x=2 run down rows 1-3
+    h.Doc.Cells.Add(new CellKey(0, 0)); h.Doc.Cells.Add(new CellKey(2, 0));
+    for (int y = 1; y <= 3; y++) for (int x = 0; x <= 2; x++) h.Doc.Cells.Add(new CellKey(x, y));
+    double sc = 45.3; // a zoom where cell edges land between pixels
+    h.Canvas.ViewScale = sc;
+    var bmp = h.Render();
+    int worst = 255;
+    foreach (int wx in new[] { 1, 2 })
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            var px = h.PixelAt(bmp, (int)((wx + 1) * sc) + dx, (int)((2.5 + 1) * sc));
+            worst = Math.Min(worst, Math.Min(px.g, px.b));
+        }
+    Check(worst > 245, $"floor: no seam between floor rectangles (darkest {worst})");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
