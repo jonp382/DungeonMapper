@@ -1392,14 +1392,21 @@ public sealed partial class MapCanvas : Control
         if (Settings.ShowPawnNames && _scale >= 14)
         {
             double fs = Math.Clamp(_scale * 0.28, 9, 14);
+            // the pawn under the mouse shows its whole name, drawn last so it
+            // sits over its neighbours' names
+            CellKey? hovered = CursorCell is { } hc && Document.Pawns.ContainsKey(hc) ? hc : null;
             foreach (var (c, p) in Document.Pawns)
             {
+                if (c == hovered) continue;
                 if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
                 var t = Library.Find(p.TemplateId);
                 if (t is null || string.IsNullOrWhiteSpace(t.Name)) continue;
                 using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
                     DrawNamePill(ctx, c, t.Name, fs);
             }
+            if (hovered is { } hp && Library.Find(Document.Pawns[hp].TemplateId) is { } ht && !string.IsNullOrWhiteSpace(ht.Name))
+                using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(hp, slideNow))))
+                    DrawNamePill(ctx, hp, ht.Name, fs, full: true);
         }
 
         // locate ring: a yellow ring that shrinks onto the located cell and fades
@@ -1767,14 +1774,19 @@ public sealed partial class MapCanvas : Control
     // the pawn name centered under its cell, clipped to about three cells wide
     // inside the pawn circle, low down: the status timers sit around the
     // ring, so the name keeps out of their way (user)
-    private void DrawNamePill(DrawingContext ctx, CellKey c, string name, double fs)
+    /// a name pill trims to about a cell; full (the hovered pawn, user Dec 5)
+    /// shows the whole name
+    private void DrawNamePill(DrawingContext ctx, CellKey c, string name, double fs, bool full = false)
     {
         var ft = new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface("Inter"), fs, NamePillText)
-        { MaxTextWidth = Math.Max(_scale * 0.9, 44), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+        { MaxLineCount = 1 };
+        if (!full) { ft.MaxTextWidth = Math.Max(_scale * 0.9, 44); ft.Trimming = TextTrimming.CharacterEllipsis; }
         var center = WorldToScreen(c.X + 0.5, c.Y + 0.5);
         double w = ft.Width + 8, h = ft.Height + 2;
         double x = center.X - w / 2, y = center.Y + _scale * 0.26 - h / 2;
+        // a whole name by the edge of the view stays inside it
+        if (full && Bounds.Width > w + 4) x = Math.Clamp(x, 2, Bounds.Width - w - 2);
         ctx.DrawRectangle(NamePillBg, null, new Rect(x, y, w, h), 3, 3);
         ctx.DrawText(ft, new Point(x + 4, y + 1));
     }

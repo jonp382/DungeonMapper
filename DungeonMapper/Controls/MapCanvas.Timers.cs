@@ -46,7 +46,10 @@ public sealed partial class MapCanvas
     /// timers come or go
     private void HoverTimers(CellKey? before)
     {
-        if (before == CursorCell || !Settings.StatusTimersOnHover || !TimersShown) return;
+        if (before == CursorCell) return;
+        // a hovered pawn shows its whole name: redraw moving onto or off one
+        bool names = Settings.ShowPawnNames && _scale >= 14;
+        if (!names && (!Settings.StatusTimersOnHover || !TimersShown)) return;
         if ((before is { } b && Document.Pawns.ContainsKey(b)) || (CursorCell is { } n && Document.Pawns.ContainsKey(n)))
             InvalidateVisual();
     }

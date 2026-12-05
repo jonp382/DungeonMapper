@@ -1447,6 +1447,52 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     w.Close();
 }
 
+// --- names on hover (user, Dec 5): a trimmed name shows in full while its
+// pawn is under the mouse, over the neighbours' names ---
+{
+    _ = new CanvasHarness();
+    var ndoc = new MapDocument();
+    ndoc.AddRoom(0, 0, 10, 6);
+    var nlib = new PawnLibrary();
+    nlib.Pawns.Add(new PawnTemplate { Id = "long", Name = "Bartholomew the Magnificent", Affiliation = "Player" });
+    nlib.Pawns.Add(new PawnTemplate { Id = "short", Name = "Ann", Affiliation = "Player" });
+    ndoc.Pawns[new CellKey(3, 3)] = new Pawn { Cell = new CellKey(3, 3), TemplateId = "long" };
+    ndoc.Pawns[new CellKey(4, 3)] = new Pawn { Cell = new CellKey(4, 3), TemplateId = "short" };
+    var nset = AppSettings.Default();
+    nset.ShowPawnNames = true;
+    var cv = new MapCanvas { Document = ndoc, Library = nlib, Settings = nset };
+    var win = new Avalonia.Controls.Window { Width = 800, Height = 600, Content = cv };
+    win.Show(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); win.UpdateLayout();
+    cv.ShowArea(new Rect(0, 0, 10, 6), false); // about 70 px a cell
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    SkiaSharp.SKBitmap Shot()
+    {
+        var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(800, 600));
+        rtb.Render(cv);
+        using var ms = new MemoryStream(); rtb.Save(ms); ms.Position = 0;
+        return SkiaSharp.SKBitmap.Decode(ms);
+    }
+    // the name row of the neighbour to the right: how many pixels change
+    int Changed(SkiaSharp.SKBitmap a, SkiaSharp.SKBitmap b)
+    {
+        var ctr = (Point)typeof(MapCanvas).GetMethod("WorldToScreen", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(cv, new object[] { 4.5, 3.76 })!;
+        int n = 0;
+        for (int x = (int)ctr.X - 30; x < ctr.X + 30; x++)
+            for (int y = (int)ctr.Y - 6; y < ctr.Y + 6; y++)
+                if (a.GetPixel(x, y) != b.GetPixel(x, y)) n++;
+        return n;
+    }
+    var plain = Shot();
+    var pawnAt = (Point)typeof(MapCanvas).GetMethod("WorldToScreen", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(cv, new object[] { 3.5, 3.5 })!;
+    Avalonia.Headless.HeadlessWindowExtensions.MouseMove(win, pawnAt);
+    var hovered = Shot();
+    Check(cv.CursorCell == new CellKey(3, 3) && Changed(plain, hovered) > 100, $"names: hovering a pawn shows its whole name, over its neighbour's name ({Changed(plain, hovered)} px changed)");
+    Avalonia.Headless.HeadlessWindowExtensions.MouseMove(win, new Point(5, 5));
+    var away = Shot();
+    Check(Changed(plain, away) == 0, "names: moving off it trims the name again");
+    win.Close();
+}
+
 // --- wall shadow (user, Dec 5): a soft shadow on the floor along the walls,
 // strength as a setting, 0 off; the void stays flat. screen = (world + 1) * 40 ---
 {
