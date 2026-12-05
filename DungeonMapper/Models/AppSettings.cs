@@ -155,6 +155,12 @@ public sealed class AppSettings
     // Toggle: when false, minor gridlines (every 5ft edge) are not drawn at all,
     // so at spacing 2 you can show only the 10ft major lines.
     [JsonPropertyName("show_minor_grid")] public bool ShowMinorGrid { get; set; } = true;
+    // the tool bar along the top (user, Dec 5): button size (icons scale
+    // with it) and the bar's height, which grows to fit the buttons
+    [JsonPropertyName("toolbar_button_size")] public int ToolbarButtonSize { get; set; } = 38;
+    public const int MinToolbarButtonSize = 24, MaxToolbarButtonSize = 64;
+    [JsonPropertyName("toolbar_height")] public int ToolbarHeight { get; set; } = 48;
+    public const int MinToolbarHeight = 24, MaxToolbarHeight = 120;
     // during combat, a glow behind each pawn not ticked as gone this round
     // (user, Dec 5). DM only
     [JsonPropertyName("show_not_gone")] public bool ShowNotGone { get; set; } = true;
@@ -488,6 +494,8 @@ public sealed class AppSettings
         s.GridDrawSpacing = Math.Clamp(s.GridDrawSpacing, 1, MaxGridSpacing);
         s.WallThickness = Math.Clamp(s.WallThickness, MinWallThickness, MaxWallThickness);
         s.WallShadow = Math.Clamp(s.WallShadow, 0, MaxWallShadow);
+        s.ToolbarButtonSize = Math.Clamp(s.ToolbarButtonSize, MinToolbarButtonSize, MaxToolbarButtonSize);
+        s.ToolbarHeight = Math.Clamp(s.ToolbarHeight, MinToolbarHeight, MaxToolbarHeight);
         s.AutosaveMinutes = Math.Clamp(s.AutosaveMinutes, 0, MaxAutosaveMinutes);
         s.UndoMemoryMb = Math.Clamp(s.UndoMemoryMb, MinUndoMemoryMb, MaxUndoMemoryMb);
         s.UndoAskMinutes = Math.Clamp(s.UndoAskMinutes, 0, MaxUndoAskMinutes);

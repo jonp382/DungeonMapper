@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Reactive;
@@ -171,6 +172,7 @@ public partial class MainWindow : Window
             StrokeLineCap = PenLineCap.Round,
         });
         SetIcon(BtnManageMaps, PngIcon("DMMaps", 18));
+        ApplyToolbar(); // the tool buttons' size from the settings
         ToolTip.SetTip(BtnManageMaps, "Manage maps");
         ToolTip.SetTip(MapList, "Switch map");
         RefreshToolLabels();
@@ -521,6 +523,34 @@ public partial class MainWindow : Window
     private static Control MenuIcon(string name) => PngIcon(name, 16);
 
     private static void SetIcon(Button b, Control icon) => b.Content = icon;
+
+    // ---- toolbar size (user, Dec 5) ----
+    // the tool buttons along the top are ToolbarButtonSize square (the 38 px
+    // they were designed at scales their icons and the group dividers); the
+    // bar is at least ToolbarHeight tall and grows to fit
+    public const double ToolbarDesignSize = 38;
+
+    private void ApplyToolbar()
+    {
+        double size = Math.Clamp(_settings.ToolbarButtonSize, AppSettings.MinToolbarButtonSize, AppSettings.MaxToolbarButtonSize);
+        double k = size / ToolbarDesignSize;
+        Hotbar.MinHeight = Math.Clamp(_settings.ToolbarHeight, AppSettings.MinToolbarHeight, AppSettings.MaxToolbarHeight) + Hotbar.BorderThickness.Bottom;
+        foreach (var c in HotbarTools.GetLogicalDescendants().OfType<Control>())
+        {
+            if (c is Button { Classes: var cl } b && cl.Contains("hot"))
+            {
+                b.Height = size;
+                if (!cl.Contains("fold")) b.Width = size;
+                if (b.Content is Control icon)
+                {
+                    icon.RenderTransformOrigin = RelativePoint.Center;
+                    icon.RenderTransform = k == 1 ? null : new ScaleTransform(k, k);
+                }
+                else b.FontSize = 11 * k; // the fold arrow
+            }
+            else if (c is Border { Classes: var bl } sep && bl.Contains("sep")) sep.Height = 24 * k;
+        }
+    }
 
     // the popups share the space over the map, only one shows at a time
     /// the build group shown or folded behind its arrow (settings)

@@ -100,10 +100,10 @@
                 </Border>
                 <!-- hotbar: icon only buttons, grouped, tooltips carry the names
                      and hotkeys. wraps on narrow windows. -->
-                <Border Background="#1a1a22" BorderBrush="#2a2a34" BorderThickness="0,0,0,1" Padding="8,5">
-                    <DockPanel>
+                <Border x:Name="Hotbar" Background="#1a1a22" BorderBrush="#2a2a34" BorderThickness="0,0,0,1" Padding="8,2" MinHeight="49">
+                    <DockPanel VerticalAlignment="Center">
                         <!-- map switching sits at the right end of the bar -->
-                        <WrapPanel ItemSpacing="2" LineSpacing="4" VerticalAlignment="Center">
+                        <WrapPanel x:Name="HotbarTools" ItemSpacing="2" LineSpacing="4" VerticalAlignment="Center">
                             <!-- selection -->
                             <Button x:Name="ToolSelect" Classes="hot" />
                             <Border Classes="sep" />
@@ -614,6 +614,31 @@
                                     </StackPanel>
                                     <StackPanel Tag="app" Spacing="6">
                                         <TextBlock Classes="title" Text="app" Tag="cat-title" Margin="0,8,0,0" />
+                                        <TextBlock Classes="section" Text="toolbar" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the size of the tool buttons along the top, icons included. pixels, 24 to 64.">
+                                                        <TextBlock Classes="body" Text="toolbar button size" />
+                                                        <TextBlock x:Name="SetToolbarButtonSizeError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetToolbarButtonSizeSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="4" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetToolbarButtonSize" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetToolbarButtonSize" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the height of the bar the tool buttons sit in. pixels, 24 to 120. it grows to fit bigger buttons, or a second row on a narrow window.">
+                                                        <TextBlock Classes="body" Text="toolbar height" />
+                                                        <TextBlock x:Name="SetToolbarHeightError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetToolbarHeightSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="4" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetToolbarHeight" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetToolbarHeight" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
                                         <TextBlock Classes="section" Text="drawing" />
                                         <Border Classes="group">
                                             <StackPanel Spacing="8">

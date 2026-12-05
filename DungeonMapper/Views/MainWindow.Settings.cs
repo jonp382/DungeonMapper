@@ -83,6 +83,10 @@ public partial class MainWindow
                 s => s.FloorGridOpacity, (s, v) => s.FloorGridOpacity = v),
             new(SetWallShadow, SetWallShadowError, ResetWallShadow, 0, AppSettings.MaxWallShadow,
                 s => s.WallShadow, (s, v) => s.WallShadow = v),
+            new(SetToolbarButtonSize, SetToolbarButtonSizeError, ResetToolbarButtonSize, AppSettings.MinToolbarButtonSize, AppSettings.MaxToolbarButtonSize,
+                s => s.ToolbarButtonSize, (s, v) => s.ToolbarButtonSize = v),
+            new(SetToolbarHeight, SetToolbarHeightError, ResetToolbarHeight, AppSettings.MinToolbarHeight, AppSettings.MaxToolbarHeight,
+                s => s.ToolbarHeight, (s, v) => s.ToolbarHeight = v),
             new(SetDoorWallGap, SetDoorWallGapError, ResetDoorWallGap, 0, AppSettings.MaxDoorWallGap,
                 s => s.DoorWallGap, (s, v) => s.DoorWallGap = v),
             new(SetPawnStatusGap, SetPawnStatusGapError, ResetPawnStatusGap, 0, AppSettings.MaxPawnStatusGap,
@@ -309,6 +313,8 @@ public partial class MainWindow
             else if (n.Box == SetWallThickness) yield return (SetWallThicknessSlider, n);
             else if (n.Box == SetDoorWallGap) yield return (SetDoorWallGapSlider, n);
             else if (n.Box == SetWallShadow) yield return (SetWallShadowSlider, n);
+            else if (n.Box == SetToolbarButtonSize) yield return (SetToolbarButtonSizeSlider, n);
+            else if (n.Box == SetToolbarHeight) yield return (SetToolbarHeightSlider, n);
             else if (n.Box == SetPawnStatusGap) yield return (SetPawnStatusGapSlider, n);
             else if (n.Box == SetTimerDistance) yield return (SetTimerDistanceSlider, n);
             else if (n.Box == SetMeasureShade) yield return (SetMeasureShadeSlider, n);
@@ -352,6 +358,7 @@ public partial class MainWindow
         RefreshUndoMemoryHint();
         Canvas.Refresh();
         _settingsDemo?.InvalidateVisual(); // the demo map draws with the same settings
+        ApplyToolbar();
         MarkSetting();
     }
 

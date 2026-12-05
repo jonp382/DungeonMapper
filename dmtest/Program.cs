@@ -1412,6 +1412,41 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     h.Canvas.PlayerPreview = false;
 }
 
+// --- toolbar size (user, Dec 5): button size scales the buttons and icons,
+// the bar is at least the height setting and grows to fit ---
+{
+    var a = new AppSettings();
+    Check(a.ToolbarButtonSize == 38 && a.ToolbarHeight == 48 && AppSettings.ParseImport("{\"toolbar_button_size\": 500, \"toolbar_height\": 1}")!.ToolbarButtonSize == AppSettings.MaxToolbarButtonSize
+        && AppSettings.ParseImport("{\"toolbar_height\": 1}")!.ToolbarHeight == AppSettings.MinToolbarHeight && a.ExportJson().Contains("\"toolbar_height\""),
+        "toolbar: 38 px buttons in a 48 px bar by default, imports clamped, exported with the settings");
+    _ = new CanvasHarness();
+    var t = typeof(DungeonMapper.Views.MainWindow);
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    var w = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 };
+    w.Show();
+    try
+    {
+        var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+        var bar = (Avalonia.Controls.Border)t.GetField("Hotbar", flags)!.GetValue(w)!;
+        var select = (Avalonia.Controls.Button)t.GetField("ToolSelect", flags)!.GetValue(w)!;
+        void Apply() { t.GetMethod("SettingChanged", flags)!.Invoke(w, null); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); }
+        int size0 = settings.ToolbarButtonSize, height0 = settings.ToolbarHeight;
+        settings.ToolbarButtonSize = 38; settings.ToolbarHeight = 48; Apply();
+        double plain = bar.Bounds.Height;
+        Check(select.Bounds.Width == 38 && Math.Abs(plain - 49) < 0.5, $"toolbar: the default looks as before (38 px buttons, a {plain} px bar)");
+        settings.ToolbarButtonSize = 56; Apply();
+        var icon = (Avalonia.Controls.Control)select.Content!;
+        Check(select.Bounds.Width == 56 && select.Bounds.Height == 56 && icon.RenderTransform is Avalonia.Media.ScaleTransform st && Math.Abs(st.ScaleX - 56 / 38.0) < 0.001,
+            "toolbar: a bigger button size makes the buttons and their icons bigger");
+        Check(bar.Bounds.Height >= 56 + 4, $"toolbar: the bar grows to fit bigger buttons ({bar.Bounds.Height})");
+        settings.ToolbarButtonSize = 38; settings.ToolbarHeight = 90; Apply();
+        Check(Math.Abs(bar.Bounds.Height - 91) < 0.5 && select.Bounds.Height == 38, $"toolbar: a taller bar keeps the buttons their size ({bar.Bounds.Height})");
+        settings.ToolbarButtonSize = size0; settings.ToolbarHeight = height0; Apply();
+    }
+    catch (Exception ex) { Check(false, $"toolbar: window test failed: {(ex.InnerException ?? ex)}"); }
+    w.Close();
+}
+
 // --- wall shadow (user, Dec 5): a soft shadow on the floor along the walls,
 // strength as a setting, 0 off; the void stays flat. screen = (world + 1) * 40 ---
 {
