@@ -171,6 +171,12 @@ public static class SettingsDemo
         Pawn("demo-cleric", "Cleric", "Player", 4, 7, St(Green, 1));
         Pawn("demo-orc", "Orc", "Enemy", 9, 7, St(Green, 2)); // green: red would vanish on a red pawn
         Pawn("demo-goblin", "Goblin", "Enemy", 10, 6);
+        // in combat: the cleric and orc have not gone yet (the not gone yet
+        // glow), the fighter and goblin have. the fighter stays plain for the
+        // status gap close-up
+        doc.CombatTurn = 1;
+        doc.Pawns[new CellKey(3, 7)].HasGone = true;
+        doc.Pawns[new CellKey(10, 6)].HasGone = true;
 
         // the hall and east room are revealed, the south hall is not
         foreach (var c in doc.Cells.Where(c => c.Y <= 4)) doc.Revealed.Add(c);

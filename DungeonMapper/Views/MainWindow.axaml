@@ -438,6 +438,19 @@
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
+                                        <TextBlock Classes="section" Text="combat" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="during combat, a glow behind every pawn not ticked as gone in the combat tracker this round. only you see it.">
+                                                        <TextBlock Classes="body" Text="not gone yet glow" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetShowNotGone" Grid.Column="1" Classes="toggle" Content="show" Margin="0,0,10,0" />
+                                                    <ContentControl x:Name="SetNotGoneColor" Grid.Column="2" />
+                                                    <Button x:Name="ResetNotGoneColor" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                     <StackPanel Tag="measure" Spacing="6">
                                         <TextBlock Classes="title" Text="measure" Tag="cat-title" Margin="0,8,0,0" />

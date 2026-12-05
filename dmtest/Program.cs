@@ -1386,6 +1386,32 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     win.Close();
 }
 
+// --- not gone yet glow (user, Dec 5): during combat a glow behind each pawn
+// not ticked as gone; a setting; DM only ---
+{
+    var a = new AppSettings();
+    Check(a.ShowNotGone && (a.NotGoneR, a.NotGoneG, a.NotGoneB) == (255, 176, 32) && a.ExportJson().Contains("\"show_not_gone\""),
+        "not gone: on by default in amber, exported with the settings");
+    var h = new CanvasHarness();
+    h.Doc.AddRoom(0, 0, 9, 5);
+    h.Doc.Pawns[new CellKey(2, 2)] = new Pawn { Cell = new CellKey(2, 2), TemplateId = "nobody", DmOnly = false };
+    h.Doc.Pawns[new CellKey(6, 2)] = new Pawn { Cell = new CellKey(6, 2), TemplateId = "nobody", HasGone = true, DmOnly = false };
+    foreach (var c in h.Doc.Cells) h.Doc.Revealed.Add(c); // players can see the room and its pawns
+    // screen = (world + 1) * 40: just outside each pawn's edge, below it
+    (byte r, byte g, byte b, byte a) Below(int cx) => h.PixelAt(h.Render(), (cx + 1) * 40 + 20, (2 + 1) * 40 + 20 + 19);
+    bool Amber((byte r, byte g, byte b, byte a) p) => p.r > 150 && p.g > 90 && p.b < 120 && p.r > p.b + 80;
+    var noCombatA = Below(2);
+    TurnTracker.Start(h.Doc);
+    var waiting = Below(2); var gone = Below(6);
+    Check(!Amber(noCombatA) && Amber(waiting) && !Amber(gone), $"not gone: in combat a pawn not ticked glows, a ticked one does not, none outside combat ({noCombatA} {waiting} {gone})");
+    h.Canvas.Settings.ShowNotGone = false;
+    Check(!Amber(Below(2)), "not gone: the glow can be turned off");
+    h.Canvas.Settings.ShowNotGone = true;
+    h.Canvas.PlayerPreview = true;
+    Check(h.Canvas.Document.Pawns.ContainsKey(new CellKey(2, 2)) && !Amber(Below(2)), "not gone: players never see it (player view preview, the pawn itself showing)");
+    h.Canvas.PlayerPreview = false;
+}
+
 // --- wall shadow (user, Dec 5): a soft shadow on the floor along the walls,
 // strength as a setting, 0 off; the void stays flat. screen = (world + 1) * 40 ---
 {

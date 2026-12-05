@@ -334,7 +334,7 @@ public partial class MainWindow
         if (page is null) return false;
         if (key == "hotkeys") return true;
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
-        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetLabelText);
+        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetShowNotGone) || In(SetLabelText);
     }
 
     // ---- demo map (step 5) ----
