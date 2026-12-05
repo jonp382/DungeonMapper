@@ -167,9 +167,13 @@ public sealed partial class MapCanvas : Control
         }
     }
 
+    /// the "player view preview" banner along the top (off in the settings
+    /// demo, which has its own caption)
+    public bool ShowPreviewBanner { get; set; } = true;
+
     private void DrawPreviewBanner(DrawingContext ctx)
     {
-        if (_preview is null) return;
+        if (_preview is null || !ShowPreviewBanner) return;
         var ft = new FormattedText("player view preview: what players are sent. esc or a tool returns to editing",
             System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface("Inter", FontStyle.Normal, FontWeight.Bold), 14, Brushes.White);

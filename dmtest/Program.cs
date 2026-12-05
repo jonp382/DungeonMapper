@@ -8259,7 +8259,9 @@ try { Directory.Delete(imgDir, true); } catch { }
 
         // ---- step 5: the demo map ----
         var demoHost = F<Avalonia.Controls.Border>("SettingsDemoHost");
-        var demo = (MapCanvas)demoHost.Child!;
+        var demo = (MapCanvas)t.GetField("_settingsDemo", flags)!.GetValue(w)!;
+        var playerDemo = (MapCanvas)t.GetField("_settingsDemoPlayer", flags)!.GetValue(w)!;
+        Avalonia.Controls.Control PlayerCell() => (Avalonia.Controls.Control)playerDemo.Parent!;
         t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
         Pump();
         demo.FinishGlide();
@@ -8327,8 +8329,45 @@ try { Directory.Delete(imgDir, true); } catch { }
         var orcCell = demo.Document.Pawns.Values.First(p => p.TemplateId == "demo-orc").Cell;
         Check(demo.SightLineTo(new CellKey(orcCell.X + 1, orcCell.Y)) is { pawns: 2 } && demo.SightLineTo(new CellKey(7, 4)) is { doors: 1 },
             "settings demo: the fighter sees past two pawns to the east and through the see-through door to the north");
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "reveal" });
+        HoverOn("reveal", null);
+        demo.FinishGlide();
+        Check(demoHost.IsVisible && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole && demo.Mode == ToolMode.Reveal && !demo.HasSight
+            && demo.Document.FloorCells().Any(c => !demo.Document.Revealed.Contains(c)) && canvas.Mode != ToolMode.Reveal,
+            "settings demo: the reveal page shows the whole map in the reveal tool, with hidden floor to dim");
+        var hiddenDoor = EdgeKey.Normalize(new CellKey(10, 4), Side.South);
+        Check(PlayerCell().IsVisible && playerDemo.IsVisible && playerDemo.PlayerPreview && !demo.PlayerPreview
+            && playerDemo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole
+            && demo.Document.Doors.ContainsKey(hiddenDoor) && demo.Document.Doors[hiddenDoor].DmOnly
+            && !playerDemo.Document.Doors.ContainsKey(hiddenDoor) && playerDemo.Document.Pawns.Count == 0
+            && !playerDemo.Document.FloorCells().Any(c => c.Y >= 5),
+            "settings demo: reveal shows the players' view beside it, without the hidden south hall, its pawns or the DM-only door");
+        // the dim follows the settings: a hidden cell darkens as dim darkness goes up
+        SkiaSharp.SKColor HiddenPixel()
+        {
+            demo.InvalidateVisual();
+            Pump();
+            var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height));
+            rtb.Render(w);
+            // a hidden south hall cell with no pawn, in the middle of the cell
+            var sp = (Point)typeof(MapCanvas).GetMethod("WorldToScreen", flags)!.Invoke(demo, new object[] { 6.5, 8.5 })!;
+            var pt = demo.TranslatePoint(sp, w)!.Value;
+            using var ms = new MemoryStream();
+            rtb.Save(ms);
+            ms.Position = 0;
+            using var sk = SkiaSharp.SKBitmap.Decode(ms);
+            return sk.GetPixel((int)pt.X, (int)pt.Y);
+        }
+        int dimWas = settings.DimOpacity;
+        settings.DimOpacity = 0;
+        var clear = HiddenPixel();
+        settings.DimOpacity = 90;
+        var dark = HiddenPixel();
+        settings.DimOpacity = dimWas;
+        Check(dark.Red + dark.Green + dark.Blue < clear.Red + clear.Green + clear.Blue - 60, $"settings demo: hidden floor darkens with dim darkness ({clear} to {dark})");
         hover.SetValue(w, null);
         t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "pawns" });
+        Check(!PlayerCell().IsVisible && Avalonia.Controls.Grid.GetColumnSpan(demo) == 2, "settings demo: the players' view only shows on the reveal page");
         bool Gliding() => typeof(MapCanvas).GetField("_glideTimer", flags)!.GetValue(demo) is Avalonia.Threading.DispatcherTimer { IsEnabled: true };
         Check(Gliding(), "settings demo: clicking a category glides there instead of jumping");
         demo.FinishGlide();

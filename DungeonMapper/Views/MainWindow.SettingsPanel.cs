@@ -339,6 +339,18 @@ public partial class MainWindow
 
     // ---- demo map (step 5) ----
     private MapCanvas? _settingsDemo;
+    // the players' view of the demo, beside it on the reveal page
+    private MapCanvas? _settingsDemoPlayer;
+    private Grid? _settingsDemoGrid;
+    private Border? _settingsDemoPlayerCell;
+    private TextBlock? _settingsDemoCaption, _settingsDemoPlayerCaption;
+
+    private static TextBlock DemoCaption(string text) => new()
+    {
+        Text = text, FontSize = 11, Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(170, 12, 12, 16)),
+        Padding = new Thickness(6, 2), Margin = new Thickness(4), IsHitTestVisible = false,
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+    };
     private (string category, string? section)? _settingsHoverSection;
     // the category whose extras (measurements, sight) the demo shows
     private string? _settingsDemoCategory = null;
@@ -351,21 +363,40 @@ public partial class MainWindow
     {
         var (doc, lib, presets) = SettingsDemo.Build(ActivePresets);
         _settingsDemo ??= new MapCanvas { IsHitTestVisible = false, Focusable = false };
-        _settingsDemo.Settings = _settings;
-        _settingsDemo.Presets = presets;
-        _settingsDemo.Library = lib;
-        _settingsDemo.Document = doc;
-        _settingsDemo.TimerZoom = SettingsDemo.TimerZoom;
-        _settingsDemo.CursorCell = SettingsDemo.HoverCell;
-        _settingsDemoCategory = null; // the new demo gets its category's extras again
-        if (SettingsDemoHost.Child != _settingsDemo)
+        _settingsDemoPlayer ??= new MapCanvas { IsHitTestVisible = false, Focusable = false, ShowPreviewBanner = false };
+        foreach (var c in new[] { _settingsDemo, _settingsDemoPlayer })
         {
-            SettingsDemoHost.Child = _settingsDemo;
+            c.PlayerPreview = false;
+            c.Settings = _settings;
+            c.Presets = presets;
+            c.Library = lib;
+            c.Document = doc;
+            c.TimerZoom = SettingsDemo.TimerZoom;
+            c.CursorCell = SettingsDemo.HoverCell;
+        }
+        _settingsDemoPlayer.PlayerPreview = true; // exactly what players are sent
+        _settingsDemoCategory = null; // the new demo gets its category's extras again
+        if (_settingsDemoGrid is null)
+        {
+            // the demo, and on the reveal page the players' view beside it,
+            // each with a small caption
+            _settingsDemoGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
+            _settingsDemoCaption = DemoCaption("reveal tool");
+            _settingsDemoPlayerCaption = DemoCaption("players see");
+            var playerCell = new Border { BorderBrush = SettingsDemoHost.BorderBrush, BorderThickness = new Thickness(1, 0, 0, 0), Child = _settingsDemoPlayer };
+            Grid.SetColumn(playerCell, 1); Grid.SetColumn(_settingsDemoPlayerCaption, 1);
+            _settingsDemoGrid.Children.Add(_settingsDemo);
+            _settingsDemoGrid.Children.Add(playerCell);
+            _settingsDemoGrid.Children.Add(_settingsDemoCaption);
+            _settingsDemoGrid.Children.Add(_settingsDemoPlayerCaption);
+            _settingsDemoPlayerCell = playerCell;
+            SettingsDemoHost.Child = _settingsDemoGrid;
             // a new size keeps the same area in view
-            _settingsDemo.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == BoundsProperty && _settingsDemo.ShowAreaTarget is { } r) _settingsDemo.ShowArea(r, false, _settingsDemo.ShowAreaMargin);
-            };
+            foreach (var c in new[] { _settingsDemo, _settingsDemoPlayer })
+                c.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == BoundsProperty && c.ShowAreaTarget is { } r) c.ShowArea(r, false, c.ShowAreaMargin);
+                };
         }
         UpdateSettingsDemo(false);
     }
@@ -409,6 +440,11 @@ public partial class MainWindow
         {
             _settingsDemoCategory = cat;
             SettingsDemo.ShowFor(_settingsDemo, cat);
+            // reveal: the players' view beside the reveal tool
+            bool both = cat == "reveal";
+            _settingsDemoPlayerCell!.IsVisible = _settingsDemoCaption!.IsVisible = _settingsDemoPlayerCaption!.IsVisible = both;
+            Grid.SetColumnSpan(_settingsDemo, both ? 1 : 2);
+            if (both && frame is { } pf) _settingsDemoPlayer!.ShowArea(pf, false, margin);
         }
         if (frame is { } f && (f != _settingsDemo.ShowAreaTarget || margin != _settingsDemo.ShowAreaMargin))
             _settingsDemo.ShowArea(f, animate && _settingsDemo.Bounds.Width > 0, margin);

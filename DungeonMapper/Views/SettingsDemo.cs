@@ -12,7 +12,7 @@ namespace DungeonMapper.Views;
 //
 //   x: 0 . . . . . . 7 | 8 . . . . . 13
 //   y0..4  hall: label, stairs | east room, doors between (open, closed)
-//   ----- door (see-through) at x6 ----- door (locked) at x10 -----
+//   ----- door (see-through) at x6 ----- door (locked, DM only) at x10 -----
 //   y5..9  south hall: pawns, a kept measure line, a radius by the orc
 public static class SettingsDemo
 {
@@ -41,6 +41,7 @@ public static class SettingsDemo
         ["pawns/status ring"] = new Rect(3, 7, 1, 1), // the fighter alone, close: the gaps must be easy to see
         ["pawns/turn timers"] = new Rect(2.8, 7.1, 1.4, 0.8),
         ["sight"] = Whole,
+        ["reveal"] = Whole,
         ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
     };
 
@@ -81,7 +82,8 @@ public static class SettingsDemo
     public const int SightFeet = 60;
 
     /// what the demo shows on top of the map for a category: measurements
-    /// only on measure, sight only on sight, so the others stay clean
+    /// only on measure, sight only on sight, the reveal tool's dim only on
+    /// reveal, so the others stay clean
     public static void ShowFor(MapCanvas canvas, string? category)
     {
         if (category == "measure") AddMeasures(canvas);
@@ -95,7 +97,9 @@ public static class SettingsDemo
         else
         {
             canvas.ClearSight();
-            canvas.Mode = ToolMode.Select;
+            // reveal: the reveal tool dims the hidden south hall (the panel
+            // puts the players' view beside it)
+            canvas.Mode = category == "reveal" ? ToolMode.Reveal : ToolMode.Select;
         }
         canvas.InvalidateVisual();
     }
@@ -141,6 +145,8 @@ public static class SettingsDemo
         DoorAt(7, 3, Side.East, standard, DoorState.Closed);
         DoorAt(6, 4, Side.South, seeThrough, DoorState.Closed);
         DoorAt(10, 4, Side.South, standard, DoorState.Locked);
+        // a hidden door into the hidden south hall: players never see it (reveal page)
+        doc.Doors[EdgeKey.Normalize(new CellKey(10, 4), Side.South)].DmOnly = true;
 
         foreach (var c in new[] { (1, 2), (2, 2), (1, 3), (2, 3) })
             doc.Stairs[new CellKey(c.Item1, c.Item2)] = new Stair { Direction = StairDirection.Down };
