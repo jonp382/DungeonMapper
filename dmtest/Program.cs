@@ -1280,6 +1280,61 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     h2.Dispose();
 }
 
+// --- eased zoom and pan (user, Dec 5): zoom to fit and the jumps glide, a
+// map load jumps, a mouse pan or wheel zoom stops a glide ---
+{
+    _ = new CanvasHarness();
+    var gdoc = new MapDocument();
+    gdoc.AddRoom(0, 0, 40, 30);
+    var cv = new MapCanvas { Document = gdoc };
+    var win = new Avalonia.Controls.Window { Width = 800, Height = 600, Content = cv };
+    win.Show(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); win.UpdateLayout();
+    bool Near(Point a, Point b) => Math.Abs(a.X - b.X) < 0.01 && Math.Abs(a.Y - b.Y) < 0.01;
+    cv.AutoFit();
+    Check(!cv.Gliding, "glide: a plain zoom to fit (map load, map switch) jumps");
+    var fitScale = cv.ViewScale; var fitCenter = cv.ViewCenter;
+    Check(Near(fitCenter, new Point(20.5, 15.5)), $"glide: zoom to fit centers the map ({fitCenter})");
+    cv.CenterOn(new CellKey(3, 4));
+    Check(cv.Gliding && Near(cv.ViewCenter, fitCenter), "glide: jumping to a cell glides there, starting from where the view was");
+    cv.FinishGlide();
+    Check(!cv.Gliding && Near(cv.ViewCenter, new Point(3.5, 4.5)) && cv.ViewScale >= 24, "glide: it lands centered on the cell, zoomed in enough to see it");
+    cv.AutoFit(animate: true);
+    Check(cv.Gliding, "glide: zoom to fit asked for by the user glides");
+    cv.FinishGlide();
+    Check(Math.Abs(cv.ViewScale - fitScale) < 0.001 && Near(cv.ViewCenter, fitCenter), "glide: and lands on the same view as a plain fit");
+    cv.CenterOn(new CellKey(30, 20));
+    Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, new Point(400, 300), new Vector(0, 1));
+    Check(!cv.Gliding, "glide: a wheel zoom stops a glide where it is");
+    cv.CenterOn(new CellKey(10, 10));
+    Avalonia.Headless.HeadlessWindowExtensions.MouseDown(win, new Point(400, 300), Avalonia.Input.MouseButton.Middle);
+    Avalonia.Headless.HeadlessWindowExtensions.MouseUp(win, new Point(400, 300), Avalonia.Input.MouseButton.Middle);
+    Check(!cv.Gliding, "glide: a pan stops a glide where it is");
+    // smooth wheel zoom: each notch is the same 1.15 step, eased; several
+    // notches add up; the point under the mouse stays put
+    cv.AutoFit();
+    double s0 = cv.ViewScale;
+    var mouse = new Point(200, 150);
+    var under = new Point(cv.ViewCenter.X + (200 - 400) / s0, cv.ViewCenter.Y + (150 - 300) / s0);
+    for (int i = 0; i < 3; i++) Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, mouse, new Vector(0, 1));
+    Check(Math.Abs(cv.ViewScale - s0) < 0.001 && Math.Abs(cv.WheelZoomTarget - s0 * Math.Pow(MapCanvas.WheelStep, 3)) < 0.001,
+        "wheel zoom: three notches aim three steps in, easing there instead of jumping");
+    cv.FinishWheelZoom();
+    var underAfter = new Point(cv.ViewCenter.X + (200 - 400) / cv.ViewScale, cv.ViewCenter.Y + (150 - 300) / cv.ViewScale);
+    Check(Math.Abs(cv.ViewScale - s0 * Math.Pow(MapCanvas.WheelStep, 3)) < 0.001 && Near(under, underAfter),
+        $"wheel zoom: it lands three steps in with the same spot under the mouse ({under} / {underAfter})");
+    Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, mouse, new Vector(0, -1));
+    Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, mouse, new Vector(0, 1));
+    cv.FinishWheelZoom();
+    Check(Math.Abs(cv.ViewScale - s0 * Math.Pow(MapCanvas.WheelStep, 3)) < 0.001, "wheel zoom: a notch out then in comes back to the same zoom");
+    for (int i = 0; i < 200; i++) Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, mouse, new Vector(0, 1));
+    cv.FinishWheelZoom();
+    Check(cv.ViewScale == MapCanvas.MaxScale, "wheel zoom: spinning far in stops at the zoom limit");
+    Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, mouse, new Vector(0, -1));
+    cv.CenterOn(new CellKey(5, 5));
+    Check(cv.WheelZoomTarget == cv.ViewScale, "wheel zoom: a jump takes over from a wheel zoom under way");
+    win.Close();
+}
+
 // --- wall shadow (user, Dec 5): a soft shadow on the floor along the walls,
 // strength as a setting, 0 off; the void stays flat. screen = (world + 1) * 40 ---
 {

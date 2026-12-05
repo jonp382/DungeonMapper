@@ -215,7 +215,7 @@ public partial class MainWindow : Window
         MenuHotkeys.Icon = MenuIcon("DMHotkeys");
         MenuUndo.Click += (_, _) => DoUndo();
         MenuRedo.Click += (_, _) => DoRedo();
-        MenuFit.Click += (_, _) => Canvas.AutoFit();
+        MenuFit.Click += (_, _) => Canvas.AutoFit(animate: true);
         MenuPlayerPreview.Click += (_, _) => SetPlayerPreview(!Canvas.PlayerPreview);
         MenuSave.Click += (_, _) => SaveCurrent();
         MenuSaveAs.Click += (_, _) => SaveMap();
@@ -391,7 +391,7 @@ public partial class MainWindow : Window
             // zoom to fit only changes the view, so it works while a move is armed.
             // ctrl+z never gets here, the ctrl branch above handles it.
             if (Enum.TryParse<Key>(_settings.ToolHotkeys.GetValueOrDefault(AppSettings.FitHotkey, ""), out var fit) && fit == e.Key)
-            { Canvas.AutoFit(); e.Handled = true; return; }
+            { Canvas.AutoFit(animate: true); e.Handled = true; return; }
             if (IsPingKey(e.Key)) { DoPing(); e.Handled = true; return; }
             if (!Canvas.HotkeysDisabled && !Joined && TurnTracker.InCombat(_doc) && IsPassTurnKey(e.Key)) { PassTurn(); e.Handled = true; return; }
             if (!Canvas.HotkeysDisabled

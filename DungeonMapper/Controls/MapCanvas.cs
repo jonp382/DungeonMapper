@@ -577,10 +577,10 @@ public sealed partial class MapCanvas : Control
     public double ViewScale
     {
         get => _scale;
-        set { _scale = Math.Clamp(value, MinScale, MaxScale); InvalidateVisual(); ViewChanged?.Invoke(); }
+        set { StopGlide(); StopWheelZoom(); _scale = Math.Clamp(value, MinScale, MaxScale); InvalidateVisual(); ViewChanged?.Invoke(); }
     }
 
-    private const double MinScale = 2, MaxScale = 200;
+    public const double MinScale = 2, MaxScale = 200;
 
     // High-contrast palette (dark bg, bright fills)
     // Canvas element colors come from Settings (settings menu). The old static
@@ -905,14 +905,13 @@ public sealed partial class MapCanvas : Control
 
     /// Centers the view on a cell without changing zoom (zooms in first if the
     /// map is zoomed far out) and flashes a ring around it.
-    public void CenterOn(CellKey c)
+    /// glides there (user, Dec 5); the ring starts as the glide lands
+    public void CenterOn(CellKey c, bool animate = true)
     {
-        if (_scale < 24) _scale = Math.Min(40, MaxScale);
-        double availW = Bounds.Width > 0 ? Bounds.Width : 800;
-        double availH = Bounds.Height > 0 ? Bounds.Height : 600;
-        _offset = new Point(c.X + 0.5 - availW / (2 * _scale), c.Y + 0.5 - availH / (2 * _scale));
+        double scale = _scale < 24 ? Math.Min(40, MaxScale) : _scale;
+        GlideTo(scale, new Point(c.X + 0.5, c.Y + 0.5), animate);
         _locateCell = c;
-        _locateAt = DateTime.Now;
+        _locateAt = Gliding ? DateTime.Now.AddMilliseconds(GlideMs) : DateTime.Now;
         if (_locateTimer is null)
         {
             _locateTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -927,19 +926,15 @@ public sealed partial class MapCanvas : Control
         ViewChanged?.Invoke();
     }
 
-    public void AutoFit()
+    /// the whole map in view. animate glides there (zoom to fit asked for by
+    /// the user); a map load or switch jumps
+    public void AutoFit(bool animate = false)
     {
         var b = Document.ContentBounds();
-        if (b is null) { _offset = new Point(-1, -1); _scale = 40; InvalidateVisual(); return; }
+        if (b is null) { StopGlide(); _offset = new Point(-1, -1); _scale = 40; InvalidateVisual(); return; }
         var (minX, minY, maxX, maxY) = b.Value;
-        double w = maxX - minX + 1, h = maxY - minY + 1;
-        double availW = Bounds.Width > 0 ? Bounds.Width : 800;
-        double availH = Bounds.Height > 0 ? Bounds.Height : 600;
-        _scale = Math.Clamp(Math.Min(availW / (w + 2), availH / (h + 2)), MinScale, MaxScale);
-        // center content in the viewport, not top-left aligned
-        double cx = (minX + maxX + 1) / 2.0, cy = (minY + maxY + 1) / 2.0;
-        _offset = new Point(cx - availW / (2 * _scale), cy - availH / (2 * _scale));
-        InvalidateVisual();
+        // a cell of room on each side, centered
+        ShowArea(new Rect(minX, minY, maxX - minX + 1, maxY - minY + 1), animate, 2);
     }
 
     private Point WorldToScreen(double wx, double wy)
@@ -2199,6 +2194,8 @@ public sealed partial class MapCanvas : Control
         {
             // a right click that does not drag opens the context menu
             _rightPress = props.IsRightButtonPressed ? e.GetPosition(this) : null;
+            StopGlide();
+            StopWheelZoom();
             _panning = true;
             _panStartScreen = e.GetPosition(this);
             _panStartOffset = _offset;
@@ -2794,12 +2791,7 @@ public sealed partial class MapCanvas : Control
             e.Handled = true;
             return;
         }
-        var cursor = e.GetPosition(this);
-        var worldCursor = ScreenToWorld(cursor);
-        double factor = e.Delta.Y > 0 ? 1.15 : 1 / 1.15;
-        _scale = Math.Clamp(_scale * factor, MinScale, MaxScale);
-        _offset = new Point(worldCursor.X - cursor.X / _scale, worldCursor.Y - cursor.Y / _scale);
-        InvalidateVisual();
+        WheelZoom(e.GetPosition(this), e.Delta.Y > 0 ? 1 : -1);
     }
 
     // an open door shows floor through its hollow glyph, so its wall gap is

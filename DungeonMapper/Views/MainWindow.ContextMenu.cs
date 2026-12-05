@@ -493,7 +493,7 @@ public partial class MainWindow
                 MenuCommit(n == 0 ? "that room was already hidden" : $"hid {Plural(n, "cell")}");
             }, floor),
             new Separator(),
-            MenuAction("zoom to fit", () => { Canvas.AutoFit(); FocusCanvas(); }),
+            MenuAction("zoom to fit", () => { Canvas.AutoFit(animate: true); FocusCanvas(); }),
             MenuAction(Canvas.PlayerPreview ? "leave player view preview" : "player view preview", () => SetPlayerPreview(!Canvas.PlayerPreview)),
         };
     }
@@ -525,6 +525,6 @@ public partial class MainWindow
     private List<Control> PlayerMapMenu(CellKey cell) => new()
     {
         MenuAction("ping here", () => DoPingAt(cell)),
-        MenuAction("zoom to fit", () => { Canvas.AutoFit(); FocusCanvas(); }),
+        MenuAction("zoom to fit", () => { Canvas.AutoFit(animate: true); FocusCanvas(); }),
     };
 }
