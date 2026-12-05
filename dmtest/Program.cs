@@ -1335,6 +1335,57 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     win.Close();
 }
 
+// --- pawns slide to their new cell (user, Dec 5): moves are spotted when
+// drawing, by pawn type, nearest first ---
+{
+    _ = new CanvasHarness();
+    var sdoc = new MapDocument();
+    sdoc.AddRoom(0, 0, 20, 12);
+    void Put(MapDocument d, int x, int y, string type) => d.Pawns[new CellKey(x, y)] = new Pawn { Cell = new CellKey(x, y), TemplateId = type };
+    void Move(MapDocument d, int fx, int fy, int tx, int ty)
+    {
+        var p = d.Pawns[new CellKey(fx, fy)];
+        d.Pawns.Remove(new CellKey(fx, fy));
+        Put(d, tx, ty, p.TemplateId);
+    }
+    Put(sdoc, 2, 2, "orc"); Put(sdoc, 3, 2, "orc"); Put(sdoc, 5, 5, "elf");
+    var cv = new MapCanvas { Document = sdoc };
+    var win = new Avalonia.Controls.Window { Width = 800, Height = 600, Content = cv };
+    win.Show(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); win.UpdateLayout();
+    var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(800, 600));
+    void Frame() => rtb.Render(cv);
+    Frame();
+    Check(!cv.IsSliding(new CellKey(5, 5)), "slide: nothing slides on the first frame of a map");
+    Move(sdoc, 5, 5, 9, 7);
+    Frame();
+    Check(cv.IsSliding(new CellKey(9, 7)), "slide: a moved pawn slides to its new cell");
+    Put(sdoc, 15, 10, "elf");
+    Frame();
+    Check(!cv.IsSliding(new CellKey(15, 10)), "slide: a newly placed pawn just appears");
+    cv.FinishSlides();
+    // two orcs swap ends of a line: each slides from the nearest old spot
+    Move(sdoc, 2, 2, 12, 2); Move(sdoc, 3, 2, 4, 2);
+    Frame();
+    Check(cv.IsSliding(new CellKey(12, 2)) && cv.IsSliding(new CellKey(4, 2)), "slide: several of a type moving at once all slide");
+    cv.FinishSlides();
+    // a session: a new copy of the same map each update still slides
+    var copy = new MapDocument();
+    copy.AddRoom(0, 0, 20, 12);
+    foreach (var (c, p) in sdoc.Pawns) Put(copy, c.X, c.Y, p.TemplateId);
+    Move(copy, 9, 7, 9, 9);
+    cv.Document = copy;
+    Frame();
+    Check(cv.IsSliding(new CellKey(9, 9)), "slide: a session update (a new copy of the same map) slides the moved pawn");
+    // another map: nothing slides over from the old one
+    var other = new MapDocument();
+    other.AddRoom(0, 0, 6, 6);
+    Put(other, 1, 1, "elf");
+    cv.Document = other;
+    Frame();
+    Check(!cv.IsSliding(new CellKey(1, 1)), "slide: switching to another map does not slide pawns across");
+    win.Close();
+}
+
 // --- wall shadow (user, Dec 5): a soft shadow on the floor along the walls,
 // strength as a setting, 0 off; the void stays flat. screen = (world + 1) * 40 ---
 {

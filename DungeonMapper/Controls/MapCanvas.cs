@@ -1336,10 +1336,14 @@ public sealed partial class MapCanvas : Control
         // Pawns: concentric circles (outer + inner) + outer status border, scaled
         // by zoom. Visual data resolves from the library template (hard reference);
         // a missing template renders an X (broken reference). Drawn after labels.
+        // a pawn that moved slides from where it was (MapCanvas.Slide)
+        var slideNow = DateTime.Now;
+        UpdateSlides(slideNow);
         foreach (var (c, p) in Document.Pawns)
         {
-            if (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y) continue;
-            DrawPawnGlyph(ctx, c, p.TemplateId, p.Statuses);
+            if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
+            using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
+                DrawPawnGlyph(ctx, c, p.TemplateId, p.Statuses);
         }
 
         // per-pawn drag ghost: the dragged pawn follows the cursor as a
@@ -1347,7 +1351,7 @@ public sealed partial class MapCanvas : Control
         if (_pawnDragging && _pawnDragPawn is not null && _pawnDragEnd != _pawnDragStart)
             DrawPawnGlyph(ctx, _pawnDragEnd, _pawnDragPawn.TemplateId, _pawnDragPawn.Statuses, 0.45);
 
-        DrawStatusTimers(ctx, topLeft, bottomRight);
+        DrawStatusTimers(ctx, topLeft, bottomRight, slideNow);
 
         // names on map: a dark pill in each pawn, low down. skipped when zoomed far
         // out, where the text would only be noise.
@@ -1356,10 +1360,11 @@ public sealed partial class MapCanvas : Control
             double fs = Math.Clamp(_scale * 0.28, 9, 14);
             foreach (var (c, p) in Document.Pawns)
             {
-                if (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y) continue;
+                if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
                 var t = Library.Find(p.TemplateId);
                 if (t is null || string.IsNullOrWhiteSpace(t.Name)) continue;
-                DrawNamePill(ctx, c, t.Name, fs);
+                using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
+                    DrawNamePill(ctx, c, t.Name, fs);
             }
         }
 

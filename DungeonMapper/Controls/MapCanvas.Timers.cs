@@ -51,7 +51,7 @@ public sealed partial class MapCanvas
             InvalidateVisual();
     }
 
-    private void DrawStatusTimers(DrawingContext ctx, Point topLeft, Point bottomRight)
+    private void DrawStatusTimers(DrawingContext ctx, Point topLeft, Point bottomRight, DateTime now)
     {
         if (!TimersShown) return;
         double r = _scale * 0.42, br = _scale * 0.12;
@@ -59,9 +59,9 @@ public sealed partial class MapCanvas
         foreach (var (c, p) in Document.Pawns)
         {
             if (p.Statuses.Count == 0 || !TimersOn(c)) continue;
-            if (c.X + 2 < topLeft.X || c.X - 1 > bottomRight.X || c.Y + 2 < topLeft.Y || c.Y - 1 > bottomRight.Y) continue;
+            if (!_slides.ContainsKey(c) && (c.X + 2 < topLeft.X || c.X - 1 > bottomRight.X || c.Y + 2 < topLeft.Y || c.Y - 1 > bottomRight.Y)) continue;
             var ring = RingStatuses(Presets, p.Statuses);
-            var center = WorldToScreen(c.X + 0.5, c.Y + 0.5);
+            var center = WorldToScreen(c.X + 0.5, c.Y + 0.5) + PawnShift(c, now); // sliding pawns take their timers along
             for (int i = 0; i < ring.Count; i++)
             {
                 var st = ring[i];
