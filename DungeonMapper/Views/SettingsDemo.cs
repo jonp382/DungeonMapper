@@ -40,6 +40,7 @@ public static class SettingsDemo
         ["pawns"] = new Rect(2, 6, 10, 2),
         ["pawns/status ring"] = new Rect(3, 7, 1, 1), // the fighter alone, close: the gaps must be easy to see
         ["pawns/turn timers"] = new Rect(2.8, 7.1, 1.4, 0.8),
+        ["sight"] = Whole,
         ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
     };
 
@@ -74,6 +75,30 @@ public static class SettingsDemo
     public const int MeasureRadius = 2;
     /// the readouts are sized for a whole map view; the demo is small
     public const double MeasureLabelScale = 0.75;
+
+    /// sight: the fighter looks east past the cleric and the orc (one and
+    /// two pawns in the way) and north through the see-through door
+    public const int SightFeet = 60;
+
+    /// what the demo shows on top of the map for a category: measurements
+    /// only on measure, sight only on sight, so the others stay clean
+    public static void ShowFor(MapCanvas canvas, string? category)
+    {
+        if (category == "measure") AddMeasures(canvas);
+        else { canvas.ClearKept(); canvas.ClearMeasure(); }
+        if (category == "sight")
+        {
+            canvas.Mode = ToolMode.Sight;
+            canvas.SightFeet = SightFeet;
+            canvas.ShowSight(HoverCell);
+        }
+        else
+        {
+            canvas.ClearSight();
+            canvas.Mode = ToolMode.Select;
+        }
+        canvas.InvalidateVisual();
+    }
 
     /// puts the demo measurements on the demo canvas
     public static void AddMeasures(MapCanvas canvas)

@@ -44,7 +44,11 @@ public partial class MainWindow
         SettingsFold.Click += (_, _) => FoldSettings(!_settingsFolded);
         BuildSettingsCategories();
         SettingsSearch.TextChanged += (_, _) => ApplySettingsView();
-        SettingsScroll.ScrollChanged += (_, _) => UpdateSettingsDemo(true);
+        SettingsScroll.ScrollChanged += (_, _) =>
+        {
+            if (SettingsScroll.Offset.Y > 0) _settingsPageTop = false; // scrolled away from the top
+            UpdateSettingsDemo(true);
+        };
 
         // thin grips over the edges and corners, on top of the panel's content
         var frame = SettingsFrame;
@@ -229,6 +233,7 @@ public partial class MainWindow
     private void SelectSettingsCategory(string key)
     {
         _settingsCategory = key;
+        _settingsPageTop = true;
         if (!string.IsNullOrEmpty(SettingsSearch.Text)) SettingsSearch.Text = ""; // re-applies through TextChanged
         else ApplySettingsView();
         SettingsScroll.Offset = default;
@@ -312,7 +317,7 @@ public partial class MainWindow
             }
         }
         SettingsNoMatch.IsVisible = !any;
-        UpdateSettingsDemo(false);
+        UpdateSettingsDemo(true); // a category switch glides like a hover (user)
         // the category reset names the open category; not while searching,
         // and not for a category with nothing it would reset
         SettingsResetCategory.Content = $"reset {CategoryTitle(_settingsCategory)}";
@@ -335,6 +340,10 @@ public partial class MainWindow
     // ---- demo map (step 5) ----
     private MapCanvas? _settingsDemo;
     private (string category, string? section)? _settingsHoverSection;
+    // the category whose extras (measurements, sight) the demo shows
+    private string? _settingsDemoCategory = null;
+    // a category was just picked: its page shows from the top
+    private bool _settingsPageTop = true;
 
     // a fresh demo each time the panel opens: the campaign's door types and
     // statuses may have changed since
@@ -348,7 +357,7 @@ public partial class MainWindow
         _settingsDemo.Document = doc;
         _settingsDemo.TimerZoom = SettingsDemo.TimerZoom;
         _settingsDemo.CursorCell = SettingsDemo.HoverCell;
-        SettingsDemo.AddMeasures(_settingsDemo);
+        _settingsDemoCategory = null; // the new demo gets its category's extras again
         if (SettingsDemoHost.Child != _settingsDemo)
         {
             SettingsDemoHost.Child = _settingsDemo;
@@ -375,6 +384,9 @@ public partial class MainWindow
             {
                 if (child is TextBlock { Classes: var cl } t && cl.Contains("section")) { heading = t; continue; }
                 if (child is not Border { IsVisible: true } group) continue;
+                // a page just switched to opens at the top, before its layout
+                // is ready: its first group is the one showing
+                if (_settingsPageTop || group.Bounds.Height <= 0) return ((string)page.Tag!, heading?.Text);
                 // the group's bottom, in the scroll viewer's view
                 var p = group.TranslatePoint(new Point(0, group.Bounds.Height), SettingsScroll);
                 if (p is null || p.Value.Y > 4) return ((string)page.Tag!, heading?.Text);
@@ -390,7 +402,14 @@ public partial class MainWindow
         var sec = SettingsDemoSection();
         Rect? frame = sec is { } s ? SettingsDemo.FramingFor(s.category, s.section) : null;
         double margin = sec is { } m ? SettingsDemo.MarginFor(m.category, m.section) : 1;
+        // a demo coming into view jumps: there is nothing showing to glide from
+        animate &= SettingsDemoHost.IsVisible;
         SettingsDemoHost.IsVisible = frame is not null && !_settingsFolded;
+        if (sec?.category is { } cat && cat != _settingsDemoCategory)
+        {
+            _settingsDemoCategory = cat;
+            SettingsDemo.ShowFor(_settingsDemo, cat);
+        }
         if (frame is { } f && (f != _settingsDemo.ShowAreaTarget || margin != _settingsDemo.ShowAreaMargin))
             _settingsDemo.ShowArea(f, animate && _settingsDemo.Bounds.Width > 0, margin);
     }

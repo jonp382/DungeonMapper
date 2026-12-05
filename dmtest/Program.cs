@@ -8317,6 +8317,30 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(demo.MeasureCaughtPawns().Count == 2, "settings demo: the radius catches the orc and the goblin");
         t.GetMethod("BuildSettingsDemo", flags)!.Invoke(w, null);
         Check(demo.KeptMeasures.Count == 1, "settings demo: reopening the panel does not stack kept lines");
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "sight" });
+        HoverOn("sight", null);
+        demo.FinishGlide();
+        Check(demoHost.IsVisible && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole && demo.HasSight
+            && demo.SightCell == DungeonMapper.Views.SettingsDemo.HoverCell && demo.SightFeet == DungeonMapper.Views.SettingsDemo.SightFeet,
+            "settings demo: the sight category shows the fighter's sight over the whole map");
+        Check(demo.KeptMeasures.Count == 0 && !demo.HasMeasure && canvas.Mode != ToolMode.Sight, "settings demo: no measurements on the sight page, the real map's tool unchanged");
+        var orcCell = demo.Document.Pawns.Values.First(p => p.TemplateId == "demo-orc").Cell;
+        Check(demo.SightLineTo(new CellKey(orcCell.X + 1, orcCell.Y)) is { pawns: 2 } && demo.SightLineTo(new CellKey(7, 4)) is { doors: 1 },
+            "settings demo: the fighter sees past two pawns to the east and through the see-through door to the north");
+        hover.SetValue(w, null);
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "pawns" });
+        bool Gliding() => typeof(MapCanvas).GetField("_glideTimer", flags)!.GetValue(demo) is Avalonia.Threading.DispatcherTimer { IsEnabled: true };
+        Check(Gliding(), "settings demo: clicking a category glides there instead of jumping");
+        demo.FinishGlide();
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "hotkeys" });
+        Check(!demoHost.IsVisible, "settings demo: hidden on a category without one");
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "sight" });
+        Check(demoHost.IsVisible && !Gliding() && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole,
+            "settings demo: coming back from no demo jumps straight to the framing");
+        t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "pawns" });
+        demo.FinishGlide();
+        HoverOn("pawns", null);
+        Check(!demo.HasSight && demo.KeptMeasures.Count == 0 && !demo.HasMeasure && demo.Mode == ToolMode.Select, "settings demo: the pawns page has no sight or measurements");
         Check(demo.Document.Pawns[cleric].Statuses.Count > 0 && demo.Document.Pawns[fighter].Statuses.Any(st => st.Turns < 0),
             "settings demo: the cleric has a timed status and the fighter a permanent one");
         t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "hotkeys" });
