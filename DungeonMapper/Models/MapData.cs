@@ -467,6 +467,19 @@ public sealed partial class MapDocument
             }
     }
 
+    /// true when (px,py) is inside the rings of a flood region (angled and
+    /// polygon floors), whole room cells not counted
+    public bool FloodFloorAt(double px, double py)
+    {
+        foreach (var fr in FloodRegions)
+        {
+            var (minX, minY, maxX, maxY) = fr.Bounds();
+            if (px < minX || px > maxX || py < minY || py > maxY) continue;
+            if (PointInRings(px, py, fr.Rings)) return true;
+        }
+        return false;
+    }
+
     /// true when (px,py) is on floor: inside a room cell or inside the rings
     /// of any flood region.
     public bool FloorAt(double px, double py)

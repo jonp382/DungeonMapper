@@ -182,6 +182,10 @@ public sealed class AppSettings
     // walls do not store it.
     [JsonPropertyName("wall_thickness")] public int WallThickness { get; set; } = 3;
     public const int MinWallThickness = 1, MaxWallThickness = 20;
+    // a soft shadow on the floor along every wall, so rooms read as sunk
+    // below the walls (user, Dec 5). percent 0 to 100, 0 is off
+    [JsonPropertyName("wall_shadow")] public int WallShadow { get; set; } = 30;
+    public const int MaxWallShadow = 100;
     // extra wall cleared past each end of a door glyph, in percent of a cell
     // edge (0 to 50, 50 = half a wall length). shows floor color so rooms read
     // as connected. 0 = the gap is just the glyph.
@@ -477,6 +481,7 @@ public sealed class AppSettings
         var defaults = Default();
         s.GridDrawSpacing = Math.Clamp(s.GridDrawSpacing, 1, MaxGridSpacing);
         s.WallThickness = Math.Clamp(s.WallThickness, MinWallThickness, MaxWallThickness);
+        s.WallShadow = Math.Clamp(s.WallShadow, 0, MaxWallShadow);
         s.AutosaveMinutes = Math.Clamp(s.AutosaveMinutes, 0, MaxAutosaveMinutes);
         s.UndoMemoryMb = Math.Clamp(s.UndoMemoryMb, MinUndoMemoryMb, MaxUndoMemoryMb);
         s.UndoAskMinutes = Math.Clamp(s.UndoAskMinutes, 0, MaxUndoAskMinutes);

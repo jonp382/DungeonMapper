@@ -616,6 +616,173 @@ public sealed partial class MapCanvas : Control
         }
     }
     /// wall line thickness in screen pixels from the global setting, clamped
+    // wall shadow (user, Dec 5): a soft shadow on the floor along every wall,
+    // so rooms read as sunk below them. kept cheap (the first version stroked
+    // every wall 8 times through a floor shaped clip and ran at about a
+    // second a frame on a real map): each cell wall gets one gradient filled
+    // rectangle on each side that has floor, no clip; slanted walls the same,
+    // turned. door gaps get the darkest shade; the doors draw on top
+    public const double WallShadowReach = 0.35, WallShadowMaxPx = 22;
+
+    // this frame's darkest shade, for the door gaps (null = no shadow)
+    private IBrush? _wallShadowPeak;
+
+    /// the door wall gap is painted floor color over the shadow; this puts the
+    /// shadow back on it (user, Dec 5). the door's own spot, under the glyph,
+    /// is left as it is. whole = the door's spot and the gap past each end
+    private void ShadeDoorGap(DrawingContext ctx, Rect whole, Rect doorGap, bool horizontal)
+    {
+        if (_wallShadowPeak is not { } peak) return;
+        if (horizontal)
+        {
+            if (doorGap.Left > whole.Left) ctx.FillRectangle(peak, new Rect(whole.Left, whole.Top, doorGap.Left - whole.Left, whole.Height));
+            if (whole.Right > doorGap.Right) ctx.FillRectangle(peak, new Rect(doorGap.Right, whole.Top, whole.Right - doorGap.Right, whole.Height));
+        }
+        else
+        {
+            if (doorGap.Top > whole.Top) ctx.FillRectangle(peak, new Rect(whole.Left, whole.Top, whole.Width, doorGap.Top - whole.Top));
+            if (whole.Bottom > doorGap.Bottom) ctx.FillRectangle(peak, new Rect(whole.Left, doorGap.Bottom, whole.Width, whole.Bottom - doorGap.Bottom));
+        }
+    }
+
+    // gradient brushes from the wall (dark) into the floor (clear), one per
+    // direction, relative to each rectangle so one brush serves every wall
+    private (int alpha, IBrush down, IBrush up, IBrush right, IBrush left, IBrush peak)? _wallShadowBrushes;
+
+    private (IBrush down, IBrush up, IBrush right, IBrush left, IBrush peak) WallShadowBrushes(int alpha)
+    {
+        if (_wallShadowBrushes is { } c && c.alpha == alpha) return (c.down, c.up, c.right, c.left, c.peak);
+        IBrush Grad(RelativePoint from, RelativePoint to) => new LinearGradientBrush
+        {
+            StartPoint = from, EndPoint = to,
+            GradientStops =
+            {
+                // eased: dark by the wall, a soft tail
+                new GradientStop(Color.FromArgb((byte)alpha, 0, 0, 0), 0),
+                new GradientStop(Color.FromArgb((byte)(alpha * 0.45), 0, 0, 0), 0.4),
+                new GradientStop(Color.FromArgb(0, 0, 0, 0), 1),
+            },
+        };
+        var r = (alpha,
+            Grad(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(0, 1, RelativeUnit.Relative)),
+            Grad(new RelativePoint(0, 1, RelativeUnit.Relative), new RelativePoint(0, 0, RelativeUnit.Relative)),
+            Grad(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative)),
+            Grad(new RelativePoint(1, 0, RelativeUnit.Relative), new RelativePoint(0, 0, RelativeUnit.Relative)),
+            (IBrush)new SolidColorBrush(Color.FromArgb((byte)alpha, 0, 0, 0)));
+        _wallShadowBrushes = r;
+        return (r.Item2, r.Item3, r.Item4, r.Item5, r.Item6);
+    }
+
+    // the wall shadow's shapes for the whole map, worked out once per change
+    // of the map: straight runs of wall edges with floor on the same side
+    // (kind 0 = shade below a horizontal wall, 1 above, 2 right of a vertical
+    // wall, 3 left; line and from..to in cells), and the slanted walls with
+    // the sides that are floor. floor is room cells and flood floors alike
+    private sealed record WallShadowShapes(List<(int kind, int line, int from, int to)> Runs, List<(AngledWall wall, bool plus, bool minus)> Slanted);
+    private (MapDocument doc, long print, WallShadowShapes shapes)? _wallShadowCache;
+
+    private WallShadowShapes WallShadowShapesNow()
+    {
+        long print = Sight.Fingerprint(Document);
+        if (_wallShadowCache is { } c && ReferenceEquals(c.doc, Document) && c.print == print) return c.shapes;
+        bool Floor(int x, int y) => Document.FloorAt(x + 0.5, y + 0.5);
+        var lines = new Dictionary<(int, int), List<int>>();
+        void Add(int kind, int line, int at)
+        {
+            if (!lines.TryGetValue((kind, line), out var l)) lines[(kind, line)] = l = new List<int>();
+            l.Add(at);
+        }
+        foreach (var (e, has) in Document.Walls)
+        {
+            if (!has) continue;
+            int x = e.Cell.X, y = e.Cell.Y;
+            if (e.Side == Side.North || e.Side == Side.South)
+            {
+                int ly = e.Side == Side.North ? y : y + 1; // the wall's line
+                if (Floor(x, ly)) Add(0, ly, x);
+                if (Floor(x, ly - 1)) Add(1, ly, x);
+            }
+            else
+            {
+                int lx = e.Side == Side.East ? x + 1 : x;
+                if (Floor(lx, y)) Add(2, lx, y);
+                if (Floor(lx - 1, y)) Add(3, lx, y);
+            }
+        }
+        var runs = new List<(int, int, int, int)>();
+        foreach (var ((kind, line), idx) in lines)
+        {
+            idx.Sort();
+            for (int i = 0; i < idx.Count;)
+            {
+                int j = i;
+                while (j + 1 < idx.Count && idx[j + 1] <= idx[j] + 1) j++;
+                runs.Add((kind, line, idx[i], idx[j] + 1));
+                i = j + 1;
+            }
+        }
+        var slanted = new List<(AngledWall, bool, bool)>();
+        foreach (var w in Document.AngledWalls)
+        {
+            double dx = w.Bx - w.Ax, dy = w.By - w.Ay, len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1e-6) continue;
+            double nx = -dy / len, ny = dx / len, mx = (w.Ax + w.Bx) / 2, my = (w.Ay + w.By) / 2;
+            bool plus = Document.FloodFloorAt(mx + nx * 0.1, my + ny * 0.1);
+            bool minus = Document.FloodFloorAt(mx - nx * 0.1, my - ny * 0.1);
+            if (plus || minus) slanted.Add((w, plus, minus));
+        }
+        var shapes = new WallShadowShapes(runs, slanted);
+        _wallShadowCache = (Document, print, shapes);
+        return shapes;
+    }
+
+    private void DrawWallShadow(DrawingContext ctx, Point topLeft, Point bottomRight)
+    {
+        _wallShadowPeak = null;
+        int pct = Math.Clamp(Settings.WallShadow, 0, AppSettings.MaxWallShadow);
+        if (pct <= 0) return;
+        int alpha = Math.Clamp(pct * 255 / 100, 1, 255);
+        var (down, up, right, left, peak) = WallShadowBrushes(alpha);
+        _wallShadowPeak = peak;
+        double reach = Math.Min(_scale * WallShadowReach, WallShadowMaxPx);
+        double half = WallWidth / 2; // the shadow starts at the wall's edge
+        var shapes = WallShadowShapesNow();
+        foreach (var (kind, line, from, to) in shapes.Runs)
+        {
+            if (kind < 2)
+            {
+                if (line < topLeft.Y - 1 || line > bottomRight.Y + 1 || to < topLeft.X || from > bottomRight.X) continue;
+                var p0 = WorldToScreen(from, line);
+                double w = (to - from) * _scale;
+                if (kind == 0) ctx.FillRectangle(down, new Rect(p0.X, p0.Y + half, w, reach));
+                else ctx.FillRectangle(up, new Rect(p0.X, p0.Y - half - reach, w, reach));
+            }
+            else
+            {
+                if (line < topLeft.X - 1 || line > bottomRight.X + 1 || to < topLeft.Y || from > bottomRight.Y) continue;
+                var p0 = WorldToScreen(line, from);
+                double h = (to - from) * _scale;
+                if (kind == 2) ctx.FillRectangle(right, new Rect(p0.X + half, p0.Y, reach, h));
+                else ctx.FillRectangle(left, new Rect(p0.X - half - reach, p0.Y, reach, h));
+            }
+        }
+        // slanted walls: the same gradient, turned to the wall, on each side
+        // that is angled floor
+        foreach (var (w, plus, minus) in shapes.Slanted)
+        {
+            if (Math.Max(w.Ax, w.Bx) < topLeft.X || Math.Min(w.Ax, w.Bx) > bottomRight.X
+                || Math.Max(w.Ay, w.By) < topLeft.Y || Math.Min(w.Ay, w.By) > bottomRight.Y) continue;
+            double dx = w.Bx - w.Ax, dy = w.By - w.Ay;
+            var a = WorldToScreen(w.Ax, w.Ay);
+            double lenPx = Math.Sqrt(dx * dx + dy * dy) * _scale;
+            using (ctx.PushTransform(Matrix.CreateRotation(Math.Atan2(dy, dx)) * Matrix.CreateTranslation(a.X, a.Y)))
+            {
+                if (plus) ctx.FillRectangle(down, new Rect(0, half, lenPx, reach));
+                if (minus) ctx.FillRectangle(up, new Rect(0, -half - reach, lenPx, reach));
+            }
+        }
+    }
+
     private double WallWidth => Math.Clamp(Settings.WallThickness, AppSettings.MinWallThickness, AppSettings.MaxWallThickness);
 
     private Pen? _wallPenField; private int _wpR, _wpG, _wpB; private double _wpW;
@@ -1073,6 +1240,8 @@ public sealed partial class MapCanvas : Control
         // objects sit on the floor, under walls, doors, labels and pawns
         DrawObjects(ctx, topLeft, bottomRight);
 
+        DrawWallShadow(ctx, topLeft, bottomRight);
+
         // Walls, with door symbol where a door exists. Culled to the visible
         // window: a 100x100 room adds 400 perimeter walls, and the old loop
         // iterated every wall in the document on every frame, on-screen or not.
@@ -1121,14 +1290,16 @@ public sealed partial class MapCanvas : Control
             double gw = WallWidth + 1; // a pixel over the wall to cover its anti-aliased edge
             // a vertex door spans two edges, so the door wall gap stays on them
             double reach = _scale * (DoorLength / 2 + DoorWallGap);
-            ctx.FillRectangle(CellFill, k.Horizontal
+            var whole = k.Horizontal
                 ? new Rect(v.X - reach, v.Y - gw / 2, reach * 2, gw)
-                : new Rect(v.X - gw / 2, v.Y - reach, gw, reach * 2));
+                : new Rect(v.X - gw / 2, v.Y - reach, gw, reach * 2);
+            ctx.FillRectangle(CellFill, whole);
             double gap = _scale * DoorLength;
             var gapRect = k.Horizontal
                 ? new Rect(v.X - gap / 2, v.Y - gw / 2, gap, gw)
                 : new Rect(v.X - gw / 2, v.Y - gap / 2, gw, gap);
             ctx.FillRectangle(GapFill(d.State), gapRect);
+            ShadeDoorGap(ctx, whole, gapRect, k.Horizontal);
             DrawDoorGlyph(ctx, v, k.Horizontal ? 0 : Math.PI / 2, DoorBrush(d.Type), d.State);
         }
 
@@ -2665,20 +2836,23 @@ public sealed partial class MapCanvas : Control
         bool horizontal = Math.Abs(b.Y - a.Y) < 0.001;
         double gap = _scale * DoorLength; // wall gap where the door sits
         double gw = WallWidth + 1; // a pixel over the wall to cover its anti-aliased edge
+        var gapRect = horizontal
+            ? new Rect(mid.X - gap / 2, mid.Y - gw / 2, gap, gw)
+            : new Rect(mid.X - gw / 2, mid.Y - gap / 2, gw, gap);
+        var whole = gapRect;
         if (DoorWallGap > 0)
         {
             // the extra gap past the glyph shows floor whatever the door state
             int x = e.Cell.X, y = e.Cell.Y;
             double lo = _scale * (horizontal ? GapReach(e, x, y, true) : GapReach(e, x + 1, y, true));
             double hi = _scale * (horizontal ? GapReach(e, x + 1, y, false) : GapReach(e, x + 1, y + 1, false));
-            ctx.FillRectangle(CellFill, horizontal
+            whole = horizontal
                 ? new Rect(mid.X - lo, mid.Y - gw / 2, lo + hi, gw)
-                : new Rect(mid.X - gw / 2, mid.Y - lo, gw, lo + hi));
+                : new Rect(mid.X - gw / 2, mid.Y - lo, gw, lo + hi);
+            ctx.FillRectangle(CellFill, whole);
         }
-        var gapRect = horizontal
-            ? new Rect(mid.X - gap / 2, mid.Y - gw / 2, gap, gw)
-            : new Rect(mid.X - gw / 2, mid.Y - gap / 2, gw, gap);
         ctx.FillRectangle(GapFill(door.State), gapRect); // erase wall segment for the gap
+        ShadeDoorGap(ctx, whole, gapRect, horizontal);
         DrawDoorGlyph(ctx, mid, horizontal ? 0 : Math.PI / 2, DoorBrush(door.Type), door.State);
     }
 

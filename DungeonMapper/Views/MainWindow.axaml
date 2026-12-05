@@ -294,6 +294,16 @@
                                                     <TextBox x:Name="SetWallThickness" Grid.Column="2" Classes="field number" />
                                                     <Button x:Name="ResetWallThickness" Grid.Column="3" Classes="btn quiet" Content="reset" />
                                                 </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="a soft shadow on the floor along the walls, so rooms look sunk below them. percent, 0 to 100. 0 is off.">
+                                                        <TextBlock Classes="body" Text="wall shadow" />
+                                                        <TextBlock x:Name="SetWallShadowError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetWallShadowSlider" Grid.Column="1" Width="110" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetWallShadow" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetWallShadow" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
                                         </Border>
                                         <TextBlock Classes="section" Text="grid" />

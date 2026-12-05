@@ -1280,6 +1280,55 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     h2.Dispose();
 }
 
+// --- wall shadow (user, Dec 5): a soft shadow on the floor along the walls,
+// strength as a setting, 0 off; the void stays flat. screen = (world + 1) * 40 ---
+{
+    var a = new AppSettings();
+    Check(a.WallShadow == 30 && AppSettings.ParseImport("{\"wall_shadow\": 400}")!.WallShadow == AppSettings.MaxWallShadow
+        && a.ExportJson().Contains("\"wall_shadow\""), "wall shadow: 30 by default, an import clamps it to 100, exported with the settings");
+    var bare = new CanvasHarness();
+    bare.Doc.Walls[EdgeKey.Normalize(new CellKey(0, 0), Side.North)] = true;
+    bool drew = true;
+    try { bare.Canvas.Settings.WallShadow = 100; bare.Render(); } catch { drew = false; }
+    bare.Canvas.Settings.WallShadow = 30;
+    Check(drew, "wall shadow: walls with no floor at all still draw");
+    var h = new CanvasHarness();
+    h.Doc.AddRoom(0, 0, 3, 3);
+    (byte r, byte g, byte b, byte a) Px(int pct, int x, int y) { h.Canvas.Settings.WallShadow = pct; return h.PixelAt(h.Render(), x, y); }
+    int Sum((byte r, byte g, byte b, byte a) p) => p.r + p.g + p.b;
+    var nearOff = Px(0, 46, 120); var nearOn = Px(100, 46, 120);
+    var midOff = Px(0, 120, 120); var midOn = Px(100, 120, 120);
+    var voidOff = Px(0, 30, 120); var voidOn = Px(100, 30, 120);
+    var nearLow = Px(30, 46, 120);
+    Check(Sum(nearOn) < Sum(nearLow) && Sum(nearLow) < Sum(nearOff), $"wall shadow: floor by a wall darkens, more at a higher strength ({Sum(nearOff)}, {Sum(nearLow)}, {Sum(nearOn)})");
+    Check(Sum(midOn) == Sum(midOff) && Sum(voidOn) == Sum(voidOff), "wall shadow: the middle of the room and the void outside are untouched");
+    // a polygon floor (flood region) is shaded too, once: the cells under it
+    // do not shade twice. triangle (0,0)-(6,0)-(0,6), screen = (world + 1) * 40
+    var tri = new CanvasHarness();
+    tri.Doc.AddPolygon(new List<(int, int)> { (0, 0), (6, 0), (0, 6) });
+    (byte r, byte g, byte b, byte a) TPx(int pct, int x, int y) { tri.Canvas.Settings.WallShadow = pct; return tri.PixelAt(tri.Render(), x, y); }
+    var topOff = TPx(0, 140, 46); var topOn = TPx(100, 140, 46); // by the top wall, over a whole cell
+    var diagOff = TPx(0, 172, 136); var diagOn = TPx(100, 172, 136); // world (3.3, 2.4), a fifth of a cell from the slanted wall
+    Check(Sum(diagOn) < Sum(diagOff) && Sum(topOn) < Sum(topOff), $"wall shadow: a polygon room is shaded along straight and slanted walls ({Sum(diagOff)} to {Sum(diagOn)})");
+    Check(Sum(topOn) >= Sum(nearOn) - 20, $"wall shadow: floor under both a polygon and its cells is shaded once, no darker than a plain room ({Sum(topOn)} vs {Sum(nearOn)})");
+    tri.Canvas.Settings.WallShadow = 30;
+    // the door wall gap (painted floor color) gets the shadow back, the door
+    // glyph is drawn over it. door on x = 4, y 1 to 2; glyph y 1.125 to 1.875,
+    // the extra gap reaches past it. screen (200, 80) = world (4, 1)
+    var dh = new CanvasHarness();
+    dh.Doc.AddRoom(0, 0, 3, 3);
+    dh.Doc.AddRoom(4, 0, 7, 3);
+    dh.Doc.Doors[EdgeKey.Normalize(new CellKey(3, 1), Side.East)] = new Door { Type = CampaignPresets.StandardDoor, State = DoorState.Open };
+    dh.Canvas.Settings.DoorWallGap = 30;
+    (byte r, byte g, byte b, byte a) DPx(int pct, int x, int y) { dh.Canvas.Settings.WallShadow = pct; return dh.PixelAt(dh.Render(), x, y); }
+    var gapOff = DPx(0, 200, 80); var gapOn = DPx(100, 200, 80);
+    var glyphOff = DPx(0, 200, 100); var glyphOn = DPx(100, 200, 100);
+    Check(gapOff == glyphOff && Sum(gapOn) < Sum(gapOff) - 60, $"wall shadow: the door wall gap is shaded like the floor beside it ({Sum(gapOff)} to {Sum(gapOn)})");
+    Check(glyphOn == glyphOff, $"wall shadow: the open door's own spot is not shaded ({glyphOff} / {glyphOn})");
+    dh.Canvas.Settings.WallShadow = 30; dh.Canvas.Settings.DoorWallGap = 0;
+    h.Canvas.Settings.WallShadow = 30;
+}
+
 // --- polygon rooms: plain walls, cells and a flood floor. exact floor geometry, erase, move, rotate, json ---
 {
     var d = new MapDocument();
@@ -1296,6 +1345,7 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     // (exact geometry), the outside pixel must not. Screen = (world + 1) * 40.
     var h = new CanvasHarness();
     h.Doc.AddPolygon(new List<(int, int)> { (0, 0), (4, 0), (0, 4) });
+    h.Canvas.Settings.WallShadow = 0; // exact floor colors: no wall shadow
     var bmp = h.Render();
     var floor = h.PixelAt(bmp, 60, 60);    // cell (0,0) center, fully inside
     var sliver = h.PixelAt(bmp, 184, 52);  // inside the clipped sliver of cell (3,0)
@@ -3026,6 +3076,7 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
 {
     // a long wall between two rooms with a door in the middle (edge x=4..5 at y=3)
     var h = new CanvasHarness();
+    h.Canvas.Settings.WallShadow = 0; // exact floor color in the gap: no wall shadow
     h.Doc.AddRoom(0, 0, 9, 2);
     h.Doc.AddRoom(0, 3, 9, 5);
     h.Doc.TryPlaceDoor(new EdgeKey(new CellKey(4, 3), Side.North), "standard", "open", out _);
