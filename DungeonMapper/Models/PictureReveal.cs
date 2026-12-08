@@ -195,6 +195,47 @@ public sealed class RevealMask
     }
 }
 
+/// a prepared region on a picture map (upgrade.md step 5b): a named outline in
+/// picture pixels, traced ahead of play and revealed or hidden in one go.
+/// Its visibility is not stored: it is read from the reveal shapes
+public sealed class RevealRegion
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public List<Pt> Ring { get; set; } = new();
+
+    public bool Contains(Pt p) => Ring.Count >= 3 && Geo.InPolygon(Ring, p);
+    public RectD Bounds => RectD.Around(Ring);
+    public RevealOp ToOp(RevealMode m) => RevealOp.Polygon(m, Ring);
+    public RevealRegion Copy() => new() { Id = Id, Name = Name, Ring = Ring.ToList() };
+
+    /// up to n x n sample points inside the outline (cell centers of a lattice over its box)
+    public IEnumerable<Pt> Samples(int n = 16)
+    {
+        var b = Bounds;
+        if (b.IsEmpty) yield break;
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+            {
+                var p = new Pt(b.X + (i + 0.5) * b.W / n, b.Y + (j + 0.5) * b.H / n);
+                if (Contains(p)) yield return p;
+            }
+    }
+}
+
+public enum RegionShown { Hidden, Partly, Shown }
+
+public static class RegionState
+{
+    /// how much of the region players see, from sample points
+    public static RegionShown Of(RevealRegion r, RevealMask mask)
+    {
+        int shown = 0, total = 0;
+        foreach (var p in r.Samples()) { total++; if (mask.IsRevealed(p)) shown++; }
+        return total == 0 || shown == 0 ? RegionShown.Hidden : shown == total ? RegionShown.Shown : RegionShown.Partly;
+    }
+}
+
 /// Draws reveal ops with skia: the DM's hidden-area overlay (and, in step 6,
 /// the players' masked tiles).
 public static class RevealRaster

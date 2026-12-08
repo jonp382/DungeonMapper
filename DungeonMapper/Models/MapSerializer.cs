@@ -44,6 +44,16 @@ public sealed class MapFileDto
     [JsonPropertyName("picture")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PictureDto? Picture { get; set; }
     // a picture map's reveal shapes, in order (Models/PictureReveal.cs). absent = nothing revealed
     [JsonPropertyName("picture_reveal")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<RevealOpDto>? PictureReveal { get; set; }
+    // a picture map's prepared regions. absent = none
+    [JsonPropertyName("picture_regions")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<RevealRegionDto>? PictureRegions { get; set; }
+}
+
+/// a prepared region: id, name, outline as a flat x,y list in picture pixels
+public sealed class RevealRegionDto
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("points")] public List<double> Points { get; set; } = new();
 }
 
 /// one reveal shape: mode "reveal" / "hide", shape name, points as a flat
@@ -880,6 +890,13 @@ public static class MapSerializer
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
         dto.CombatTurn = doc.CombatTurn;
+        if (doc.PictureRegions.Count > 0)
+            dto.PictureRegions = doc.PictureRegions.Select(r => new RevealRegionDto
+            {
+                Id = r.Id,
+                Name = r.Name,
+                Points = r.Ring.SelectMany(p => new[] { p.X, p.Y }).ToList(),
+            }).ToList();
         if (doc.PictureReveal.Ops.Count > 0)
             dto.PictureReveal = doc.PictureReveal.Ops.Select(o => new RevealOpDto
             {
@@ -936,6 +953,15 @@ public static class MapSerializer
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
         doc.CombatTurn = Math.Max(0, dto.CombatTurn);
+        foreach (var rd in dto.PictureRegions ?? new())
+        {
+            var reg = new RevealRegion { Name = rd.Name ?? "" };
+            if (!string.IsNullOrWhiteSpace(rd.Id)) reg.Id = rd.Id;
+            var pts = rd.Points ?? new();
+            for (int i = 0; i + 1 < pts.Count; i += 2)
+                if (double.IsFinite(pts[i]) && double.IsFinite(pts[i + 1])) reg.Ring.Add(new Pt(pts[i], pts[i + 1]));
+            if (reg.Ring.Count >= 3 && doc.PictureRegions.All(r => r.Id != reg.Id)) doc.PictureRegions.Add(reg);
+        }
         foreach (var o in dto.PictureReveal ?? new())
         {
             if (!Enum.TryParse<RevealOpShape>(o.Shape, ignoreCase: true, out var shape)) continue;

@@ -61,15 +61,17 @@ public partial class MainWindow
             "action");
         if (cells && picture)
         {
-            ToolPanel.AddChips(new[] { "box", "circle", "polygon", "brush" }, Canvas.PictureShape.ToString().ToLowerInvariant(),
+            ToolPanel.AddChips(new[] { "box", "circle", "polygon", "brush", "region" }, Canvas.PictureShape.ToString().ToLowerInvariant(),
                 v =>
                 {
-                    Canvas.PictureShape = v switch { "circle" => PictureRevealShape.Circle, "polygon" => PictureRevealShape.Polygon, "brush" => PictureRevealShape.Brush, _ => PictureRevealShape.Box };
+                    Canvas.PictureShape = v switch { "circle" => PictureRevealShape.Circle, "polygon" => PictureRevealShape.Polygon, "brush" => PictureRevealShape.Brush, "region" => PictureRevealShape.Region, _ => PictureRevealShape.Box };
                     BuildRevealPanel(); Canvas.Refresh(); FocusCanvas();
                 },
                 "shape");
             ToolPanel.AddCheck("snap to the grid", Canvas.SnapReveal, v => { Canvas.SnapReveal = v; Canvas.Refresh(); FocusCanvas(); },
                 "shapes follow the grid. hold Alt to do the opposite for one shape.");
+            if (Canvas.PictureShape == PictureRevealShape.Region)
+                ToolPanel.AddHint("click corners to trace a new region, click the first one or press enter to finish. click a region to open it.");
             if (Canvas.PictureShape == PictureRevealShape.Brush)
                 _brushSlider = ToolPanel.AddSlider("brush size (cells, shift+scroll)", 0.25, MapCanvas.MaxBrushCells, 0.25, Canvas.BrushCells, v =>
                 {

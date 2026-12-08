@@ -26,6 +26,7 @@ public partial class MainWindow
         // and the label resize handles to an open label view
         if (Canvas.SelectedLabel is not null) { Canvas.SelectedLabel = null; Canvas.Refresh(); }
         if (Canvas.SelectedImageId is not null) { Canvas.SelectedImageId = null; Canvas.Refresh(); }
+        if (Canvas.SelectedPictureRegionId is not null) { Canvas.SelectedPictureRegionId = null; Canvas.Refresh(); }
         _imageViewId = null;
         switch (mode)
         {

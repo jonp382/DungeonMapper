@@ -10,7 +10,7 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Controls;
 
-public enum PictureRevealShape { Box, Circle, Polygon, Brush }
+public enum PictureRevealShape { Box, Circle, Polygon, Brush, Region }
 
 // the reveal tool on a picture map (agent/upgrade.md step 5, from ImageMapper).
 // "picture" takes the place of "cells": every finished shape is one RevealOp
@@ -23,6 +23,11 @@ public enum PictureRevealShape { Box, Circle, Polygon, Brush }
 //  - polygon: corners on grid crossings. click the first point, double click
 //    or Enter to finish, Backspace drops the last point, Esc cancels
 //  - brush: whole n x n cell blocks (free: a round stroke). shift+scroll sizes it
+//  - region (5b, user Dec 8): traces a polygon like the polygon shape, which
+//    becomes a prepared region instead of revealing anything. A click on a
+//    region opens its view (name, visible to players). With the reveal tool,
+//    regions are outlined and named on the map and the hovered one is filled;
+//    a right click gives its menu. No list of regions anywhere (user)
 // hidden parts of the picture are dimmed with the dim settings, only while
 // the reveal tool is picked (user, Dec 7).
 public sealed partial class MapCanvas
@@ -57,6 +62,28 @@ public sealed partial class MapCanvas
     private int BrushN => Math.Max(1, (int)Math.Round(BrushCells));
 
     public bool PicturePolygonOpen => _picPoly.Count > 0;
+
+    /// a click on a prepared region (region shape, or the select tool on an empty cell)
+    public event Action<RevealRegion>? PictureRegionRequested;
+    /// the region whose view is open: drawn highlighted in every tool
+    public string? SelectedPictureRegionId { get; set; }
+    /// the region under the cursor (reveal tool), filled on the map
+    public RevealRegion? HoveredPictureRegion =>
+        PictureRevealing && _picHover is { } h && _picPoly.Count == 0 ? Document.PictureRegionAt(h) : null;
+
+    /// the prepared region under a world point on a picture map, or null
+    public RevealRegion? PictureRegionAtWorld(Point world) =>
+        Document.Backdrop is { } b ? Document.PictureRegionAt(b.ToPicture(world.X, world.Y)) : null;
+
+    /// reveal or hide a prepared region: one undo step
+    public void ApplyPictureRegion(RevealRegion r, bool show)
+    {
+        Document.PictureReveal.Add(r.ToOp(show ? RevealMode.Reveal : RevealMode.Hide));
+        Status($"{(show ? "revealed" : "hid")} {r.Name}");
+        Commit();
+        RevealChanged?.Invoke();
+        InvalidateVisual();
+    }
 
     public void StepBrush(int dir)
     {
@@ -100,7 +127,13 @@ public sealed partial class MapCanvas
                 else _picStroke = new List<Pt> { p };
                 e.Pointer.Capture(this);
                 break;
+            case PictureRevealShape.Region when _picPoly.Count == 0 && Document.PictureRegionAt(p) is { } hit:
+                SelectedPictureRegionId = hit.Id;
+                PictureRegionRequested?.Invoke(hit);
+                InvalidateVisual();
+                return true;
             case PictureRevealShape.Polygon:
+            case PictureRevealShape.Region:
             {
                 var q = _picSnap ? b.NearestCrossing(p) : p;
                 var first = _picPoly.Count > 0 ? PicScreen(b, _picPoly[0]) : default;
@@ -164,7 +197,7 @@ public sealed partial class MapCanvas
             AddRevealOp(RevealOp.Stroke(_picMode, s, BrushPx(b)), "brush");
             return true;
         }
-        if (_picFrom is not { } from) return PictureShape == PictureRevealShape.Polygon;
+        if (_picFrom is not { } from) return PictureShape is PictureRevealShape.Polygon or PictureRevealShape.Region;
         _picFrom = null;
         e.Pointer.Capture(null);
         var d = screen - _picFromScreen;
@@ -198,7 +231,18 @@ public sealed partial class MapCanvas
         if (_picPoly.Count < 3) { Status("a polygon needs at least 3 points", StatusKind.Warning); return; }
         var ring = _picPoly.ToList();
         _picPoly.Clear();
-        AddRevealOp(RevealOp.Polygon(_picMode, ring), "polygon");
+        if (PictureShape == PictureRevealShape.Region)
+        {
+            int n = 1;
+            while (Document.PictureRegions.Any(r => r.Name == $"region {n}")) n++;
+            var reg = new RevealRegion { Name = $"region {n}", Ring = ring };
+            Document.PictureRegions.Add(reg);
+            Status($"traced {reg.Name}");
+            Commit();
+            SelectedPictureRegionId = reg.Id;
+            PictureRegionRequested?.Invoke(reg);
+        }
+        else AddRevealOp(RevealOp.Polygon(_picMode, ring), "polygon");
         InvalidateVisual();
     }
 
@@ -276,6 +320,42 @@ public sealed partial class MapCanvas
         return wb;
     }
 
+    private static readonly Color RegionColor = Color.FromRgb(236, 90, 220);
+    private static readonly IPen RegionPen = new Pen(new SolidColorBrush(RegionColor), 1.5, new DashStyle(new double[] { 4, 3 }, 0));
+    private static readonly IPen RegionSelectedPen = new Pen(new SolidColorBrush(RegionColor), 3);
+    private static readonly IBrush RegionHoverFill = new SolidColorBrush(Color.FromArgb(60, 236, 90, 220));
+    private static readonly IBrush RegionNameBack = new SolidColorBrush(Color.FromArgb(170, 20, 20, 24));
+
+    /// prepared regions: every outline and name with the reveal tool (picture
+    /// target), the hovered one filled; in any tool the open one stands out
+    private void DrawPictureRegions(DrawingContext ctx)
+    {
+        if (Document.Backdrop is not { } b || Document.PictureRegions.Count == 0) return;
+        bool all = PictureRevealing;
+        var hover = HoveredPictureRegion;
+        foreach (var r in Document.PictureRegions)
+        {
+            bool selected = r.Id == SelectedPictureRegionId;
+            if (!all && !selected) continue;
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(PicScreen(b, r.Ring[0]), true);
+                foreach (var p in r.Ring.Skip(1)) g.LineTo(PicScreen(b, p));
+                g.EndFigure(true);
+            }
+            ctx.DrawGeometry(ReferenceEquals(r, hover) ? RegionHoverFill : null, selected ? RegionSelectedPen : RegionPen, geo);
+            if (!all || string.IsNullOrEmpty(r.Name)) continue;
+            var t = new FormattedText(r.Name, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                Typeface.Default, 12, Brushes.White);
+            var bx = r.Bounds;
+            var c = PicScreen(b, new Pt(bx.X + bx.W / 2, bx.Y + bx.H / 2));
+            var back = new Rect(c.X - t.Width / 2 - 4, c.Y - t.Height / 2 - 1, t.Width + 8, t.Height + 2);
+            ctx.DrawRectangle(RegionNameBack, null, back, 3, 3);
+            ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2));
+        }
+    }
+
     private static readonly IBrush PicRevealFill = new SolidColorBrush(Color.FromArgb(70, 120, 220, 140));
     private static readonly IBrush PicHideFill = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0));
     private static readonly IPen PicRevealPen = new Pen(new SolidColorBrush(Color.FromRgb(120, 220, 140)), 2);
@@ -290,6 +370,8 @@ public sealed partial class MapCanvas
         bool snap = _picFrom is not null || _picStroke is not null || _picBrushCells is not null ? _picSnap : SnapNow;
         var fill = mode == RevealMode.Reveal ? PicRevealFill : PicHideFill;
         var pen = mode == RevealMode.Reveal ? PicRevealPen : PicHidePen;
+        // tracing a region reveals nothing: drawn in the region color
+        if (PictureShape == PictureRevealShape.Region) pen = RegionSelectedPen;
 
         if (_picFrom is { } from)
         {
@@ -345,7 +427,7 @@ public sealed partial class MapCanvas
                 ctx.DrawEllipse(null, pen, PicScreen(b, hv), r, r);
             }
         }
-        else if (PictureShape == PictureRevealShape.Polygon && snap)
+        else if (PictureShape is PictureRevealShape.Polygon or PictureRevealShape.Region && snap && HoveredPictureRegion is null)
             ctx.DrawEllipse(pen.Brush, null, PicScreen(b, b.NearestCrossing(hv)), 3.5, 3.5);
     }
 }

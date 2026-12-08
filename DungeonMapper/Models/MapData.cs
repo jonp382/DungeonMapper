@@ -282,6 +282,17 @@ public sealed partial class MapDocument
     /// a picture map's revealed area: shapes in picture pixels (Models/PictureReveal.cs)
     public RevealMask PictureReveal { get; } = new();
 
+    /// a picture map's prepared regions (named outlines in picture pixels)
+    public List<RevealRegion> PictureRegions { get; private set; } = new();
+
+    /// the topmost (last traced) region over a picture pixel, or null
+    public RevealRegion? PictureRegionAt(Pt p)
+    {
+        for (int i = PictureRegions.Count - 1; i >= 0; i--)
+            if (PictureRegions[i].Contains(p)) return PictureRegions[i];
+        return null;
+    }
+
     /// the topmost object covering the cell, null when none
     public MapObject? ObjectAt(CellKey c)
     {
@@ -1864,6 +1875,7 @@ public sealed partial class MapDocument
         CombatTurn = other.CombatTurn;
         Backdrop = other.Backdrop?.Copy();
         PictureReveal.CopyFrom(other.PictureReveal);
+        PictureRegions = other.PictureRegions.Select(r => r.Copy()).ToList();
     }
 
     /// Removes all content in the rectangle [x0,y0]-[x1,y1]: cells, stairs,

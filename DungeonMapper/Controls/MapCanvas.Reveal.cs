@@ -196,10 +196,11 @@ public sealed partial class MapCanvas
 
     private void DrawRevealOverlay(DrawingContext ctx)
     {
-        if (Mode != ToolMode.Reveal) return;
+        if (Mode != ToolMode.Reveal) { DrawPictureRegions(ctx); return; }
 
-        // a picture map: the hidden parts of the picture, dimmed
+        // a picture map: the hidden parts of the picture, dimmed, and its regions
         if (Document.Backdrop is { } pb) DrawPictureHidden(ctx, pb);
+        DrawPictureRegions(ctx);
 
         // unrevealed floor, dimmed with the dim settings
         var hidden = Document.FloorCells().Where(c => !Document.Revealed.Contains(c));

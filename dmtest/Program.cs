@@ -9240,5 +9240,115 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { w.Close(); }
 }
 
+// --- prepared regions on picture maps (upgrade.md step 5b, Dec 8) ---
+{
+    var gdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = "x", Width = 300, Height = 200 } };
+    var reg = new RevealRegion { Name = "hall", Ring = { new Pt(0, 0), new Pt(200, 0), new Pt(200, 100), new Pt(0, 100) } };
+    gdoc.PictureRegions.Add(reg);
+    Check(RegionState.Of(reg, gdoc.PictureReveal) == RegionShown.Hidden, "regions: a new region is hidden");
+    gdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(100, 100)));
+    Check(RegionState.Of(reg, gdoc.PictureReveal) == RegionShown.Partly, "regions: half revealed is partly");
+    gdoc.PictureReveal.Add(reg.ToOp(RevealMode.Reveal));
+    Check(RegionState.Of(reg, gdoc.PictureReveal) == RegionShown.Shown, "regions: revealing the region shows all of it");
+    var gback = MapSerializer.FromJson(MapSerializer.ToJson(gdoc));
+    Check(gback.PictureRegions.Count == 1 && gback.PictureRegions[0].Name == "hall" && gback.PictureRegions[0].Id == reg.Id && gback.PictureRegions[0].Ring.Count == 4,
+        "regions: round trip through json");
+    Check(!MapSerializer.ToJson(new MapDocument()).Contains("picture_regions"), "regions: a map without regions writes no field");
+    var gcopy = new MapDocument();
+    gcopy.ApplyFrom(gback);
+    gback.PictureRegions[0].Name = "changed";
+    Check(gcopy.PictureRegions.Count == 1 && gcopy.PictureRegions[0].Name == "hall", "regions: undo restore copies them");
+
+    using var gpng = new SkiaSharp.SKBitmap(300, 200);
+    using (var c = new SkiaSharp.SKCanvas(gpng)) c.Clear(new SkiaSharp.SKColor(240, 240, 240));
+    using var gimg = SkiaSharp.SKImage.FromBitmap(gpng);
+    var gpic = PicturePool.Add(gimg.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(), ".png")!;
+    using (var h = new CanvasHarness())
+    {
+        h.Doc.Backdrop = new MapBackdrop { Hash = gpic.Hash, Width = 300, Height = 200 };
+        h.Canvas.Mode = ToolMode.Reveal;
+        h.Canvas.PictureShape = PictureRevealShape.Region;
+        RevealRegion? opened = null;
+        h.Canvas.PictureRegionRequested += r => opened = r;
+        h.ClickW(0.1, 0.1);
+        h.ClickW(1.9, 0.1);
+        h.ClickW(1.9, 1.1);
+        h.ClickW(0.1, 0.1); // the first corner again finishes it
+        Check(h.Doc.PictureRegions.Count == 1 && h.Doc.PictureRegions[0].Name == "region 1" && h.Doc.PictureRegions[0].Ring.Count == 3
+            && h.Doc.PictureReveal.Ops.Count == 0 && h.CommitCount == 1,
+            "regions: tracing makes a region (one step) and reveals nothing");
+        Check(opened == h.Doc.PictureRegions[0] && h.Canvas.SelectedPictureRegionId == opened!.Id, "regions: a new region opens its view");
+        opened = null;
+        h.ClickW(1.5, 0.3);
+        Check(opened == h.Doc.PictureRegions[0] && h.Doc.PictureRegions.Count == 1 && !h.Canvas.PicturePolygonOpen, "regions: a click on a region opens it");
+        h.MoveToAt(h.ScreenWorld(1.5, 0.3));
+        Check(h.Canvas.HoveredPictureRegion == h.Doc.PictureRegions[0], "regions: the hovered region is known");
+        h.MoveToAt(h.ScreenWorld(0.3, 1.8));
+        Check(h.Canvas.HoveredPictureRegion is null, "regions: off a region nothing is hovered");
+        h.Canvas.ApplyPictureRegion(h.Doc.PictureRegions[0], true);
+        Check(RegionState.Of(h.Doc.PictureRegions[0], h.Doc.PictureReveal) == RegionShown.Shown && h.CommitCount == 2, "regions: reveal a region, one step");
+        // drawn on the map with the reveal tool: outline in the region color
+        h.Canvas.SelectedPictureRegionId = null;
+        h.Render();
+        var rshot = h.Render();
+        // the long edge (off the grid lines, which the reveal tool draws while snapping)
+        var edge = h.PixelAt(rshot, (int)h.ScreenWorld(1.5, 0.75).X, (int)h.ScreenWorld(1.5, 0.75).Y);
+        Check(edge.r > 200 && edge.g < 160, $"regions: outlined with the reveal tool ({edge})");
+        // the select tool picks a region on an empty spot
+        h.Canvas.Mode = ToolMode.Select;
+        opened = null;
+        h.Click(1, 0);
+        Check(opened == h.Doc.PictureRegions[0], "regions: the select tool opens a region on an empty cell");
+        var noEdge = h.PixelAt(h.Render(), (int)h.ScreenWorld(1.5, 0.75).X, (int)h.ScreenWorld(1.5, 0.75).Y);
+        h.Canvas.SelectedPictureRegionId = null;
+        var plainEdge = h.PixelAt(h.Render(), (int)h.ScreenWorld(1.5, 0.75).X, (int)h.ScreenWorld(1.5, 0.75).Y);
+        Check(noEdge.r > 200 && noEdge.g < 160 && !(plainEdge.r > 200 && plainEdge.g < 160), $"regions: other tools draw only the open region ({noEdge}, {plainEdge})");
+    }
+
+    // the window: the view and the right click menu
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var canvas = (MapCanvas)t.GetField("Canvas", flags)!.GetValue(w)!;
+        var wproj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        var rdoc = wproj.Maps[0].Doc;
+        rdoc.Backdrop = new MapBackdrop { Hash = gpic.Hash, Width = 300, Height = 200 };
+        var region = new RevealRegion { Name = "crypt", Ring = { new Pt(0, 0), new Pt(200, 0), new Pt(200, 100), new Pt(0, 100) } };
+        rdoc.PictureRegions.Add(region);
+        t.GetMethod("SetTool", flags)!.Invoke(w, new object[] { ToolMode.Reveal });
+        t.GetMethod("OnContextRequested", flags)!.Invoke(w, new object[] { new Avalonia.Point(1.5, 0.5), new CellKey(1, 0) });
+        var menu = (Avalonia.Controls.MenuFlyout?)t.GetField("_contextMenu", flags)!.GetValue(w);
+        var heads = menu?.Items.OfType<Avalonia.Controls.MenuItem>().Select(m => m.Header as string).ToList() ?? new();
+        Check(heads.SequenceEqual(new[] { "crypt", "edit...", "reveal", "hide", "delete" }), $"regions: the right click menu ({string.Join(",", heads)})");
+        var hideItem = menu!.Items.OfType<Avalonia.Controls.MenuItem>().First(m => (string?)m.Header == "hide");
+        Check(!hideItem.IsEnabled, "regions: hide is off for a hidden region");
+        menu.Hide();
+        menu.Items.OfType<Avalonia.Controls.MenuItem>().First(m => (string?)m.Header == "reveal").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.MenuItem.ClickEvent));
+        Check(RegionState.Of(region, rdoc.PictureReveal) == RegionShown.Shown, "regions: reveal from the menu");
+        t.GetMethod("ShowPictureRegionConfig", flags)!.Invoke(w, new object[] { region });
+        var panel = (DungeonMapper.Views.ToolPanel)t.GetField("ToolPanel", flags)!.GetValue(w)!;
+        var texts = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel.Target).OfType<Avalonia.Controls.TextBlock>().Select(x => x.Text).ToList();
+        var nameBox = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel.Target).OfType<Avalonia.Controls.TextBox>().FirstOrDefault();
+        Check(panel.ItemView && nameBox?.Text == "crypt" && texts.Contains("players see all of it"), "regions: the view shows its name and state");
+        t.GetMethod("DeletePictureRegion", flags)!.Invoke(w, new object[] { region });
+        Check(rdoc.PictureRegions.Count == 0 && RegionState.Of(region, rdoc.PictureReveal) == RegionShown.Shown && !panel.ItemView,
+            "regions: delete removes the outline only");
+        t.GetMethod("DoUndo", flags)!.Invoke(w, null);
+        bool back = false;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!back && sw.ElapsedMilliseconds < 4000)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            back = ((MapProject)t.GetField("_project", flags)!.GetValue(w)!).Maps[0].Doc.PictureRegions.Count == 1;
+            if (!back) System.Threading.Thread.Sleep(20);
+        }
+        Check(back, "regions: undo brings a deleted region back");
+    }
+    catch (Exception ex) { Check(false, $"regions: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

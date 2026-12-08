@@ -2145,6 +2145,13 @@ public sealed partial class MapCanvas : Control
                 SelectedObjectId = obj.Id;
                 ObjectConfigRequested?.Invoke(obj);
             }
+            // a picture map's prepared region, when nothing else is there (user, Dec 8)
+            else if (PictureRegionAtWorld(world) is { } region)
+            {
+                SelectedPictureRegionId = region.Id;
+                PictureRegionRequested?.Invoke(region);
+                InvalidateVisual();
+            }
             else NothingClicked?.Invoke();
         }
     }

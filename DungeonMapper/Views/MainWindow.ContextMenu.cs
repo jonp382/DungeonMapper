@@ -67,6 +67,9 @@ public partial class MainWindow
             if (doc.ImageAt(cell) is { } i && PlayerImages.Editable(i)) list.Add(("image", () => ImageMenu(i)));
             return list;
         }
+        // a picture map's prepared region: on top with the reveal tool, else under everything
+        var region = Canvas.PictureRegionAtWorld(world);
+        if (region is not null && Canvas.Mode == ToolMode.Reveal) list.Add(("region", () => PictureRegionMenu(region)));
         if (_doc.Pawns.TryGetValue(cell, out var pawn)) list.Add(("pawn", () => PawnMenu(pawn)));
         if (Canvas.DoorAt(world) is { } door) list.Add(("door", () => DoorMenu(door)));
         // labels and images draw over objects
@@ -75,6 +78,7 @@ public partial class MainWindow
         if (_doc.ObjectAt(cell) is { } obj) list.Add(("object", () => ObjectMenu(obj)));
         if (_doc.Stairs.TryGetValue(cell, out var stair)) list.Add(("stair", () => StairMenu(cell, stair)));
         if (Canvas.WallAt(world) is { } wall) list.Add(("wall", () => WallMenu(wall)));
+        if (region is not null && Canvas.Mode != ToolMode.Reveal) list.Add(("region", () => PictureRegionMenu(region)));
         return list;
     }
 
