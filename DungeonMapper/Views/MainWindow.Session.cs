@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Sockets;
@@ -220,8 +221,45 @@ public partial class MainWindow
         var pkg = shown is null
             ? new PlayerPackage()
             : PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets);
+        if (shown?.Doc.Backdrop is { } b && pkg.Map.Backdrop is { } pb)
+        {
+            // a picture map: the masked tiles. built off the ui thread; while a
+            // build runs the timer waits, the next tick publishes the newest map
+            var key = (b.Hash, shown.Doc.PictureReveal.Version, shown.Doc.PictureReveal.Ops.Count, shown.Doc);
+            if (_tileResult is { } done && done.key.Equals(key))
+            {
+                pb.Tiles = done.tiles;
+                pb.TileData = done.data;
+            }
+            else
+            {
+                if (_tileBuild is not null) return;
+                var pic = PicturePool.Get(b.Hash);
+                var ops = shown.Doc.PictureReveal.Ops.Select(o => o.Copy()).ToList();
+                var builder = _tiles;
+                _tileBuild = Task.Run(() => pic is null ? (new List<TileRef>(), new Dictionary<string, byte[]>()) : builder.Build(pic, ops));
+                _tileBuild.ContinueWith(t => Dispatcher.UIThread.Post(() =>
+                {
+                    _tileBuild = null;
+                    if (t.IsCompletedSuccessfully) _tileResult = (key, t.Result.tiles, t.Result.data);
+                    else
+                    {
+                        // no tiles until the reveal changes, not a retry every tick
+                        _tileResult = (key, new List<TileRef>(), new Dictionary<string, byte[]>());
+                        SetStatus($"could not cut the picture for players: {t.Exception?.GetBaseException().Message}", StatusKind.Error);
+                    }
+                    PublishNow();
+                }));
+                return;
+            }
+        }
         if (_host.Publish(shown?.Name ?? "", pkg)) RefreshSessionUi();
     }
+
+    // picture maps: cuts the picture into masked tiles for players (one build at a time)
+    private readonly PlayerTiles _tiles = new();
+    private Task<(List<TileRef> tiles, Dictionary<string, byte[]> data)>? _tileBuild;
+    private ((string, int, int, MapDocument) key, List<TileRef> tiles, Dictionary<string, byte[]> data)? _tileResult;
 
     // a player moves, places, sets the status of or deploys Player pawns on
     // the map shown to players. checked again here against the real map and
@@ -560,7 +598,7 @@ public partial class MainWindow
         RefreshPlayerManage(editedBefore);
         if (map != _joinedMap) _fitOnNextState = true;
         _joinedMap = map;
-        if (_fitOnNextState && pkg.Map.Cells.Count + pkg.Map.FloodRegions.Count > 0) { Canvas.AutoFit(); _fitOnNextState = false; }
+        if (_fitOnNextState && (pkg.Map.Cells.Count + pkg.Map.FloodRegions.Count > 0 || pkg.Map.Backdrop?.Tiles?.Count > 0)) { Canvas.AutoFit(); _fitOnNextState = false; }
         RefreshSessionUi();
     }
 

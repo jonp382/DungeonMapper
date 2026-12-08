@@ -81,6 +81,7 @@ public sealed class SessionHost : IDisposable
         public required NetworkStream Stream;
         public string Name = "player";
         public readonly HashSet<string> Pictures = new(); // picture keys this player has
+        public HashSet<string> Tiles = new(); // picture map tile keys this player has
         public readonly SemaphoreSlim Lock = new(1, 1);
         public DateTime LastPing = DateTime.MinValue;
     }
@@ -117,6 +118,8 @@ public sealed class SessionHost : IDisposable
     private readonly List<Peer> _peers = new();
     private NetMessage? _state;
     private string? _stateKey;
+    // the encoded tiles the current state lists (key -> webp)
+    private Dictionary<string, byte[]> _tileData = new();
     private readonly object _gate = new();
 
     public List<string> Players { get { lock (_gate) return _peers.Select(p => p.Name).ToList(); } }
@@ -147,6 +150,7 @@ public sealed class SessionHost : IDisposable
         foreach (var p in peers) p.Client.Dispose();
         _state = null;
         _stateKey = null;
+        _tileData = new();
         if (peers.Count > 0) PlayersChanged?.Invoke();
     }
 
@@ -157,16 +161,19 @@ public sealed class SessionHost : IDisposable
     public bool Publish(string mapName, PlayerPackage package)
     {
         var msg = new NetMessage { Type = "state", MapName = mapName, Package = MapSerializer.PackageToWire(package) };
+        // tile keys are hashes of their bytes, so the state's json covers them
         string key = JsonSerializer.Serialize(msg, DmJson.Default.NetMessage);
+        var tiles = package.Map.Backdrop?.TileData is { } td ? new Dictionary<string, byte[]>(td) : new Dictionary<string, byte[]>();
         lock (_gate)
         {
             if (key == _stateKey) return false;
             _state = msg;
             _stateKey = key;
+            _tileData = tiles;
         }
         List<Peer> peers;
         lock (_gate) peers = _peers.ToList();
-        foreach (var p in peers) _ = Task.Run(() => SendState(p, msg));
+        foreach (var p in peers) _ = Task.Run(() => SendState(p, msg, tiles));
         return true;
     }
 
@@ -280,20 +287,39 @@ public sealed class SessionHost : IDisposable
         else if (m.Formation is { } f) FormationRequested?.Invoke(new FormationRequest { Name = from.Name, Formation = f, Peer = from });
     }
 
-    // a player gets only the pictures it does not have yet
-    private async Task SendState(Peer p, NetMessage full)
+    // a player gets only the pictures and tiles it does not have yet. the
+    // missing tiles go first (batched), then the state; afterwards the player
+    // holds exactly the state's tiles (the client forgets the same way)
+    private async Task SendState(Peer p, NetMessage full, Dictionary<string, byte[]> tileData)
     {
         await p.Lock.WaitAsync();
         try
         {
             var w = full.Package!;
+            var wanted = (w.Tiles ?? new()).Select(t => t.Key).ToHashSet();
+            var batch = new Dictionary<string, string>();
+            int size = 0;
+            foreach (var k in wanted)
+            {
+                if (p.Tiles.Contains(k) || !tileData.TryGetValue(k, out var bytes)) continue;
+                if (size > 0 && size + bytes.Length > NetProtocol.TileBatchBytes)
+                {
+                    await NetProtocol.WriteAsync(p.Stream, new NetMessage { Type = "tiles", TileData = batch });
+                    batch = new();
+                    size = 0;
+                }
+                batch[k] = Convert.ToBase64String(bytes);
+                size += bytes.Length;
+            }
+            if (batch.Count > 0) await NetProtocol.WriteAsync(p.Stream, new NetMessage { Type = "tiles", TileData = batch });
             var pics = (w.ObjectPictures ?? new()).Where(kv => !p.Pictures.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
             var msg = new NetMessage
             {
                 Type = "state", MapName = full.MapName,
-                Package = new PackageWire { Map = w.Map, PawnLibrary = w.PawnLibrary, ObjectTypes = w.ObjectTypes, ObjectPictures = pics, Presets = w.Presets, Formations = w.Formations },
+                Package = new PackageWire { Map = w.Map, PawnLibrary = w.PawnLibrary, ObjectTypes = w.ObjectTypes, ObjectPictures = pics, Presets = w.Presets, Formations = w.Formations, Tiles = w.Tiles, TileSize = w.TileSize },
             };
             await NetProtocol.WriteAsync(p.Stream, msg);
+            p.Tiles = wanted;
             foreach (var k in pics.Keys) p.Pictures.Add(k);
         }
         catch (Exception) { Drop(p); }
@@ -344,8 +370,9 @@ public sealed class SessionHost : IDisposable
             lock (_gate) _peers.Add(peer);
             PlayersChanged?.Invoke();
             NetMessage? state;
-            lock (_gate) state = _state;
-            if (state is not null) await SendState(peer, state);
+            Dictionary<string, byte[]> tiles;
+            lock (_gate) { state = _state; tiles = _tileData; }
+            if (state is not null) await SendState(peer, state, tiles);
             // players send pings, pawn and label requests; read until they leave
             while (await NetProtocol.ReadAsync(s, ct) is { } m)
             {

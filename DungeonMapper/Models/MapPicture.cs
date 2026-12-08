@@ -16,8 +16,14 @@ public sealed class MapBackdrop
 {
     public const double MinCellPx = 4, MaxCellPx = 1000, DefaultCellPx = 100;
 
-    /// PicturePool key
+    /// PicturePool key. empty in a player's copy: players never get the picture
     public string Hash { get; set; } = "";
+
+    // a player's copy only (step 6, never saved): the masked tiles to draw
+    // instead of the picture (Models/PlayerTiles.cs). null on the DM's maps
+    public List<TileRef>? Tiles { get; set; }
+    public int TileSize { get; set; } = PlayerTiles.DefaultTileSize;
+    public Dictionary<string, byte[]>? TileData { get; set; }
     public int Width { get; set; }
     public int Height { get; set; }
 

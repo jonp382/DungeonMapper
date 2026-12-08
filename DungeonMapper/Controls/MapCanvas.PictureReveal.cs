@@ -293,13 +293,19 @@ public sealed partial class MapCanvas
     private void DrawPictureHidden(DrawingContext ctx, MapBackdrop b)
     {
         byte alpha = (byte)Math.Clamp(Settings.DimOpacity * 255 / 100, 0, 255);
+        DrawPictureHidden(ctx, b, Document.PictureReveal, DimColor, alpha);
+    }
+
+    /// covers the hidden parts of the picture in a color (the dim with the
+    /// reveal tool; the background, fully, in the player view preview)
+    private void DrawPictureHidden(DrawingContext ctx, MapBackdrop b, RevealMask mask, Color dim, byte alpha)
+    {
         if (alpha == 0) return;
-        var dim = DimColor;
-        var key = (b.Hash + "|" + b.Width + "x" + b.Height, Document.PictureReveal.Version, Document.PictureReveal.Ops.Count, dim, (int)alpha);
+        var key = (b.Hash + "|" + b.Width + "x" + b.Height, mask.Version, mask.Ops.Count, dim, (int)alpha);
         if (_hiddenBmp is null || key != _hiddenKey)
         {
             _hiddenBmp?.Dispose();
-            var (sk, _) = RevealRaster.HiddenOverlay(b.Width, b.Height, Document.PictureReveal.Ops, new SkiaSharp.SKColor(dim.R, dim.G, dim.B, alpha));
+            var (sk, _) = RevealRaster.HiddenOverlay(b.Width, b.Height, mask.Ops, new SkiaSharp.SKColor(dim.R, dim.G, dim.B, alpha));
             using (sk) _hiddenBmp = ToAvalonia(sk);
             _hiddenKey = key;
         }

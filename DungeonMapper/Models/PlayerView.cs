@@ -35,6 +35,15 @@ public static class PlayerView
         var shown = new HashSet<CellKey>(doc.Revealed.Where(doc.IsFloorCell));
         var v = new MapDocument();
         foreach (var c in shown) v.Revealed.Add(c);
+        // a picture map: the grid and picture size go, never the picture (its
+        // hash included), the reveal shapes or the prepared regions. players
+        // get tiles (PlayerTiles). a cell whose center is revealed counts as
+        // shown for the items on it (as ImageMapper)
+        if (doc.Backdrop is { } b)
+        {
+            v.Backdrop = new MapBackdrop { Hash = "", Width = b.Width, Height = b.Height, CellPx = b.CellPx, OffsetX = b.OffsetX, OffsetY = b.OffsetY };
+            foreach (var c in PictureShownCells(doc, b)) shown.Add(c);
+        }
         v.CombatTurn = doc.CombatTurn; // players see the turn number
 
         foreach (var c in doc.Cells) if (shown.Contains(c)) v.Cells.Add(c);
@@ -132,6 +141,21 @@ public static class PlayerView
         var list = MapSerializer.LibraryFromDtos(MapSerializer.LibraryToDtos(tmp));
         foreach (var c in list) { c.Id = t.Id; c.Favorite = false; }
         return list;
+    }
+
+    /// the cells over the picture whose center is revealed
+    public static IEnumerable<CellKey> PictureShownCells(MapDocument doc, MapBackdrop b)
+    {
+        if (doc.PictureReveal.Ops.Count == 0) yield break;
+        var (wx, wy, ww, wh) = b.WorldRect;
+        int x0 = (int)Math.Floor(wx), y0 = (int)Math.Floor(wy), x1 = (int)Math.Ceiling(wx + ww), y1 = (int)Math.Ceiling(wy + wh);
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                var c = b.CellCenter(new CellKey(x, y));
+                if (c.X < 0 || c.Y < 0 || c.X > b.Width || c.Y > b.Height) continue;
+                if (doc.PictureReveal.IsRevealed(c)) yield return new CellKey(x, y);
+            }
     }
 
     private static bool AnyShown(HashSet<CellKey> shown, int x, int y, int w, int h)

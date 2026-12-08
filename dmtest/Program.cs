@@ -4545,6 +4545,22 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         // the publish timer does not tick in the headless test, so publish the way it does
         Call("PublishNow");
         Check(WaitFor(() => last?.Map.Cells.Count == 15), "session window: a change on the DM's map reaches the player");
+        // a picture map: the window cuts tiles off the ui thread and publishes them
+        using (var spng = new SkiaSharp.SKBitmap(600, 400))
+        {
+            using (var c = new SkiaSharp.SKCanvas(spng)) c.Clear(new SkiaSharp.SKColor(10, 200, 30));
+            using var simg = SkiaSharp.SKImage.FromBitmap(spng);
+            var spic = PicturePool.Add(simg.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(), ".png")!;
+            canvas.Document.Backdrop = new MapBackdrop { Hash = spic.Hash, Width = 600, Height = 400 };
+            canvas.Document.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(100, 100)));
+            Call("PublishNow");
+            Check(WaitFor(() => last?.Map.Backdrop?.Tiles?.Count == 1 && last.Map.Backdrop.TileData?.Count == 1 && last.Map.Backdrop.Hash == ""),
+                "session window: a picture map's tiles reach the player");
+            canvas.Document.PictureReveal.Add(RevealOp.All(RevealMode.Hide));
+            Call("PublishNow");
+            Check(WaitFor(() => last?.Map.Backdrop?.Tiles?.Count == 0), "session window: hiding it all takes the tiles back");
+            canvas.Document.Backdrop = null;
+        }
         client.Dispose();
         step = "stop hosting"; Call("StopHosting");
         Check(Field("_host") is null, "session window: hosting stops");
@@ -8816,7 +8832,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var copy = new MapDocument();
         copy.ApplyFrom(back);
         Check(copy.Backdrop is not null && copy.Backdrop != back.Backdrop && copy.Backdrop.Hash == pic.Hash, "picture maps: undo restore copies the backdrop");
-        Check(PlayerView.Build(pdoc).Backdrop is null, "picture maps: players are not sent the picture (yet)");
+        Check(PlayerView.Build(pdoc).Backdrop is { Hash: "" }, "picture maps: players are never sent the picture or its hash");
 
         // saved into the .map: pictures/<hash>.png, stored, byte for byte
         var proj = new MapProject();
@@ -9348,6 +9364,138 @@ try { Directory.Delete(imgDir, true); } catch { }
     }
     catch (Exception ex) { Check(false, $"regions: window test failed: {(ex.InnerException ?? ex)}"); }
     finally { w.Close(); }
+}
+
+// --- players on picture maps: masked tiles (upgrade.md step 6, Dec 8) ---
+{
+    bool WaitFor(Func<bool> cond, int ms = 6000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            if (cond()) return true;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            System.Threading.Thread.Sleep(20);
+        }
+        return cond();
+    }
+    // a 1200 x 700 picture in one loud color, 100 px cells
+    using var tpng = new SkiaSharp.SKBitmap(1200, 700);
+    using (var c = new SkiaSharp.SKCanvas(tpng)) c.Clear(new SkiaSharp.SKColor(200, 30, 40));
+    using var timg = SkiaSharp.SKImage.FromBitmap(tpng);
+    var tpic = PicturePool.Add(timg.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(), ".png")!;
+    var tdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = tpic.Hash, Width = 1200, Height = 700 } };
+
+    using var tiles = new PlayerTiles();
+    var (none, noneData) = tiles.Build(tpic, tdoc.PictureReveal.Ops);
+    Check(none.Count == 0 && noneData.Count == 0, "tiles: nothing revealed, no tiles");
+    tdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(300, 300)));
+    var (one, oneData) = tiles.Build(tpic, tdoc.PictureReveal.Ops);
+    Check(one.Count == 1 && one[0].Tx == 0 && one[0].Ty == 0 && oneData.Count == 1, "tiles: only the tile with revealed pixels is made");
+    using (var t0 = SkiaSharp.SKBitmap.Decode(oneData[one[0].Key]))
+    {
+        var inside = t0.GetPixel(150, 150);
+        int leaked = 0;
+        for (int y = 0; y < t0.Height; y++)
+            for (int x = 0; x < t0.Width; x++)
+            {
+                if (x < 304 && y < 304) continue; // the revealed box and its soft edge
+                var px = t0.GetPixel(x, y);
+                if (px.Alpha != 0 || px.Red != 0 || px.Green != 0 || px.Blue != 0) leaked++;
+            }
+        Check(t0.Width == 512 && t0.Height == 512 && inside.Alpha == 255 && inside.Red > 180 && leaked == 0,
+            $"tiles: hidden pixels are 0,0,0,0 ({leaked} leaked, inside {inside})");
+    }
+    tdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(1100, 600), new Pt(1200, 700)));
+    var (two, _) = tiles.Build(tpic, tdoc.PictureReveal.Ops);
+    Check(two.Count == 2 && two.Any(t => t.Key == one[0].Key && t.Tx == 0) && two.Any(t => t.Tx == 2 && t.Ty == 1),
+        "tiles: a reveal elsewhere leaves the first tile's key alone");
+    tdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Hide, new Pt(0, 0), new Pt(300, 300)));
+    var (hid, _) = tiles.Build(tpic, tdoc.PictureReveal.Ops);
+    Check(hid.Count == 1 && hid[0].Tx == 2, "tiles: hiding what was revealed drops its tile");
+
+    // the player copy
+    var pdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = tpic.Hash, Width = 1200, Height = 700, CellPx = 100 } };
+    pdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(200, 200)));
+    pdoc.PictureRegions.Add(new RevealRegion { Name = "secret treasury", Ring = { new Pt(600, 0), new Pt(900, 0), new Pt(900, 300) } });
+    pdoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "t", DmOnly = false };
+    pdoc.Pawns[new CellKey(8, 1)] = new Pawn { Cell = new CellKey(8, 1), TemplateId = "t", DmOnly = false };
+    pdoc.Labels.Add(new MapLabel { Cell = new CellKey(0, 0), Text = "entry", DmOnly = false });
+    pdoc.Labels.Add(new MapLabel { Cell = new CellKey(7, 4), Text = "hidden vault", DmOnly = false });
+    var view = PlayerView.Build(pdoc);
+    Check(view.Backdrop is { } vb && vb.Hash == "" && vb.Width == 1200 && vb.CellPx == 100, "player view: the grid goes, the picture hash does not");
+    Check(view.Pawns.Count == 1 && view.Pawns.ContainsKey(new CellKey(1, 1)) && view.Labels.Count == 1 && view.Labels[0].Text == "entry",
+        "player view: only items on revealed cells go");
+    Check(view.PictureReveal.Ops.Count == 0 && view.PictureRegions.Count == 0, "player view: no reveal shapes or regions");
+    var wire = System.Text.Encoding.UTF8.GetString(DungeonMapper.Net.NetProtocol.Encode(new DungeonMapper.Net.NetMessage { Type = "state", Package = MapSerializer.PackageToWire(new PlayerPackage { Map = view }) }));
+    Check(!wire.Contains(tpic.Hash) && !wire.Contains("treasury") && !wire.Contains("picture_reveal") && !wire.Contains("picture_regions") && !wire.Contains("vault"),
+        "player view: the wire has no picture hash, shapes, regions or hidden items");
+
+    // over the network: tiles first, then the state; each tile sent once
+    var lib = new PawnLibrary();
+    lib.Pawns.Add(new PawnTemplate { Id = "t", Name = "Goblin" });
+    var pre = CampaignPresets.Default();
+    using var ptiles = new PlayerTiles();
+    PlayerPackage Pack()
+    {
+        var pk = PlayerView.Package(pdoc, lib, new ObjectLibrary(), pre);
+        var (tl, td) = ptiles.Build(tpic, pdoc.PictureReveal.Ops);
+        pk.Map.Backdrop!.Tiles = tl;
+        pk.Map.Backdrop.TileData = td;
+        return pk;
+    }
+    using var host = new DungeonMapper.Net.SessionHost { SessionName = "Pictures", Code = "" };
+    host.Start(0, beacon: false);
+    host.Publish("Cave", Pack());
+    var client = Task.Run(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", host.Port, "", "Ana")).GetAwaiter().GetResult();
+    var got = new System.Collections.Concurrent.ConcurrentQueue<PlayerPackage>();
+    client.StateReceived += (_, pk) => got.Enqueue(pk);
+    client.Start();
+    Check(WaitFor(() => got.Count >= 1), "tiles net: the player gets the state");
+    got.TryDequeue(out var s1);
+    var b1 = s1!.Map.Backdrop;
+    Check(b1 is not null && b1.Hash == "" && b1.Tiles!.Count == 1 && b1.TileData!.Count == 1 && b1.TileData.ContainsKey(b1.Tiles[0].Key),
+        "tiles net: the state lists its tiles and their bytes arrived first");
+    pdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(1100, 600), new Pt(1200, 700)));
+    host.Publish("Cave", Pack());
+    Check(WaitFor(() => got.Count >= 1), "tiles net: a reveal sends an update");
+    got.TryDequeue(out var s2);
+    Check(s2!.Map.Backdrop!.Tiles!.Count == 2 && s2.Map.Backdrop.TileData!.Count == 2, "tiles net: the new tile arrives, the old one is kept");
+    pdoc.PictureReveal.Add(RevealOp.All(RevealMode.Hide));
+    host.Publish("Cave", Pack());
+    Check(WaitFor(() => got.Count >= 1), "tiles net: hide all sends an update");
+    got.TryDequeue(out var s3);
+    Check(s3!.Map.Backdrop!.Tiles!.Count == 0 && s3.Map.Backdrop.TileData!.Count == 0 && s3.Map.Pawns.Count == 0, "tiles net: hide all leaves the player nothing");
+    client.Dispose();
+
+    // a player's canvas draws the tiles
+    using (var h = new CanvasHarness())
+    {
+        var mine = new MapDocument { Backdrop = new MapBackdrop { Hash = "", Width = 1200, Height = 700, CellPx = 100 } };
+        var (pt, pd) = new PlayerTiles().Build(tpic, new[] { RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(200, 200)) });
+        mine.Backdrop!.Tiles = pt;
+        mine.Backdrop.TileData = pd;
+        h.Canvas.RemoteDocument = mine;
+        var shot = h.Render();
+        var seen = h.PixelAt(shot, (int)h.ScreenWorld(0.5, 0.5).X, (int)h.ScreenWorld(0.5, 0.5).Y);
+        var dark = h.PixelAt(shot, (int)h.ScreenWorld(4.5, 4.5).X, (int)h.ScreenWorld(4.5, 4.5).Y);
+        Check(seen.r > 180 && seen.g < 80 && !(dark.r > 180 && dark.g < 80), $"tiles: the player's canvas draws only revealed tiles ({seen}, {dark})");
+        h.Canvas.RemoteDocument = null;
+    }
+    // the DM's player view preview covers the hidden parts
+    using (var h = new CanvasHarness())
+    {
+        h.Doc.Backdrop = new MapBackdrop { Hash = tpic.Hash, Width = 1200, Height = 700, CellPx = 100 };
+        h.Doc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(200, 200)));
+        h.Render();
+        WaitFor(() => h.Canvas.PictureState(h.Doc.Backdrop!).bitmap is not null);
+        h.Canvas.PlayerPreview = true;
+        var shot = h.Render();
+        var seen = h.PixelAt(shot, (int)h.ScreenWorld(0.5, 0.5).X, (int)h.ScreenWorld(0.5, 0.5).Y);
+        var dark = h.PixelAt(shot, (int)h.ScreenWorld(4.5, 4.5).X, (int)h.ScreenWorld(4.5, 4.5).Y);
+        Check(seen.r > 180 && seen.g < 80 && !(dark.r > 150 && dark.g < 80), $"tiles: the preview shows only revealed parts ({seen}, {dark})");
+        h.Canvas.PlayerPreview = false;
+    }
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");

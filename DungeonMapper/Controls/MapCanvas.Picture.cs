@@ -90,6 +90,19 @@ public sealed partial class MapCanvas
         var tl = WorldToScreen(wx, wy);
         var box = new Rect(tl.X, tl.Y, ww * _scale, wh * _scale);
         if (!box.Intersects(new Rect(Bounds.Size))) return;
+        // a joined player: only the masked tiles the DM sent (step 6)
+        if (b.Tiles is not null) { DrawTiles(ctx, b, box); return; }
+        // the player view preview: the DM's picture with the hidden parts
+        // covered, so it shows what the tiles would
+        if (_preview is not null && ReferenceEquals(doc, _preview) && _document.Backdrop is { } real)
+        {
+            if (PictureState(real).bitmap is { } full)
+                using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+                    ctx.DrawImage(full, new Rect(0, 0, full.PixelSize.Width, full.PixelSize.Height), box);
+            var bg = (Background as ISolidColorBrush)?.Color ?? Colors.Black;
+            DrawPictureHidden(ctx, real, _document.PictureReveal, bg, 255);
+            return;
+        }
         var (bmp, why) = PictureState(b);
         if (bmp is null)
         {
@@ -103,5 +116,37 @@ public sealed partial class MapCanvas
         }
         using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
             ctx.DrawImage(bmp, new Rect(0, 0, bmp.PixelSize.Width, bmp.PixelSize.Height), box);
+    }
+
+    // ---- a joined player's tiles ----
+
+    private readonly Dictionary<string, Bitmap?> _tileBitmaps = new();
+
+    private void DrawTiles(DrawingContext ctx, MapBackdrop b, Rect box)
+    {
+        var data = b.TileData ?? new Dictionary<string, byte[]>();
+        // forget tiles no longer listed
+        foreach (var k in _tileBitmaps.Keys.ToList())
+            if (!data.ContainsKey(k)) { _tileBitmaps[k]?.Dispose(); _tileBitmaps.Remove(k); }
+        double sx = box.Width / b.Width, sy = box.Height / b.Height;
+        var view = new Rect(Bounds.Size);
+        using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+            foreach (var t in b.Tiles!)
+            {
+                int x = t.Tx * b.TileSize, y = t.Ty * b.TileSize;
+                int w = Math.Min(b.TileSize, b.Width - x), h = Math.Min(b.TileSize, b.Height - y);
+                if (w <= 0 || h <= 0) continue;
+                var dest = new Rect(box.X + x * sx, box.Y + y * sy, w * sx, h * sy);
+                if (!dest.Intersects(view)) continue;
+                if (!_tileBitmaps.TryGetValue(t.Key, out var bmp))
+                {
+                    bmp = null;
+                    if (data.TryGetValue(t.Key, out var bytes))
+                        try { using var ms = new System.IO.MemoryStream(bytes); bmp = new Bitmap(ms); } catch (Exception) { }
+                    _tileBitmaps[t.Key] = bmp;
+                }
+                if (bmp is null) continue;
+                ctx.DrawImage(bmp, new Rect(0, 0, bmp.PixelSize.Width, bmp.PixelSize.Height), dest);
+            }
     }
 }

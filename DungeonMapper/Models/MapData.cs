@@ -2083,9 +2083,18 @@ public sealed partial class MapDocument
             if (o.Y + o.H - 1 > maxY) maxY = o.Y + o.H - 1;
             any = true;
         }
-        if (Backdrop is { } bd)
+        if (Backdrop is { } bd && (bd.Tiles is null || bd.Tiles.Count > 0))
         {
             var (px, py, pw, ph) = bd.WorldRect;
+            // a player's copy: only the part with tiles (what they can see)
+            if (bd.Tiles is { Count: > 0 } tiles)
+            {
+                double ts = bd.TileSize;
+                double tx0 = tiles.Min(t => t.Tx) * ts, ty0 = tiles.Min(t => t.Ty) * ts;
+                double tx1 = Math.Min(bd.Width, (tiles.Max(t => t.Tx) + 1) * ts), ty1 = Math.Min(bd.Height, (tiles.Max(t => t.Ty) + 1) * ts);
+                (px, py) = bd.ToWorld(new Pt(tx0, ty0));
+                pw = (tx1 - tx0) / bd.CellPx; ph = (ty1 - ty0) / bd.CellPx;
+            }
             int bxi = (int)Math.Floor(px), bxa = (int)Math.Ceiling(px + pw) - 1;
             int byi = (int)Math.Floor(py), bya = (int)Math.Ceiling(py + ph) - 1;
             if (bxi < minX) minX = bxi; if (bxa > maxX) maxX = bxa;

@@ -22,6 +22,9 @@ namespace DungeonMapper.Net;
 //   host -> player  welcome (session name) or refuse (reason), then closes
 //   host -> player  state   (map name + player package) after the welcome
 //                           and whenever what players see changes
+//   host -> player  tiles   (tile key -> base64 webp) before a state, for
+//                           the picture map tiles this player does not have
+//                           yet. both sides forget tiles a state does not list
 //   either way      ping    (cell; the host fills in who and passes a
 //                           player's ping on to the other players)
 //   player -> host  pawn_move (x,y -> to_x,to_y), pawn_place (template id,
@@ -46,6 +49,8 @@ public static class NetProtocol
     public const string AppTag = "DungeonMapper";
     /// a message bigger than this is refused (a map with pictures is far smaller)
     public const int MaxMessage = 64 * 1024 * 1024;
+    /// tile bytes per "tiles" message, well under MaxMessage after base64
+    public const int TileBatchBytes = 8 * 1024 * 1024;
 
     /// the app build, compared on join: both sides must run the same version.
     /// release builds stamp the tag (release.yml), the sdk adds "+<commit>",
@@ -157,6 +162,8 @@ public sealed class NetMessage
     [JsonPropertyName("image")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ImageDto? Image { get; set; }
     [JsonPropertyName("template")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PawnTemplateDto? Template { get; set; }
     [JsonPropertyName("package")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PackageWire? Package { get; set; }
+    // "tiles": tile key -> base64 webp, sent before a state that lists them
+    [JsonPropertyName("tile_data")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? TileData { get; set; }
 }
 
 /// one pawn of a deploy (template and cell) or of a group move (from cell

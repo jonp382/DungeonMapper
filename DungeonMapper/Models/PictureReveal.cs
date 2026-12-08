@@ -155,6 +155,23 @@ public sealed class RevealOp
         return false;
     }
 
+    /// the picture pixel box the op can change (+2 px: soft edges, and hide
+    /// ops are drawn larger, see RevealRaster)
+    public RectD Bounds()
+    {
+        if (Shape == RevealOpShape.All) return new RectD(-1e9, -1e9, 2e9, 2e9);
+        if (Points.Count == 0) return default;
+        if (Shape == RevealOpShape.Cells)
+        {
+            if (Points.Count < 2) return default;
+            var idx = Points.Skip(1).ToList();
+            double x0 = idx.Min(c => c.X), y0 = idx.Min(c => c.Y), x1 = idx.Max(c => c.X) + 1, y1 = idx.Max(c => c.Y) + 1;
+            return new RectD(Points[0].X + x0 * Width, Points[0].Y + y0 * Width, (x1 - x0) * Width, (y1 - y0) * Width).Inflate(2);
+        }
+        var b = RectD.Around(Points);
+        return Shape == RevealOpShape.Stroke ? b.Inflate(Width / 2 + 2) : b.Inflate(2);
+    }
+
     public RevealOp Copy() => new() { Mode = Mode, Shape = Shape, Points = Points.ToList(), Width = Width };
 }
 
@@ -180,6 +197,9 @@ public sealed class RevealMask
         else Ops.Add(op.Copy());
         Touch();
     }
+
+    /// the ops whose box touches r, in order
+    public List<RevealOp> Affecting(RectD r) => Ops.Where(o => o.Bounds().Intersects(r)).ToList();
 
     public bool IsRevealed(Pt p)
     {

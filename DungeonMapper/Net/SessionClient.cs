@@ -19,6 +19,7 @@ public sealed class SessionClient : IDisposable
     private readonly NetworkStream _stream;
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<string, string> _pictures = new(); // every picture received so far
+    private Dictionary<string, byte[]> _tiles = new(); // picture map tiles received and still listed
     private bool _closed;
 
     public string SessionName { get; }
@@ -140,10 +141,20 @@ public sealed class SessionClient : IDisposable
             {
                 if (m.Type == "ping" && m.X is int px && m.Y is int py) { PingReceived?.Invoke(m.Name ?? "someone", px, py); continue; }
                 if (m.Type == "notice") { NoticeReceived?.Invoke(m.Reason ?? "refused"); continue; }
+                if (m.Type == "tiles")
+                {
+                    foreach (var (k, v) in m.TileData ?? new())
+                        try { _tiles[k] = Convert.FromBase64String(v); } catch (FormatException) { }
+                    continue;
+                }
                 if (m.Type != "state" || m.Package is null) continue;
                 foreach (var (k, v) in m.Package.ObjectPictures ?? new()) _pictures[k] = v;
                 var pkg = MapSerializer.PackageFromWire(m.Package);
                 pkg.Objects.AddPictures(_pictures);
+                // keep only the tiles this state lists (the host forgets the same)
+                var listed = pkg.Map.Backdrop?.Tiles?.Select(t => t.Key).ToHashSet() ?? new HashSet<string>();
+                _tiles = _tiles.Where(kv => listed.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+                if (pkg.Map.Backdrop is { } pb) pb.TileData = new Dictionary<string, byte[]>(_tiles);
                 StateReceived?.Invoke(m.MapName ?? "map", pkg);
             }
         }

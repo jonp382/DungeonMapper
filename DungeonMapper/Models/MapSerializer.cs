@@ -90,6 +90,17 @@ public sealed class PackageWire
     [JsonPropertyName("formations")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<Formation>? Formations { get; set; }
+    // a picture map: the masked tiles players may draw (their bytes come in
+    // "tiles" messages before the state), and the tile size in picture pixels
+    [JsonPropertyName("tiles")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<TileWire>? Tiles { get; set; }
+    [JsonPropertyName("tile_size")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int TileSize { get; set; }
+}
+
+public sealed class TileWire
+{
+    [JsonPropertyName("tx")] public int Tx { get; set; }
+    [JsonPropertyName("ty")] public int Ty { get; set; }
+    [JsonPropertyName("key")] public string Key { get; set; } = "";
 }
 
 public sealed class ObjectDto
@@ -789,6 +800,8 @@ public static class MapSerializer
     public static PackageWire PackageToWire(PlayerPackage p) => new()
     {
         Map = ToDto(p.Map),
+        Tiles = p.Map.Backdrop?.Tiles?.Select(t => new TileWire { Tx = t.Tx, Ty = t.Ty, Key = t.Key }).ToList(),
+        TileSize = p.Map.Backdrop?.Tiles is null ? 0 : p.Map.Backdrop.TileSize,
         PawnLibrary = LibraryToDtos(p.Library),
         ObjectTypes = p.Objects.Types,
         ObjectPictures = new Dictionary<string, string>(p.Objects.Pictures),
@@ -807,6 +820,14 @@ public static class MapSerializer
         var presets = CampaignPresets.FromWire(w.Presets ?? new PresetsWire());
         presets.MergeMissing(CampaignPresets.Default());
         var map = FromDto(w.Map ?? new MapFileDto());
+        // the tile list; the client adds the bytes from the "tiles" it got
+        if (map.Backdrop is { } b)
+        {
+            b.Tiles = (w.Tiles ?? new())
+                .Where(t => t is not null && t.Tx >= 0 && t.Ty >= 0 && !string.IsNullOrEmpty(t.Key))
+                .Select(t => new TileRef(t.Tx, t.Ty, t.Key)).ToList();
+            b.TileSize = w.TileSize is >= 16 and <= 4096 ? w.TileSize : PlayerTiles.DefaultTileSize;
+        }
         return new PlayerPackage { Map = map, Library = lib, Objects = objs, Presets = presets };
     }
 
@@ -971,10 +992,11 @@ public static class MapSerializer
                 if (double.IsFinite(pts[i]) && double.IsFinite(pts[i + 1])) op.Points.Add(new Pt(pts[i], pts[i + 1]));
             if (!op.IsEmpty) doc.PictureReveal.Ops.Add(op);
         }
-        if (dto.Picture is { } pic && !string.IsNullOrWhiteSpace(pic.Hash) && pic.Width > 0 && pic.Height > 0)
+        // a player's copy has no hash (players get tiles, never the picture)
+        if (dto.Picture is { } pic && pic.Width > 0 && pic.Height > 0)
             doc.Backdrop = new MapBackdrop
             {
-                Hash = pic.Hash, Width = pic.Width, Height = pic.Height, CellPx = pic.CellPx,
+                Hash = pic.Hash ?? "", Width = pic.Width, Height = pic.Height, CellPx = pic.CellPx,
                 OffsetX = double.IsFinite(pic.OffsetX) ? pic.OffsetX : 0, OffsetY = double.IsFinite(pic.OffsetY) ? pic.OffsetY : 0,
             };
         return doc;
