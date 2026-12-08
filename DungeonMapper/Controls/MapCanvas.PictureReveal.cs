@@ -1,0 +1,351 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using DungeonMapper.Models;
+
+namespace DungeonMapper.Controls;
+
+public enum PictureRevealShape { Box, Circle, Polygon, Brush }
+
+// the reveal tool on a picture map (agent/upgrade.md step 5, from ImageMapper).
+// "picture" takes the place of "cells": every finished shape is one RevealOp
+// (picture pixels) and one undo step. Shift while pressing flips reveal /
+// hide for that shape. Snapping (default on, panel switch; Alt flips it for
+// one shape):
+//  - box: every cell the drag spans; a click is the cell under it
+//  - circle: center on a crossing or cell center, whole cell radius, the cells
+//    whose center is inside (a stepped circle)
+//  - polygon: corners on grid crossings. click the first point, double click
+//    or Enter to finish, Backspace drops the last point, Esc cancels
+//  - brush: whole n x n cell blocks (free: a round stroke). shift+scroll sizes it
+// hidden parts of the picture are dimmed with the dim settings, only while
+// the reveal tool is picked (user, Dec 7).
+public sealed partial class MapCanvas
+{
+    public PictureRevealShape PictureShape { get; set { field = value; CancelPictureReveal(); InvalidateVisual(); } } = PictureRevealShape.Box;
+    /// snap shapes to the grid (session; Alt flips it for one shape)
+    public bool SnapReveal { get; set; } = true;
+    /// brush size in cells (session)
+    public double BrushCells { get; set; } = 1;
+    public const double MaxBrushCells = 20;
+    /// shift+scroll changed the brush size: the panel follows
+    public event Action? BrushChanged;
+
+    /// a picture map with the reveal tool changing the picture (not items)
+    private bool PictureRevealing => Mode == ToolMode.Reveal && RevealTarget == RevealTarget.Cells && Document.Backdrop is not null;
+
+    private Pt? _picFrom;
+    private Point _picFromScreen;
+    private Pt _picTo;
+    private RevealMode _picMode;
+    private bool _picSnap;
+    private bool _altHeld;
+    private readonly List<Pt> _picPoly = new();
+    private List<Pt>? _picStroke;
+    private HashSet<CellKey>? _picBrushCells;
+    private Pt _picBrushLast;
+    private Pt? _picHover;
+
+    private RevealMode PanelMode => RevealShow ? RevealMode.Reveal : RevealMode.Hide;
+    private bool SnapNow => SnapReveal ^ _altHeld;
+    private double BrushPx(MapBackdrop b) => Math.Max(1, BrushCells * b.CellPx);
+    private int BrushN => Math.Max(1, (int)Math.Round(BrushCells));
+
+    public bool PicturePolygonOpen => _picPoly.Count > 0;
+
+    public void StepBrush(int dir)
+    {
+        BrushCells = SnapReveal
+            ? Math.Clamp(Math.Round(BrushCells) + dir, 1, MaxBrushCells)
+            : Math.Clamp(BrushCells + dir * (BrushCells < 2 ? 0.25 : 0.5), 0.25, MaxBrushCells);
+        BrushChanged?.Invoke();
+        Status(SnapReveal ? $"brush {BrushN} x {BrushN} cells" : $"brush {BrushCells:0.##} cells");
+        InvalidateVisual();
+    }
+
+    private Pt PicPoint(MapBackdrop b, Point world) => b.ToPicture(world.X, world.Y);
+    private Point PicScreen(MapBackdrop b, Pt p) { var (x, y) = b.ToWorld(p); return WorldToScreen(x, y); }
+    private Rect PicScreen(MapBackdrop b, RectD r)
+    {
+        var a = PicScreen(b, new Pt(r.X, r.Y));
+        var c = PicScreen(b, new Pt(r.Right, r.Bottom));
+        return new Rect(a, c);
+    }
+
+    private static RevealMode Flip(RevealMode m) => m == RevealMode.Reveal ? RevealMode.Hide : RevealMode.Reveal;
+
+    // ---- pointer (called from MapCanvas.Reveal.cs) ----
+
+    private bool PictureRevealPressed(PointerPressedEventArgs e, Point world)
+    {
+        if (!PictureRevealing || Document.Backdrop is not { } b) return false;
+        _altHeld = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        _picMode = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? Flip(PanelMode) : PanelMode;
+        _picSnap = SnapNow;
+        var p = PicPoint(b, world);
+        switch (PictureShape)
+        {
+            case PictureRevealShape.Box:
+            case PictureRevealShape.Circle:
+                _picFrom = p; _picFromScreen = e.GetPosition(this); _picTo = p;
+                e.Pointer.Capture(this);
+                break;
+            case PictureRevealShape.Brush:
+                if (_picSnap) { _picBrushCells = new HashSet<CellKey>(b.Block(p, BrushN)); _picBrushLast = p; }
+                else _picStroke = new List<Pt> { p };
+                e.Pointer.Capture(this);
+                break;
+            case PictureRevealShape.Polygon:
+            {
+                var q = _picSnap ? b.NearestCrossing(p) : p;
+                var first = _picPoly.Count > 0 ? PicScreen(b, _picPoly[0]) : default;
+                var d = e.GetPosition(this) - first;
+                if (_picPoly.Count >= 3 && (e.ClickCount >= 2 || q == _picPoly[0] || Math.Sqrt(d.X * d.X + d.Y * d.Y) <= 10))
+                {
+                    FinishPicturePolygon();
+                    return true;
+                }
+                if (_picPoly.Count == 0 || q != _picPoly[^1]) _picPoly.Add(q);
+                break;
+            }
+        }
+        InvalidateVisual();
+        return true;
+    }
+
+    private bool PictureRevealMoved(PointerEventArgs e, Point world)
+    {
+        if (!PictureRevealing || Document.Backdrop is not { } b) return false;
+        var p = PicPoint(b, world);
+        _picHover = p;
+        bool busy = _picFrom is not null || _picStroke is not null || _picBrushCells is not null;
+        if (!busy) _altHeld = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        if (_picFrom is not null) _picTo = p;
+        if (_picStroke is { } s && Pt.Dist(s[^1], p) >= Math.Max(1, BrushPx(b) / 6)) s.Add(p);
+        if (_picBrushCells is { } cells)
+        {
+            // fill in between samples so a fast drag leaves no gaps
+            double step = b.CellPx / 2, len = Pt.Dist(_picBrushLast, p);
+            int n = Math.Max(1, (int)Math.Ceiling(len / step));
+            for (int i = 1; i <= n; i++)
+            {
+                var q = new Pt(_picBrushLast.X + (p.X - _picBrushLast.X) * i / n, _picBrushLast.Y + (p.Y - _picBrushLast.Y) * i / n);
+                foreach (var c in b.Block(q, BrushN)) cells.Add(c);
+            }
+            _picBrushLast = p;
+        }
+        InvalidateVisual();
+        return busy;
+    }
+
+    private bool PictureRevealReleased(PointerReleasedEventArgs e)
+    {
+        if (!PictureRevealing || Document.Backdrop is not { } b) return false;
+        var screen = e.GetPosition(this);
+        var p = PicPoint(b, ScreenToWorld(screen));
+        if (_picBrushCells is { } bc)
+        {
+            PictureRevealMoved(e, ScreenToWorld(screen));
+            _picBrushCells = null;
+            e.Pointer.Capture(null);
+            AddRevealOp(RevealOp.Cells(_picMode, b, bc), "brush");
+            return true;
+        }
+        if (_picStroke is { } s)
+        {
+            if (Pt.Dist(s[^1], p) > 0) s.Add(p);
+            _picStroke = null;
+            e.Pointer.Capture(null);
+            AddRevealOp(RevealOp.Stroke(_picMode, s, BrushPx(b)), "brush");
+            return true;
+        }
+        if (_picFrom is not { } from) return PictureShape == PictureRevealShape.Polygon;
+        _picFrom = null;
+        e.Pointer.Capture(null);
+        var d = screen - _picFromScreen;
+        bool click = Math.Abs(d.X) < 4 && Math.Abs(d.Y) < 4;
+        if (PictureShape == PictureRevealShape.Box)
+        {
+            var r = click || _picSnap ? b.CellSpan(b.CellAt(from), b.CellAt(click ? from : p)) : RectD.FromCorners(from, p);
+            AddRevealOp(RevealOp.Rect(_picMode, new Pt(r.X, r.Y), new Pt(r.Right, r.Bottom)), "box");
+        }
+        else if (PictureShape == PictureRevealShape.Circle && !click)
+        {
+            if (_picSnap) AddRevealOp(RevealOp.Cells(_picMode, b, SnappedCircle(b, from, p).cells), "circle");
+            else AddRevealOp(RevealOp.Circle(_picMode, from, Pt.Dist(from, p)), "circle");
+        }
+        InvalidateVisual();
+        return true;
+    }
+
+    /// the stepped circle for a drag: center on the half cell lattice, radius
+    /// in whole cells (at least one)
+    private static (Pt center, double r, List<CellKey> cells) SnappedCircle(MapBackdrop b, Pt from, Pt to)
+    {
+        var center = b.NearestHalf(from);
+        double r = Math.Max(1, Math.Round(Pt.Dist(center, to) / b.CellPx));
+        return (center, r, b.CellsInCircle(center, r).ToList());
+    }
+
+    /// Enter, a double click or a click on the first point
+    public void FinishPicturePolygon()
+    {
+        if (_picPoly.Count < 3) { Status("a polygon needs at least 3 points", StatusKind.Warning); return; }
+        var ring = _picPoly.ToList();
+        _picPoly.Clear();
+        AddRevealOp(RevealOp.Polygon(_picMode, ring), "polygon");
+        InvalidateVisual();
+    }
+
+    /// Backspace: drops the polygon's last point
+    public bool PicturePolygonBack()
+    {
+        if (_picPoly.Count == 0) return false;
+        _picPoly.RemoveAt(_picPoly.Count - 1);
+        InvalidateVisual();
+        return true;
+    }
+
+    private void AddRevealOp(RevealOp op, string what)
+    {
+        if (op.IsEmpty) return;
+        Document.PictureReveal.Add(op);
+        Status($"{(op.Mode == RevealMode.Reveal ? "revealed" : "hid")} a {what}");
+        Commit();
+        RevealChanged?.Invoke();
+    }
+
+    /// reveal / hide the whole picture (the panel asks yes or no first)
+    public void PictureWholeMap(bool show)
+    {
+        Document.PictureReveal.Add(RevealOp.All(show ? RevealMode.Reveal : RevealMode.Hide));
+        Status(show ? "revealed the whole map" : "hid the whole map");
+        Commit();
+        RevealChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// Esc, a tool or shape switch: drops a shape in progress. true when there was one
+    public bool CancelPictureReveal()
+    {
+        bool had = _picFrom is not null || _picStroke is not null || _picBrushCells is not null || _picPoly.Count > 0;
+        _picFrom = null; _picStroke = null; _picBrushCells = null; _picPoly.Clear();
+        if (had) InvalidateVisual();
+        return had;
+    }
+
+    // ---- drawing ----
+
+    private Bitmap? _hiddenBmp;
+    private (string hash, int version, int count, Color dim, int alpha) _hiddenKey;
+
+    /// the dim over the hidden parts of the picture, cached until the shapes
+    /// or the dim settings change
+    private void DrawPictureHidden(DrawingContext ctx, MapBackdrop b)
+    {
+        byte alpha = (byte)Math.Clamp(Settings.DimOpacity * 255 / 100, 0, 255);
+        if (alpha == 0) return;
+        var dim = DimColor;
+        var key = (b.Hash + "|" + b.Width + "x" + b.Height, Document.PictureReveal.Version, Document.PictureReveal.Ops.Count, dim, (int)alpha);
+        if (_hiddenBmp is null || key != _hiddenKey)
+        {
+            _hiddenBmp?.Dispose();
+            var (sk, _) = RevealRaster.HiddenOverlay(b.Width, b.Height, Document.PictureReveal.Ops, new SkiaSharp.SKColor(dim.R, dim.G, dim.B, alpha));
+            using (sk) _hiddenBmp = ToAvalonia(sk);
+            _hiddenKey = key;
+        }
+        var (wx, wy, ww, wh) = b.WorldRect;
+        var tl = WorldToScreen(wx, wy);
+        using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality }))
+            ctx.DrawImage(_hiddenBmp, new Rect(0, 0, _hiddenBmp.PixelSize.Width, _hiddenBmp.PixelSize.Height), new Rect(tl.X, tl.Y, ww * _scale, wh * _scale));
+    }
+
+    private static Bitmap ToAvalonia(SkiaSharp.SKBitmap sk)
+    {
+        var wb = new WriteableBitmap(new PixelSize(sk.Width, sk.Height), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Premul);
+        using var fb = wb.Lock();
+        int rowBytes = sk.Width * 4;
+        var bytes = sk.Bytes; // a copy, sk.RowBytes per row
+        for (int y = 0; y < sk.Height; y++)
+            System.Runtime.InteropServices.Marshal.Copy(bytes, y * sk.RowBytes, fb.Address + y * fb.RowBytes, rowBytes);
+        return wb;
+    }
+
+    private static readonly IBrush PicRevealFill = new SolidColorBrush(Color.FromArgb(70, 120, 220, 140));
+    private static readonly IBrush PicHideFill = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0));
+    private static readonly IPen PicRevealPen = new Pen(new SolidColorBrush(Color.FromRgb(120, 220, 140)), 2);
+    private static readonly IPen PicHidePen = new Pen(new SolidColorBrush(Color.FromRgb(230, 120, 120)), 2);
+    private static readonly IPen PicGuidePen = new Pen(new SolidColorBrush(Color.FromArgb(160, 255, 255, 255)), 1, new DashStyle(new double[] { 3, 3 }, 0));
+
+    /// the shape being made (box, circle, brush, polygon) and the cursor
+    private void DrawPictureRevealPreview(DrawingContext ctx, MapBackdrop b)
+    {
+        bool busy = _picFrom is not null || _picStroke is not null || _picBrushCells is not null || _picPoly.Count > 0;
+        var mode = busy ? _picMode : PanelMode;
+        bool snap = _picFrom is not null || _picStroke is not null || _picBrushCells is not null ? _picSnap : SnapNow;
+        var fill = mode == RevealMode.Reveal ? PicRevealFill : PicHideFill;
+        var pen = mode == RevealMode.Reveal ? PicRevealPen : PicHidePen;
+
+        if (_picFrom is { } from)
+        {
+            if (PictureShape == PictureRevealShape.Box)
+            {
+                var r = snap ? b.CellSpan(b.CellAt(from), b.CellAt(_picTo)) : RectD.FromCorners(from, _picTo);
+                ctx.DrawRectangle(fill, pen, PicScreen(b, r));
+            }
+            else if (PictureShape == PictureRevealShape.Circle)
+            {
+                if (snap)
+                {
+                    var (center, rr, cells) = SnappedCircle(b, from, _picTo);
+                    foreach (var c in cells) ctx.DrawRectangle(fill, null, PicScreen(b, b.CellRect(c)));
+                    double rad = rr * _scale;
+                    ctx.DrawEllipse(null, PicGuidePen, PicScreen(b, center), rad, rad);
+                }
+                else
+                {
+                    double rad = Pt.Dist(from, _picTo) / b.CellPx * _scale;
+                    ctx.DrawEllipse(fill, pen, PicScreen(b, from), rad, rad);
+                }
+            }
+        }
+        if (_picStroke is { Count: > 0 } s)
+        {
+            double w = BrushPx(b) / b.CellPx * _scale;
+            var sp = new Pen(fill, w, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            if (s.Count == 1) ctx.DrawEllipse(fill, null, PicScreen(b, s[0]), w / 2, w / 2);
+            for (int i = 1; i < s.Count; i++) ctx.DrawLine(sp, PicScreen(b, s[i - 1]), PicScreen(b, s[i]));
+        }
+        if (_picBrushCells is { } bc)
+            foreach (var c in bc) ctx.DrawRectangle(fill, null, PicScreen(b, b.CellRect(c)));
+        if (_picPoly.Count > 0)
+        {
+            for (int i = 1; i < _picPoly.Count; i++) ctx.DrawLine(pen, PicScreen(b, _picPoly[i - 1]), PicScreen(b, _picPoly[i]));
+            if (_picHover is { } h) ctx.DrawLine(pen, PicScreen(b, _picPoly[^1]), PicScreen(b, snap ? b.NearestCrossing(h) : h));
+            ctx.DrawEllipse(null, pen, PicScreen(b, _picPoly[0]), 6, 6);
+        }
+        if (_picHover is not { } hv) return;
+        // cursors: the brush footprint, the snapped polygon corner
+        if (PictureShape == PictureRevealShape.Brush && _picStroke is null && _picBrushCells is null)
+        {
+            if (snap)
+            {
+                var cells = b.Block(hv, BrushN).ToList();
+                var a = b.CellRect(cells[0]);
+                ctx.DrawRectangle(null, pen, PicScreen(b, new RectD(a.X, a.Y, BrushN * b.CellPx, BrushN * b.CellPx)));
+            }
+            else
+            {
+                double r = BrushPx(b) / b.CellPx * _scale / 2;
+                ctx.DrawEllipse(null, pen, PicScreen(b, hv), r, r);
+            }
+        }
+        else if (PictureShape == PictureRevealShape.Polygon && snap)
+            ctx.DrawEllipse(pen.Brush, null, PicScreen(b, b.NearestCrossing(hv)), 3.5, 3.5);
+    }
+}

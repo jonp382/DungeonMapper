@@ -350,6 +350,14 @@ public partial class MainWindow : Window
             DeleteKey((e.KeyModifiers & KeyModifiers.Shift) != 0);
             e.Handled = true; return;
         }
+        else if (e.Key == Key.Enter && Canvas.PicturePolygonOpen && !IsTyping())
+        {
+            Canvas.FinishPicturePolygon(); e.Handled = true; return;
+        }
+        else if (e.Key == Key.Back && Canvas.PicturePolygonOpen && !IsTyping())
+        {
+            Canvas.PicturePolygonBack(); e.Handled = true; return;
+        }
         else if (e.Key == Key.Enter && Canvas.Mode == ToolMode.Polygon && !IsTyping())
         {
             // Enter closes the polygon by appending the first vertex
@@ -369,6 +377,7 @@ public partial class MainWindow : Window
             if (SettingsOverlay.IsVisible) { CloseSettings(); e.Handled = true; return; }
             // a formation capture or an armed formation goes first
             if (Canvas.CancelGrid()) { e.Handled = true; return; }
+            if (Canvas.CancelPictureReveal()) { SetStatus("shape cancelled"); e.Handled = true; return; }
             if (Canvas.PickingArea) { Canvas.CancelAreaPick(); SetStatus("formation capture cancelled"); e.Handled = true; return; }
             if (Canvas.FormationArmed) { Canvas.CancelFormation(); SetStatus("deploy cancelled"); e.Handled = true; return; }
             // Escape cancels an armed move (disarm ghost, reset rotation, restore

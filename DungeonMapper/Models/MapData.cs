@@ -279,6 +279,9 @@ public sealed partial class MapDocument
     /// a picture map's picture and grid; null for a drawn map (upgrade.md step 3)
     public MapBackdrop? Backdrop { get; set; }
 
+    /// a picture map's revealed area: shapes in picture pixels (Models/PictureReveal.cs)
+    public RevealMask PictureReveal { get; } = new();
+
     /// the topmost object covering the cell, null when none
     public MapObject? ObjectAt(CellKey c)
     {
@@ -1860,6 +1863,7 @@ public sealed partial class MapDocument
         foreach (var c in other.Revealed) Revealed.Add(c);
         CombatTurn = other.CombatTurn;
         Backdrop = other.Backdrop?.Copy();
+        PictureReveal.CopyFrom(other.PictureReveal);
     }
 
     /// Removes all content in the rectangle [x0,y0]-[x1,y1]: cells, stairs,

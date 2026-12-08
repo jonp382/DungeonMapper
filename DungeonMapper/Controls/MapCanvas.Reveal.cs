@@ -59,6 +59,7 @@ public sealed partial class MapCanvas
     private bool RevealPressed(PointerPressedEventArgs e, Point world, CellKey cell)
     {
         if (Mode != ToolMode.Reveal) return false;
+        if (PictureRevealPressed(e, world)) return true;
         if (RevealTarget == RevealTarget.Cells && RevealShape == RevealShape.Room)
         {
             ApplyReveal(Document.RevealRoomCells(cell), "room");
@@ -73,9 +74,10 @@ public sealed partial class MapCanvas
         return true;
     }
 
-    private bool RevealMoved(Point world)
+    private bool RevealMoved(PointerEventArgs e, Point world)
     {
         if (Mode != ToolMode.Reveal) return false;
+        if (PictureRevealing) return PictureRevealMoved(e, world);
         var cell = new CellKey((int)Math.Floor(world.X), (int)Math.Floor(world.Y));
         if (!_revealDragging)
         {
@@ -95,6 +97,7 @@ public sealed partial class MapCanvas
 
     private bool RevealReleased(PointerReleasedEventArgs e)
     {
+        if (PictureRevealReleased(e)) return true;
         if (Mode != ToolMode.Reveal || !_revealDragging) return false;
         e.Pointer.Capture(null);
         if (RevealTarget == RevealTarget.Items)
@@ -155,6 +158,8 @@ public sealed partial class MapCanvas
     {
         _revealDragging = false;
         _revealHover = null;
+        CancelPictureReveal();
+        _picHover = null;
     }
 
     // ---- drawing ----
@@ -192,6 +197,9 @@ public sealed partial class MapCanvas
     private void DrawRevealOverlay(DrawingContext ctx)
     {
         if (Mode != ToolMode.Reveal) return;
+
+        // a picture map: the hidden parts of the picture, dimmed
+        if (Document.Backdrop is { } pb) DrawPictureHidden(ctx, pb);
 
         // unrevealed floor, dimmed with the dim settings
         var hidden = Document.FloorCells().Where(c => !Document.Revealed.Contains(c));
@@ -237,7 +245,8 @@ public sealed partial class MapCanvas
 
         // what the drag (or room hover) will change: green shows, red hides
         var tint = RevealShow ? Color.FromRgb(90, 220, 120) : Color.FromRgb(235, 80, 80);
-        if (RevealTarget == RevealTarget.Cells)
+        if (PictureRevealing && Document.Backdrop is { } rb) DrawPictureRevealPreview(ctx, rb);
+        else if (RevealTarget == RevealTarget.Cells)
         {
             var cells = RevealPreviewCells();
             if (cells.Count > 0)

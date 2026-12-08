@@ -42,6 +42,18 @@ public sealed class MapFileDto
     [JsonPropertyName("combat_turn")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int CombatTurn { get; set; }
     // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
     [JsonPropertyName("picture")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PictureDto? Picture { get; set; }
+    // a picture map's reveal shapes, in order (Models/PictureReveal.cs). absent = nothing revealed
+    [JsonPropertyName("picture_reveal")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<RevealOpDto>? PictureReveal { get; set; }
+}
+
+/// one reveal shape: mode "reveal" / "hide", shape name, points as a flat
+/// x,y list in picture pixels, width (brush size or cell size)
+public sealed class RevealOpDto
+{
+    [JsonPropertyName("mode")] public string Mode { get; set; } = "reveal";
+    [JsonPropertyName("shape")] public string Shape { get; set; } = "";
+    [JsonPropertyName("points")] public List<double> Points { get; set; } = new();
+    [JsonPropertyName("width")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double Width { get; set; }
 }
 
 /// a picture map's backdrop: the picture (by hash, the bytes are in the
@@ -868,6 +880,14 @@ public static class MapSerializer
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
         dto.CombatTurn = doc.CombatTurn;
+        if (doc.PictureReveal.Ops.Count > 0)
+            dto.PictureReveal = doc.PictureReveal.Ops.Select(o => new RevealOpDto
+            {
+                Mode = o.Mode == RevealMode.Hide ? "hide" : "reveal",
+                Shape = o.Shape.ToString().ToLowerInvariant(),
+                Points = o.Points.SelectMany(p => new[] { p.X, p.Y }).ToList(),
+                Width = o.Width,
+            }).ToList();
         if (doc.Backdrop is { } b)
             dto.Picture = new PictureDto { Hash = b.Hash, Width = b.Width, Height = b.Height, CellPx = b.CellPx, OffsetX = b.OffsetX, OffsetY = b.OffsetY };
         return dto;
@@ -916,6 +936,15 @@ public static class MapSerializer
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
         doc.CombatTurn = Math.Max(0, dto.CombatTurn);
+        foreach (var o in dto.PictureReveal ?? new())
+        {
+            if (!Enum.TryParse<RevealOpShape>(o.Shape, ignoreCase: true, out var shape)) continue;
+            var op = new RevealOp { Mode = o.Mode == "hide" ? RevealMode.Hide : RevealMode.Reveal, Shape = shape, Width = double.IsFinite(o.Width) ? o.Width : 0 };
+            var pts = o.Points ?? new();
+            for (int i = 0; i + 1 < pts.Count; i += 2)
+                if (double.IsFinite(pts[i]) && double.IsFinite(pts[i + 1])) op.Points.Add(new Pt(pts[i], pts[i + 1]));
+            if (!op.IsEmpty) doc.PictureReveal.Ops.Add(op);
+        }
         if (dto.Picture is { } pic && !string.IsNullOrWhiteSpace(pic.Hash) && pic.Width > 0 && pic.Height > 0)
             doc.Backdrop = new MapBackdrop
             {

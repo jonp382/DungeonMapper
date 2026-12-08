@@ -2498,7 +2498,7 @@ public sealed partial class MapCanvas : Control
         if (MeasureMoved(world)) return;
         if (GridMoved(world)) return;
         if (SightMoved(world)) return;
-        if (RevealMoved(world)) return;
+        if (RevealMoved(e, world)) return;
         if (PlayerPawnMoved(world)) return;
         if (LabelResizeMoved(world)) return;
         if (DragMoveMoved(world)) return;
@@ -2833,6 +2833,12 @@ public sealed partial class MapCanvas : Control
         if (e.KeyModifiers == KeyModifiers.Shift && FormationArmed)
         {
             RotateFormation(e.Delta.Y > 0 ? 1 : -1);
+            e.Handled = true;
+            return;
+        }
+        if (e.KeyModifiers == KeyModifiers.Shift && PictureRevealing && PictureShape == PictureRevealShape.Brush)
+        {
+            StepBrush(e.Delta.Y > 0 ? 1 : -1);
             e.Handled = true;
             return;
         }

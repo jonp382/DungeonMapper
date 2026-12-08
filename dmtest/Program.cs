@@ -9089,5 +9089,156 @@ try { Directory.Delete(imgDir, true); } catch { }
     }
 }
 
+// --- reveal on picture maps (upgrade.md step 5a, Dec 8) ---
+{
+    bool WaitFor(Func<bool> cond, int ms = 4000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            if (cond()) return true;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            System.Threading.Thread.Sleep(20);
+        }
+        return cond();
+    }
+    // the model
+    var mask = new RevealMask();
+    mask.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(200, 100)));
+    mask.Add(RevealOp.Rect(RevealMode.Hide, new Pt(100, 0), new Pt(200, 100)));
+    Check(mask.IsRevealed(new Pt(50, 50)) && !mask.IsRevealed(new Pt(150, 50)) && !mask.IsRevealed(new Pt(250, 50)), "picture reveal: the last shape over a point decides");
+    mask.Add(RevealOp.All(RevealMode.Reveal));
+    Check(mask.Ops.Count == 1 && mask.IsRevealed(new Pt(999, 999)), "picture reveal: reveal whole map leaves one shape");
+    mask.Add(RevealOp.All(RevealMode.Hide));
+    Check(mask.Ops.Count == 0, "picture reveal: hide whole map empties the list");
+    mask.Add(RevealOp.Polygon(RevealMode.Reveal, new[] { new Pt(0, 0), new Pt(10, 0) }));
+    Check(mask.Ops.Count == 0, "picture reveal: an empty shape is not added");
+
+    var bd = new MapBackdrop { Hash = "x", Width = 300, Height = 200 };
+    Check(bd.CellsInCircle(bd.CellCenter(new CellKey(1, 1)), 1).Count() == 5, "picture reveal: a stepped circle of one cell is a plus");
+    Check(bd.Block(new Pt(150, 150), 2).Count() == 4 && bd.Block(new Pt(150, 150), 3).Contains(new CellKey(0, 0)), "picture reveal: brush blocks");
+    var cellsOp = RevealOp.Cells(RevealMode.Reveal, bd, new[] { new CellKey(1, 0) });
+    bd.CellPx = 50; bd.OffsetX = 10;
+    Check(cellsOp.Contains(new Pt(150, 50)) && !cellsOp.Contains(new Pt(60, 20)), "picture reveal: cells keep their own grid after a recalibration");
+
+    var rdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = "x", Width = 300, Height = 200 } };
+    rdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(100, 100)));
+    rdoc.PictureReveal.Add(RevealOp.Stroke(RevealMode.Hide, new[] { new Pt(10, 10), new Pt(90, 90) }, 20));
+    rdoc.PictureReveal.Add(RevealOp.Cells(RevealMode.Reveal, rdoc.Backdrop!, new[] { new CellKey(2, 1) }));
+    var rjson = MapSerializer.ToJson(rdoc);
+    var rback = MapSerializer.FromJson(rjson);
+    Check(rback.PictureReveal.Ops.Count == 3 && rback.PictureReveal.Ops[1].Mode == RevealMode.Hide && rback.PictureReveal.Ops[1].Width == 20
+        && rback.PictureReveal.IsRevealed(new Pt(250, 150)) && !rback.PictureReveal.IsRevealed(new Pt(50, 50)) && rback.PictureReveal.IsRevealed(new Pt(90, 10)),
+        "picture reveal: the shapes round trip through json");
+    Check(!MapSerializer.ToJson(new MapDocument()).Contains("picture_reveal"), "picture reveal: a map without shapes writes no field");
+    var rcopy = new MapDocument();
+    rcopy.ApplyFrom(rback);
+    rback.PictureReveal.Ops[0].Points[1] = new Pt(1, 1);
+    Check(rcopy.PictureReveal.Ops.Count == 3 && rcopy.PictureReveal.Ops[0].Points[1] == new Pt(100, 100), "picture reveal: undo restore copies the shapes");
+
+    var (ovl, oscale) = RevealRaster.HiddenOverlay(300, 200, rdoc.PictureReveal.Ops, new SkiaSharp.SKColor(0, 0, 0, 200));
+    using (ovl)
+        Check(ovl.GetPixel(95, 5).Alpha == 0 && ovl.GetPixel(250, 50).Alpha == 200 && ovl.GetPixel(50, 50).Alpha == 200 && oscale == 1,
+            "picture reveal: the overlay is clear where revealed and dim where hidden");
+
+    // the tool on the real canvas: picture 300 x 200, 100 px cells (3 x 2 cells)
+    using var png = new SkiaSharp.SKBitmap(300, 200);
+    using (var c = new SkiaSharp.SKCanvas(png)) c.Clear(new SkiaSharp.SKColor(240, 240, 240));
+    using var pimg = SkiaSharp.SKImage.FromBitmap(png);
+    var pic = PicturePool.Add(pimg.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(), ".png")!;
+    using (var h = new CanvasHarness())
+    {
+        h.Doc.Backdrop = new MapBackdrop { Hash = pic.Hash, Width = 300, Height = 200 };
+        h.Canvas.Mode = ToolMode.Reveal;
+        var ops = h.Doc.PictureReveal.Ops;
+        // box, snapped: every cell the drag spans
+        h.Drag(0, 0, 1, 0);
+        Check(h.CommitCount == 1 && ops.Count == 1 && ops[0].Shape == RevealOpShape.Rect && ops[0].Points[0] == new Pt(0, 0) && ops[0].Points[1] == new Pt(200, 100),
+            "picture reveal: a box takes the cells it spans, one step");
+        // a click is one cell
+        h.Click(2, 1);
+        Check(ops.Count == 2 && ops[1].Points[0] == new Pt(200, 100) && ops[1].Points[1] == new Pt(300, 200), "picture reveal: a click reveals one cell");
+        // shift flips to hide
+        h.DragMods(0, 0, 0, 0, Avalonia.Input.RawInputModifiers.Shift);
+        Check(ops.Count == 3 && ops[2].Mode == RevealMode.Hide && !h.Doc.PictureReveal.IsRevealed(new Pt(50, 50)), "picture reveal: shift flips reveal to hide");
+        // alt: free box between the two cell centers
+        h.DragMods(0, 0, 1, 1, Avalonia.Input.RawInputModifiers.Alt);
+        Check(ops.Count == 4 && ops[3].Points[0] == new Pt(50, 50) && ops[3].Points[1] == new Pt(150, 150), "picture reveal: alt draws a free box");
+        // circle, snapped: a stepped circle of cells
+        h.Canvas.PictureShape = PictureRevealShape.Circle;
+        h.PressW(1.5, 0.5);
+        h.MoveToAt(h.ScreenWorld(2.2, 0.5));
+        h.ReleaseW(2.5, 0.5);
+        Check(ops.Count == 5 && ops[4].Shape == RevealOpShape.Cells && ops[4].Points.Count == 6, "picture reveal: a snapped circle reveals whole cells");
+        // polygon: corners snap to crossings, enter finishes
+        h.Canvas.PictureShape = PictureRevealShape.Polygon;
+        h.ClickW(0.1, 0.1);
+        h.ClickW(2.9, 0.1);
+        h.ClickW(2.9, 1.9);
+        h.ClickW(2.0, 1.95);
+        Check(h.Canvas.PicturePolygonOpen && h.Canvas.PicturePolygonBack(), "picture reveal: backspace drops the last corner");
+        h.Canvas.FinishPicturePolygon();
+        Check(ops.Count == 6 && ops[5].Shape == RevealOpShape.Polygon && ops[5].Points.SequenceEqual(new[] { new Pt(0, 0), new Pt(300, 0), new Pt(300, 200) }),
+            "picture reveal: a polygon's corners land on grid crossings");
+        h.ClickW(0.1, 0.1);
+        Check(h.Canvas.CancelPictureReveal() && !h.Canvas.PicturePolygonOpen && ops.Count == 6, "picture reveal: esc drops a polygon in progress");
+        // brush, snapped: whole cells along the drag
+        h.Canvas.PictureShape = PictureRevealShape.Brush;
+        h.Drag(0, 1, 2, 1);
+        Check(ops.Count == 7 && ops[6].Shape == RevealOpShape.Cells && ops[6].Points.Count == 4, "picture reveal: a snapped brush paints whole cells");
+        h.Canvas.SnapReveal = false;
+        h.Drag(0, 1, 1, 1);
+        Check(ops.Count == 8 && ops[7].Shape == RevealOpShape.Stroke && Math.Abs(ops[7].Width - 100) < 1e-9, "picture reveal: snapping off, the brush is a stroke");
+        h.Canvas.SnapReveal = true;
+        h.ShiftWheelAt(h.ScreenWorld(1, 1), 1);
+        Check(h.Canvas.BrushCells == 2, "picture reveal: shift+scroll sizes the brush");
+        // whole map
+        h.Canvas.PictureWholeMap(false);
+        Check(ops.Count == 0, "picture reveal: hide whole map");
+        h.Canvas.PictureWholeMap(true);
+        Check(ops.Count == 1 && ops[0].Shape == RevealOpShape.All, "picture reveal: reveal whole map");
+
+        // dimmed hidden picture, only with the reveal tool
+        h.Canvas.PictureWholeMap(false);
+        h.Canvas.PictureShape = PictureRevealShape.Box;
+        h.Click(0, 0);
+        h.Render();
+        WaitFor(() => h.Canvas.PictureState(h.Doc.Backdrop!).bitmap is not null);
+        var shot = h.Render();
+        var lit = h.PixelAt(shot, (int)h.ScreenWorld(0.3, 0.5).X, (int)h.ScreenWorld(0.3, 0.5).Y);
+        var dark = h.PixelAt(shot, (int)h.ScreenWorld(2.3, 1.5).X, (int)h.ScreenWorld(2.3, 1.5).Y);
+        Check(lit.r > 200 && dark.r < lit.r - 40, $"picture reveal: hidden parts are dimmed with the reveal tool ({lit}, {dark})");
+        h.Canvas.Mode = ToolMode.Select;
+        var plain = h.PixelAt(h.Render(), (int)h.ScreenWorld(2.3, 1.5).X, (int)h.ScreenWorld(2.3, 1.5).Y);
+        Check(plain.r > 200, $"picture reveal: no dimming with other tools ({plain})");
+    }
+
+    // the window: the panel on a picture map
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var canvas = (MapCanvas)t.GetField("Canvas", flags)!.GetValue(w)!;
+        var wproj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        var picDoc = wproj.Maps[0].Doc;
+        picDoc.Backdrop = new MapBackdrop { Hash = pic.Hash, Width = 300, Height = 200 };
+        t.GetMethod("SetTool", flags)!.Invoke(w, new object[] { ToolMode.Reveal });
+        var panel = (DungeonMapper.Views.ToolPanel)t.GetField("ToolPanel", flags)!.GetValue(w)!;
+        string PanelText() => string.Join("|", Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel.Target).OfType<Avalonia.Controls.TextBlock>().Select(x => x.Text));
+        var txt = PanelText();
+        Check(txt.Contains("picture") && txt.Contains("polygon") && txt.Contains("brush") && txt.Contains("0 of 6 picture cells revealed"), $"picture reveal: the panel has the picture shapes and counts ({txt})");
+        canvas.PictureWholeMap(true);
+        t.GetMethod("RefreshToolInfo", flags)!.Invoke(w, null);
+        Check(PanelText().Contains("6 of 6 picture cells revealed"), "picture reveal: the count follows");
+        picDoc.Backdrop = null;
+        t.GetMethod("RefreshToolInfo", flags)!.Invoke(w, null);
+        txt = PanelText();
+        Check(txt.Contains("cells") && txt.Contains("room") && !txt.Contains("polygon"), "picture reveal: a drawn map gets the cells panel back");
+    }
+    catch (Exception ex) { Check(false, $"picture reveal: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

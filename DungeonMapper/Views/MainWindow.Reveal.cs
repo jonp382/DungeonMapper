@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using Avalonia.Controls;
 using System.Linq;
 using DungeonMapper.Controls;
 using DungeonMapper.Models;
@@ -14,21 +16,72 @@ public partial class MainWindow
     private void InitReveal()
     {
         Canvas.RevealChanged += RefreshToolInfo;
+        Canvas.BrushChanged += () =>
+        {
+            if (_brushSlider is null) return;
+            _brushSyncing = true;
+            _brushSlider.Value = Canvas.BrushCells;
+            _brushSyncing = false;
+        };
+    }
+
+    private Slider? _brushSlider;
+    private bool _brushSyncing;
+    // the reveal panel was built for a picture map (rebuilt when the map changes kind)
+    private bool _revealPanelPicture;
+    private MapDocument? _revealPanelDoc;
+
+    // after a map switch, load or undo: another map drops a shape in progress,
+    // and a map of the other kind gets the other panel
+    private void RefreshRevealPanel()
+    {
+        if (Canvas.Mode != ToolMode.Reveal) return;
+        bool otherMap = !ReferenceEquals(_revealPanelDoc, _doc);
+        if (otherMap) Canvas.ResetReveal();
+        if (otherMap || (_doc.Backdrop is not null) != _revealPanelPicture) BuildRevealPanel();
     }
 
     private void BuildRevealPanel()
     {
         ToolPanel.Clear("reveal tool");
         bool cells = Canvas.RevealTarget == RevealTarget.Cells;
-        AddToolHint(ToolMode.Reveal, cells ? null : "hint_items");
-        ToolPanel.AddChips(new[] { "cells", "items" }, cells ? "cells" : "items",
-            v => { Canvas.RevealTarget = v == "cells" ? RevealTarget.Cells : RevealTarget.Items; Canvas.ResetReveal(); BuildRevealPanel(); Canvas.Refresh(); FocusCanvas(); },
+        bool picture = _doc.Backdrop is not null;
+        _revealPanelPicture = picture;
+        _revealPanelDoc = _doc;
+        _brushSlider = null;
+        // a picture map changes the picture where a drawn map changes cells
+        string what = picture ? "picture" : "cells";
+        AddToolHint(ToolMode.Reveal, !cells ? "hint_items" : picture ? "hint_picture" : null);
+        ToolPanel.AddChips(new[] { what, "items" }, cells ? what : "items",
+            v => { Canvas.RevealTarget = v == what ? RevealTarget.Cells : RevealTarget.Items; Canvas.ResetReveal(); BuildRevealPanel(); Canvas.Refresh(); FocusCanvas(); },
             "changes");
         string[] actions = cells ? new[] { "reveal", "hide" } : new[] { "visible", "DM only" };
         ToolPanel.AddChips(actions, Canvas.RevealShow ? actions[0] : actions[1],
             v => { Canvas.RevealShow = v == actions[0]; Canvas.Refresh(); FocusCanvas(); },
             "action");
-        if (cells)
+        if (cells && picture)
+        {
+            ToolPanel.AddChips(new[] { "box", "circle", "polygon", "brush" }, Canvas.PictureShape.ToString().ToLowerInvariant(),
+                v =>
+                {
+                    Canvas.PictureShape = v switch { "circle" => PictureRevealShape.Circle, "polygon" => PictureRevealShape.Polygon, "brush" => PictureRevealShape.Brush, _ => PictureRevealShape.Box };
+                    BuildRevealPanel(); Canvas.Refresh(); FocusCanvas();
+                },
+                "shape");
+            ToolPanel.AddCheck("snap to the grid", Canvas.SnapReveal, v => { Canvas.SnapReveal = v; Canvas.Refresh(); FocusCanvas(); },
+                "shapes follow the grid. hold Alt to do the opposite for one shape.");
+            if (Canvas.PictureShape == PictureRevealShape.Brush)
+                _brushSlider = ToolPanel.AddSlider("brush size (cells, shift+scroll)", 0.25, MapCanvas.MaxBrushCells, 0.25, Canvas.BrushCells, v =>
+                {
+                    if (_brushSyncing) return;
+                    Canvas.BrushCells = v;
+                    Canvas.Refresh();
+                });
+            _toolInfo = ToolPanel.AddInfo("");
+            AddConfirmButton("reveal whole map", "Reveal the whole picture to players?", "reveal", () => Canvas.PictureWholeMap(true));
+            AddConfirmButton("hide whole map", "Hide the whole picture from players?", "hide", () => Canvas.PictureWholeMap(false));
+        }
+        else if (cells)
         {
             ToolPanel.AddChips(new[] { "box", "room", "circle" }, Canvas.RevealShape.ToString().ToLowerInvariant(),
                 v =>
@@ -63,9 +116,39 @@ public partial class MainWindow
         RefreshToolInfo();
     }
 
-    /// the reveal panel's info box: revealed floor and DM-only counts
+    // a panel button that asks yes or no first (whole map reveal / hide on picture maps)
+    private void AddConfirmButton(string label, string question, string yes, System.Action onYes)
+    {
+        var b = Ui.Btn(label);
+        b.Click += (_, _) =>
+        {
+            ToolPanel.ButtonHook?.Invoke();
+            Ui.ConfirmFlyout(b, question, () => { onYes(); FocusCanvas(); }, yes);
+        };
+        ToolPanel.AddButtonRaw(b);
+    }
+
+    /// the reveal panel's info box: revealed floor (or picture cells) and DM-only counts
     public static string RevealInfo(MapDocument doc)
     {
+        if (doc.Backdrop is { } b)
+        {
+            // the cells of the picture whose center is revealed
+            var (wx, wy, ww, wh) = b.WorldRect;
+            int x0 = (int)Math.Floor(wx), y0 = (int)Math.Floor(wy), x1 = (int)Math.Ceiling(wx + ww), y1 = (int)Math.Ceiling(wy + wh);
+            int total = 0, picShown = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    var c = b.CellCenter(new CellKey(x, y));
+                    if (c.X < 0 || c.Y < 0 || c.X > b.Width || c.Y > b.Height) continue;
+                    total++;
+                    if (doc.PictureReveal.IsRevealed(c)) picShown++;
+                }
+            var (pl, pd, po, pp, pim) = doc.DmOnlyCounts();
+            return $"{picShown} of {Plural(total, "picture cell")} revealed\n"
+                 + $"DM only: {Plural(pl, "label")}, {Plural(po, "object")}, {Plural(pp, "pawn")}, {Plural(pim, "image")}";
+        }
         var floor = doc.FloorCells();
         int shown = floor.Count(doc.Revealed.Contains);
         var (l, d, o, p, im) = doc.DmOnlyCounts();
