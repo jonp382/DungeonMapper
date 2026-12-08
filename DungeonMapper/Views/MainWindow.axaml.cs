@@ -602,6 +602,11 @@ public partial class MainWindow : Window
 
     private void SetTool(ToolMode mode)
     {
+        if (ToolHidden(mode))
+        {
+            SetStatus($"the {HotkeyName(mode.ToString())} tool is switched off for picture maps (settings, picture map)", StatusKind.Warning);
+            return;
+        }
         FlushSettings(); // switching tools flushes pending settings changes
         SetPlayerPreview(false); // a tool means editing again
         // switching tools counts as a cancel of an armed move: the ghost is

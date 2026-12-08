@@ -46,12 +46,16 @@ public static class SettingsDemo
         ["reveal"] = Whole,
         ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
         [GridSection] = PictureWhole, // its own little picture map (PictureDoc)
+        // the whole picture map page shows it, so moving between its sections
+        // does not show and hide the demo (that moved the list under the mouse: flicker)
+        [PictureCategory] = PictureWhole,
     };
 
     // ---- the grid tool section (user, Dec 7): a small painted picture map
     // of its own, shown with the grid tool's cell lines and a calibration box
     // as if one were being dragged over 2 x 2 painted cells
-    public const string GridSection = "map/grid tool";
+    public const string GridSection = "picture/grid tool";
+    public const string PictureCategory = "picture";
     public const int PictureCellPx = 40;
     public const int GridBoxCells = 2;
     public static readonly Point GridBoxFrom = new(3, 1), GridBoxTo = new(5, 3);

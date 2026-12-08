@@ -253,6 +253,7 @@ public partial class MainWindow
         RestoreSettingsPanel();
         BuildSettingsDemo();
         BuildHotkeyRows();
+        BuildPictureToolRows();
         RefreshSettings();
     }
 
@@ -269,6 +270,9 @@ public partial class MainWindow
     private void RefreshSettings()
     {
         RefreshUndoMemoryHint();
+        // picture map tool switches (an import or reset changes them) and the toolbar
+        RefreshPictureToolRows();
+        RefreshToolVisibility();
         _settingsLoading = true;
         foreach (var n in _numberSettings)
         {
@@ -443,6 +447,7 @@ public partial class MainWindow
         if (on(SetShowMinor)) _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
         if (on(SetShowNotGone)) _settings.ShowNotGone = SettingDefaults.ShowNotGone;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
+        if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
         SettingChanged();
         RefreshSettings();
     }

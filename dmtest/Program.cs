@@ -8436,8 +8436,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         var catList = F<Avalonia.Controls.StackPanel>("SettingsCategories");
         Avalonia.Controls.StackPanel Page(string key) => pages.First(p => (string)p.Tag! == key);
         bool RowShown(string control) { var c = F<Avalonia.Controls.Control>(control); return Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(c).Prepend(c).OfType<Avalonia.Controls.Control>().TakeWhile(x => x != panel).All(x => x.IsVisible); }
-        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "pawns", "measure", "sight", "reveal", "hotkeys", "saving", "app" }) && catList.Children.Count == 8,
-            "settings categories: map, pawns, measure, sight, reveal, hotkeys, saving & undo, app, each in the list");
+        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "picture", "pawns", "measure", "sight", "reveal", "hotkeys", "saving", "app" }) && catList.Children.Count == 9,
+            "settings categories: map, picture map, pawns, measure, sight, reveal, hotkeys, saving & undo, app, each in the list");
         Pump();
         Check(Page("map").IsVisible && pages.Count(p => p.IsVisible) == 1, "settings categories: opens on map, one category at a time");
         Check(RowShown("SetDoorWallGap") && RowShown("SetStairColor") && RowShown("SetLabelText") && RowShown("SetGridSpacing"),
@@ -8446,7 +8446,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         Pump();
         Check(Page("sight").IsVisible && !Page("map").IsVisible && RowShown("SetSightDoorPadding") && !RowShown("SetWallColor"),
             "settings categories: picking sight shows only sight");
-        Check(((Avalonia.Controls.Border)catList.Children[3]).Classes.Contains("selected") && !((Avalonia.Controls.Border)catList.Children[0]).Classes.Contains("selected"),
+        Check(((Avalonia.Controls.Border)catList.Children[4]).Classes.Contains("selected") && !((Avalonia.Controls.Border)catList.Children[0]).Classes.Contains("selected"),
             "settings categories: the open category is highlighted in the list");
 
         search.Text = "opacity";
@@ -9048,7 +9048,7 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check((gd.GridToolR, gd.GridToolG, gd.GridToolB, gd.GridToolOpacity, gd.GridBoxR, gd.GridBoxG, gd.GridBoxB) == (255, 204, 51, 60, 255, 204, 51),
         "grid tool settings: line color, opacity and box color defaults");
     Check(AppSettings.ParseImport("{\"grid_tool_opacity\":500}")!.GridToolOpacity == AppSettings.MaxGridToolOpacity, "grid tool settings: opacity is clamped");
-    Check(DungeonMapper.Views.SettingsDemo.FramingFor("map", "grid tool") == DungeonMapper.Views.SettingsDemo.PictureWhole, "grid tool settings: the section frames its picture map");
+    Check(DungeonMapper.Views.SettingsDemo.FramingFor("picture", "grid tool") == DungeonMapper.Views.SettingsDemo.PictureWhole, "grid tool settings: the section frames its picture map");
 
     using (var h = new CanvasHarness())
     {
@@ -9084,13 +9084,24 @@ try { Directory.Delete(imgDir, true); } catch { }
         var t = typeof(DungeonMapper.Views.MainWindow);
         var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         t.GetMethod("ShowSettings", flags)!.Invoke(w, null);
-        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "picture" });
         var demo = (MapCanvas)t.GetField("_settingsDemo", flags)!.GetValue(w)!;
         var hover = t.GetField("_settingsHoverSection", flags)!;
-        hover.SetValue(w, ("map", (string?)"grid tool"));
+        hover.SetValue(w, ("picture", (string?)"grid tool"));
         t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
         Check(demo.Document.Backdrop is not null && demo.Mode == ToolMode.Grid && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole,
             "grid tool settings: the demo shows its picture map with the grid tool");
+        // the tools section keeps the same demo, so moving between the two does not flicker
+        hover.SetValue(w, ("picture", (string?)"tools"));
+        t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
+        Check(demo.Document.Backdrop is not null && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole
+            && ((Avalonia.Controls.Border)t.GetField("SettingsDemoHost", flags)!.GetValue(w)!).IsVisible,
+            "grid tool settings: the whole picture map page shows the picture demo");
+        hover.SetValue(w, null);
+        t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
+        Check(demo.Document.Backdrop is not null && ((Avalonia.Controls.Border)t.GetField("SettingsDemoHost", flags)!.GetValue(w)!).IsVisible,
+            "grid tool settings: the page shows it without a hover too");
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
         hover.SetValue(w, ("map", (string?)"walls"));
         t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
         Check(demo.Document.Backdrop is null && demo.Mode != ToolMode.Grid && demo.Document.Pawns.Count == 4, "grid tool settings: leaving the section puts the demo map back");
@@ -9495,6 +9506,50 @@ try { Directory.Delete(imgDir, true); } catch { }
         var dark = h.PixelAt(shot, (int)h.ScreenWorld(4.5, 4.5).X, (int)h.ScreenWorld(4.5, 4.5).Y);
         Check(seen.r > 180 && seen.g < 80 && !(dark.r > 150 && dark.g < 80), $"tiles: the preview shows only revealed parts ({seen}, {dark})");
         h.Canvas.PlayerPreview = false;
+    }
+}
+
+// --- which tools a picture map shows (step 7, user Dec 8) ---
+{
+    var imp = AppSettings.ParseImport("{\"picture_map_hidden_tools\":[\"Wall\",\"Select\",\"Nope\",\"Wall\",\"Room\"]}")!;
+    Check(imp.PictureMapHiddenTools.SequenceEqual(new[] { "Wall", "Room" }), "picture tools: an import keeps only real tools, never select");
+    Check(AppSettings.Default().PictureMapHiddenTools.Count == 0, "picture tools: every tool shows by default");
+    var settingsPath = AppSettings.Load().SettingsPath();
+    var backup = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        T F<T>(string n) => (T)t.GetField(n, flags)!.GetValue(w)!;
+        void Call(string n, params object[] a) => t.GetMethods(flags).First(m => m.Name == n && m.GetParameters().Length == a.Length).Invoke(w, a);
+        var canvas = F<MapCanvas>("Canvas");
+        var settings = F<AppSettings>("_settings");
+        var wproj = F<MapProject>("_project");
+        var wall = F<Avalonia.Controls.Button>("ToolWall");
+        var room = F<Avalonia.Controls.Button>("ToolRoom");
+        Call("ShowSettings");
+        var rowsPanel = F<Avalonia.Controls.StackPanel>("PictureToolRows");
+        var checks = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rowsPanel).OfType<Avalonia.Controls.CheckBox>().ToList();
+        Check(checks.Count == Enum.GetValues<ToolMode>().Length - 1 && checks.All(c => c.IsChecked == true), "picture tools: a switch per tool but select, all on");
+        Call("SetTool", ToolMode.Wall);
+        checks.First(c => (string?)c.Tag == "Wall").IsChecked = false;
+        Check(settings.PictureMapHiddenTools.SequenceEqual(new[] { "Wall" }) && wall.IsVisible && canvas.Mode == ToolMode.Wall,
+            "picture tools: switching one off keeps it on a drawn map");
+        wproj.Maps[0].Doc.Backdrop = new MapBackdrop { Hash = "x", Width = 100, Height = 100 };
+        Call("RefreshToolInfo");
+        Check(!wall.IsVisible && room.IsVisible && canvas.Mode == ToolMode.Select, "picture tools: on a picture map it leaves the toolbar and its tool goes back to select");
+        Call("SetTool", ToolMode.Wall);
+        Check(canvas.Mode == ToolMode.Select, "picture tools: it can not be picked there (hotkeys included)");
+        Call("ResetSettingsCategory", "picture");
+        Check(settings.PictureMapHiddenTools.Count == 0 && wall.IsVisible && checks.All(c => c.IsChecked == true), "picture tools: resetting the category shows them all again");
+        wproj.Maps[0].Doc.Backdrop = null;
+    }
+    catch (Exception ex) { Check(false, $"picture tools: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        if (backup is null) File.Delete(settingsPath); else File.WriteAllText(settingsPath, backup);
     }
 }
 

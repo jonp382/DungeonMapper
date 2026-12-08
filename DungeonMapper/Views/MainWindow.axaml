@@ -394,6 +394,9 @@
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
+                                    </StackPanel>
+                                    <StackPanel Tag="picture" Spacing="6">
+                                        <TextBlock Classes="title" Text="picture map" Tag="cat-title" Margin="0,8,0,0" />
                                         <TextBlock Classes="section" Text="grid tool" />
                                         <Border Classes="group">
                                             <StackPanel Spacing="8">
@@ -423,6 +426,10 @@
                                                     <Button x:Name="ResetGridBoxColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
                                                 </Grid>
                                             </StackPanel>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="tools" />
+                                        <Border Classes="group">
+                                            <StackPanel x:Name="PictureToolRows" Spacing="2" />
                                         </Border>
                                     </StackPanel>
                                     <StackPanel Tag="pawns" Spacing="6">

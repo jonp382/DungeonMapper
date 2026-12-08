@@ -348,6 +348,9 @@ public sealed class AppSettings
     public static bool HotkeyValid(string v) =>
         (v.Length == 1 && char.IsAsciiLetter(v[0])) || ExtraHotkeys.Any(x => x.name == v);
     [JsonPropertyName("tool_hotkeys")] public Dictionary<string, string> ToolHotkeys { get; set; } = new();
+    /// tools (ToolMode names) left out of the toolbar while a picture map is
+    /// open (user, Dec 8). empty = every tool. Select can not be left out
+    [JsonPropertyName("picture_map_hidden_tools")] public List<string> PictureMapHiddenTools { get; set; } = new();
 
     // New labels start with this text so a placed label is visible (item 1).
     [JsonPropertyName("default_label_text")] public string DefaultLabelText { get; set; } = "label";
@@ -533,6 +536,7 @@ public sealed class AppSettings
             keys[tool] = v.Length == 1 && char.IsAsciiLetter(v[0]) ? v.ToUpperInvariant() : HotkeyValid(v) ? v : def;
         }
         s.ToolHotkeys = keys;
+        s.PictureMapHiddenTools = (s.PictureMapHiddenTools ?? new()).Where(t => t is not null && t != "Select" && Enum.TryParse<DungeonMapper.Controls.ToolMode>(t, out _)).Distinct().ToList();
         return s;
     }
 
@@ -555,6 +559,7 @@ public sealed class AppSettings
         LastCampaign = last;
         (SettingsPanelX, SettingsPanelY, SettingsPanelW, SettingsPanelH) = panel;
         ToolHotkeys = new Dictionary<string, string>(other.ToolHotkeys);
+        PictureMapHiddenTools = other.PictureMapHiddenTools.ToList();
     }
 }
 

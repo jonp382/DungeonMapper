@@ -334,7 +334,7 @@ public partial class MainWindow
         if (page is null) return false;
         if (key == "hotkeys") return true;
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
-        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetShowNotGone) || In(SetLabelText);
+        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetShowNotGone) || In(SetLabelText) || In(PictureToolRows);
     }
 
     // ---- demo map (step 5) ----
@@ -442,7 +442,8 @@ public partial class MainWindow
         animate &= SettingsDemoHost.IsVisible;
         SettingsDemoHost.IsVisible = frame is not null && !_settingsFolded;
         // the grid tool section swaps in its own picture map (jumps, no glide)
-        bool onGrid = sec is { } gs && $"{gs.category}/{gs.section}" == SettingsDemo.GridSection;
+        // (any section of the picture map page)
+        bool onGrid = sec is { } gs && gs.category == SettingsDemo.PictureCategory;
         if (onGrid != _settingsDemoOnGrid && _settingsDemoDoc is not null)
         {
             _settingsDemoOnGrid = onGrid;
