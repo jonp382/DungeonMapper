@@ -11,7 +11,7 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Controls;
 
-public enum ToolMode { Select, Room, Floor, Wall, Door, Stair, Label, Erase, Pawn, Polygon, Object, Measure, Reveal, Image, Sight }
+public enum ToolMode { Select, Room, Floor, Wall, Door, Stair, Label, Erase, Pawn, Polygon, Object, Measure, Reveal, Image, Sight, Grid }
 
 /// Which element categories the Erase tool removes. Doors follow walls (a door
 /// implies a wall), so a door is removed when its wall is erased.
@@ -1431,6 +1431,7 @@ public sealed partial class MapCanvas : Control
         DrawHighlight(ctx);
         DrawFormationOverlay(ctx);
         DrawMeasureOverlay(ctx);
+        DrawGridOverlay(ctx);
         DrawSightLine(ctx);
         DrawPlayerPawnDrag(ctx);
         DrawPings(ctx);
@@ -2265,6 +2266,7 @@ public sealed partial class MapCanvas : Control
         // an area pick or an armed formation takes the click in any tool
         if (FormationPressed(e, cell)) return;
         if (MeasurePressed(e, world, cell)) return;
+        if (GridPressed(e, world)) return;
         if (SightPressed(e, cell)) return;
         if (RevealPressed(e, world, cell)) return;
         if (PlayerPawnPressed(e, cell)) return;
@@ -2494,6 +2496,7 @@ public sealed partial class MapCanvas : Control
         if (ObjectMoved(world)) return;
         if (ImageMoved(world)) return;
         if (MeasureMoved(world)) return;
+        if (GridMoved(world)) return;
         if (SightMoved(world)) return;
         if (RevealMoved(world)) return;
         if (PlayerPawnMoved(world)) return;
@@ -2599,6 +2602,7 @@ public sealed partial class MapCanvas : Control
         if (ObjectReleased(e)) return;
         if (ImageReleased(e)) return;
         if (MeasureReleased(e)) return;
+        if (GridReleased(e)) return;
         if (SightReleased(e)) return;
         if (RevealReleased(e)) return;
         if (PlayerPawnReleased(e)) return;

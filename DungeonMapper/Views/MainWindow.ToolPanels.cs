@@ -110,6 +110,9 @@ public partial class MainWindow
             case ToolMode.Reveal:
                 BuildRevealPanel();
                 break;
+            case ToolMode.Grid:
+                BuildGridPanel();
+                break;
 
             case ToolMode.Sight:
                 BuildSightPanel();
@@ -190,6 +193,7 @@ public partial class MainWindow
     {
         RefreshCombatUi(); // the turn follows the map too (undo, switch, load)
         RefreshMeasureInfo(); // kept measurements and caught pawns follow the map
+        RefreshGridPanel(); // undo, map switch and load change the numbers
         if (_toolInfo?.Parent is not Border box || !ToolPanel.Target.Children.Contains(box)) return;
         _toolInfo.Text = ToolInfoText(Canvas.Mode, _doc, Canvas.DefaultDoorType);
     }

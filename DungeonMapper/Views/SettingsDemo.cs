@@ -24,6 +24,8 @@ public static class SettingsDemo
 
     // the whole demo map, in cells
     public static readonly Rect Whole = new(0, 0, 14, 10);
+    // the grid tool section's picture map, in cells (declared before Framings uses it)
+    public static readonly Rect PictureWhole = new(0, 0, 10, 6);
 
     // framings per "category/section" (or just "category"); a category with
     // no entry has no demo. the demo strip is about 1.7 times as wide as tall, so
@@ -43,7 +45,52 @@ public static class SettingsDemo
         ["sight"] = Whole,
         ["reveal"] = Whole,
         ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
+        [GridSection] = PictureWhole, // its own little picture map (PictureDoc)
     };
+
+    // ---- the grid tool section (user, Dec 7): a small painted picture map
+    // of its own, shown with the grid tool's cell lines and a calibration box
+    // as if one were being dragged over 2 x 2 painted cells
+    public const string GridSection = "map/grid tool";
+    public const int PictureCellPx = 40;
+    public const int GridBoxCells = 2;
+    public static readonly Point GridBoxFrom = new(3, 1), GridBoxTo = new(5, 3);
+    private static byte[]? _pictureBytes;
+
+    /// the demo picture map. the picture goes (back) into the PicturePool each
+    /// time: opening a campaign drops pictures it does not use
+    public static MapDocument PictureDoc()
+    {
+        _pictureBytes ??= PaintPicture();
+        var pic = PicturePool.Add(_pictureBytes, ".png")!;
+        return new MapDocument { Backdrop = new MapBackdrop { Hash = pic.Hash, Width = pic.Width, Height = pic.Height, CellPx = PictureCellPx } };
+    }
+
+    /// a parchment map: painted grid, two rooms joined by a corridor
+    private static byte[] PaintPicture()
+    {
+        int w = (int)PictureWhole.Width * PictureCellPx, h = (int)PictureWhole.Height * PictureCellPx;
+        using var bmp = new SkiaSharp.SKBitmap(w, h);
+        using (var c = new SkiaSharp.SKCanvas(bmp))
+        {
+            c.Clear(new SkiaSharp.SKColor(196, 172, 128));
+            using var room = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(226, 208, 170), IsAntialias = true };
+            using var wall = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(70, 52, 34), IsStroke = true, StrokeWidth = 5, IsAntialias = true };
+            using var line = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(105, 84, 56), IsStroke = true, StrokeWidth = 1.5f };
+            var rooms = new[] { new SkiaSharp.SKRect(40, 40, 200, 200), new SkiaSharp.SKRect(280, 40, 360, 160), new SkiaSharp.SKRect(200, 80, 280, 120) };
+            foreach (var r in rooms) c.DrawRect(r, room);
+            for (int x = 0; x <= w; x += PictureCellPx) c.DrawLine(x, 0, x, h, line);
+            for (int y = 0; y <= h; y += PictureCellPx) c.DrawLine(0, y, w, y, line);
+            c.DrawRect(rooms[0], wall);
+            c.DrawRect(rooms[1], wall);
+            using var gap = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(226, 208, 170) };
+            c.DrawRect(new SkiaSharp.SKRect(197, 83, 283, 117), gap); // the corridor opens into both rooms
+            c.DrawLine(200, 80, 280, 80, wall);
+            c.DrawLine(200, 120, 280, 120, wall);
+        }
+        using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+        return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+    }
 
     // framings that need a tighter margin than the usual cell
     public static readonly Dictionary<string, double> Margins = new()

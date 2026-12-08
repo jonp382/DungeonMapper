@@ -32,6 +32,7 @@ Run the `DungeonMapper` program for your system (Windows or Linux). There is not
 | Stair | T | Click or drag to place stairs, then pick which way they go. |
 | Label | L | Click to place a label, or drag to make one that spans an area. Click a label to edit it, drag its handles to resize it, or drag it to move it. |
 | Erase | E | Remove things, and choose what the eraser takes. |
+| Grid | none | Picture maps: lines the map's cells up with the grid painted in the picture. Has no key by default; set one in the hotkeys settings if you want. |
 | Pawn | P | Place pawns from your library onto the map. Click a placed pawn to open it, or drag it to move it. Shift+drag a box around several pawns, then drag inside it to move them (R turns them while you drag, Esc cancels). |
 | Object | O | Pick an object type, such as a statue, and drag out its size on the map. Click an object to change its name or look, drag its handles to resize it, or drag it to move it. Shift+drag places one over another object. |
 | Image | B | Choose a picture from your images folder, then click to place it at its own size or drag a box. Click an image to change it, drag its handles to resize it, or drag it to move it. See [Images](#images). |
@@ -61,7 +62,7 @@ You can change the tool letters, and the zoom to fit key, in the hotkeys menu.
 
 A save file is a campaign. One campaign can hold many maps, such as one per dungeon level. Switch between them from the toolbar, and use the maps menu to add, rename, reorder, export or delete them. You can also bring a map in from another file.
 
-**Picture maps:** the maps menu's **+ picture map...** adds a map drawn on a picture (a painted or rendered map: png, jpg, webp, gif or bmp), named after the file. Pawns, objects, labels and the other tools work on it as on any map, and anything you draw goes on top of the picture. The picture is saved once inside the campaign's `.map` file. For now its grid starts at 100 picture pixels per cell; a tool to line the grid up with the picture is coming.
+**Picture maps:** the maps menu's **+ picture map...** adds a map drawn on a picture (a painted or rendered map: png, jpg, webp, gif or bmp), named after the file. Pawns, objects, labels and the other tools work on it as on any map, and anything you draw goes on top of the picture. The picture is saved once inside the campaign's `.map` file. Adding one opens the **grid** tool (last in the building tools) to line the cells up with the grid painted in the picture: set how many painted cells your box spans, then drag a box exactly over them (more cells is more accurate). The boxes in the side panel fine tune the pixels per cell and the offset. The color and strength of the grid tool's cell lines and the color of its box are in settings (map > grid tool). Each change is one undo step. Pawns and other items stay on their cells, so the picture moves under them; line the grid up before placing things.
 
 ![maps](./images/maps.png)
 

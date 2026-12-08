@@ -275,6 +275,8 @@ public partial class MainWindow
         PawnViewsChanged();
         RefreshDoorPresets();
         RefreshToolInfo();
+        // the grid tool opens by itself to line the grid up (user, Dec 7)
+        SetTool(DungeonMapper.Controls.ToolMode.Grid);
         SetStatus($"added picture map {name} ({pic.Width} x {pic.Height} px)");
         Canvas.Refresh();
         FocusCanvas();

@@ -339,6 +339,9 @@ public partial class MainWindow
 
     // ---- demo map (step 5) ----
     private MapCanvas? _settingsDemo;
+    // the demo map, and whether the grid tool's picture map is showing instead
+    private DungeonMapper.Models.MapDocument? _settingsDemoDoc;
+    private bool _settingsDemoOnGrid;
     // the players' view of the demo, beside it on the reveal page
     private MapCanvas? _settingsDemoPlayer;
     private Grid? _settingsDemoGrid;
@@ -362,6 +365,8 @@ public partial class MainWindow
     private void BuildSettingsDemo()
     {
         var (doc, lib, presets) = SettingsDemo.Build(ActivePresets);
+        _settingsDemoDoc = doc;
+        _settingsDemoOnGrid = false;
         _settingsDemo ??= new MapCanvas { IsHitTestVisible = false, Focusable = false };
         _settingsDemoPlayer ??= new MapCanvas { IsHitTestVisible = false, Focusable = false, ShowPreviewBanner = false };
         foreach (var c in new[] { _settingsDemo, _settingsDemoPlayer })
@@ -436,7 +441,26 @@ public partial class MainWindow
         // a demo coming into view jumps: there is nothing showing to glide from
         animate &= SettingsDemoHost.IsVisible;
         SettingsDemoHost.IsVisible = frame is not null && !_settingsFolded;
-        if (sec?.category is { } cat && cat != _settingsDemoCategory)
+        // the grid tool section swaps in its own picture map (jumps, no glide)
+        bool onGrid = sec is { } gs && $"{gs.category}/{gs.section}" == SettingsDemo.GridSection;
+        if (onGrid != _settingsDemoOnGrid && _settingsDemoDoc is not null)
+        {
+            _settingsDemoOnGrid = onGrid;
+            animate = false;
+            _settingsDemo.CancelGrid();
+            _settingsDemo.Document = onGrid ? SettingsDemo.PictureDoc() : _settingsDemoDoc;
+            if (onGrid)
+            {
+                _settingsDemo.Mode = ToolMode.Grid;
+                _settingsDemo.GridSpanCells = SettingsDemo.GridBoxCells;
+                _settingsDemo.ShowGridBox(SettingsDemo.GridBoxFrom, SettingsDemo.GridBoxTo);
+                // no players' view beside it
+                _settingsDemoPlayerCell!.IsVisible = _settingsDemoCaption!.IsVisible = _settingsDemoPlayerCaption!.IsVisible = false;
+                Grid.SetColumnSpan(_settingsDemo, 2);
+            }
+            else _settingsDemoCategory = null; // the category's extras again
+        }
+        if (!onGrid && sec?.category is { } cat && cat != _settingsDemoCategory)
         {
             _settingsDemoCategory = cat;
             SettingsDemo.ShowFor(_settingsDemo, cat);

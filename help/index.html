@@ -89,6 +89,7 @@
     <li><a href="#door">Door</a></li>
     <li><a href="#stair">Stair</a></li>
     <li><a href="#erase">Erase</a></li>
+    <li><a href="#grid">Grid</a></li>
     <li class="group">Selecting and moving</li>
     <li><a href="#select">Select</a></li>
     <li><a href="#delete">Deleting things</a></li>
@@ -138,7 +139,7 @@
   <li><b>The toolbar</b> under it. Hover any button to see its name and hotkey. The tools are grouped:
     <ul>
       <li><b>Select</b> on its own at the left.</li>
-      <li><b>Map building</b>: Room, Polygon, Floor, Wall, Door, Stair and Erase. The small arrow in front of this group folds it away, which is handy during play when you no longer draw rooms. Their hotkeys still work while folded, and the app remembers the choice.</li>
+      <li><b>Map building</b>: Room, Polygon, Floor, Wall, Door, Stair, Erase and Grid (picture maps). The small arrow in front of this group folds it away, which is handy during play when you no longer draw rooms. Their hotkeys still work while folded, and the app remembers the choice.</li>
       <li><b>Placing things</b>: Pawn, Object, Label and Image.</li>
       <li><b>Reading the map</b>: Measure and Line of sight. These never change the map.</li>
       <li><b>Reveal</b>, which chooses what players see.</li>
@@ -232,6 +233,16 @@
 <p>Drag a rectangle to erase everything in it. The checkboxes in the side panel choose what the eraser takes: cells and flooring, walls (and the doors on them), stairs, labels, pawns, objects and images. The <b>all</b> and <b>none</b> chips tick or untick everything at once, so you can quickly set it to, say, only pawns.</p>
 <p><b>Adjust walls</b> re-seals rooms after erasing: where you cut away part of a room, the new outer edge gets walls. Leave it off when you want to erase an open gap.</p>
 <div class="tip"><b>Tip:</b> the <kbd>Delete</kbd> key in the Select tool is often faster for one-off removals; see <a href="#delete">Deleting things</a>.</div>
+
+<!-- ================================================================ -->
+<h2 id="grid">Grid</h2>
+<p>For <a href="#maps">picture maps</a> only: lines the map's cells up with the grid painted in the picture. It opens by itself when you add a picture map. It has no key by default, since you only need it once or twice per map; set one in the hotkeys settings if you like.</p>
+<ul>
+  <li>Set <b>cells the box spans</b>, then drag a box exactly over that many of the picture's painted cells. More cells is more accurate. While the tool is picked, the cells are drawn as thin lines over the picture so you can check the fit.</li>
+  <li>The <b>pixels per cell</b> and <b>offset</b> boxes fine tune it (press <kbd>Enter</kbd> or click away to apply, <kbd>Esc</kbd> puts the value back).</li>
+  <li>Each change is one undo step. Pawns and other items stay on their cells, so the picture moves under them: line the grid up before placing things.</li>
+  <li>The color and strength of the cell lines and the color of the box are in settings, under map → grid tool.</li>
+</ul>
 
 <!-- ================================================================ -->
 <h2 id="select">Select <kbd>S</kbd></h2>
@@ -411,7 +422,7 @@
 <ul>
   <li>Switch maps from the list at the bottom left of the window.</li>
   <li>The maps window (the button next to the list, or Manage → Maps) adds, renames, reorders, exports and deletes maps, and imports maps from another file.</li>
-  <li><b>Picture maps:</b> <b>+ picture map...</b> in the maps window adds a map drawn on a picture (a painted or rendered map: png, jpg, webp, gif or bmp), named after the file. Pawns, objects, labels and the other tools work on it as on any map, and anything you draw goes on top of the picture. The picture is saved once inside the campaign's <code>.map</code> file. For now its grid starts at 100 picture pixels per cell; a tool to line the grid up with the picture is coming.</li>
+  <li><b>Picture maps:</b> <b>+ picture map...</b> in the maps window adds a map drawn on a picture (a painted or rendered map: png, jpg, webp, gif or bmp), named after the file. Pawns, objects, labels and the other tools work on it as on any map, and anything you draw goes on top of the picture. The picture is saved once inside the campaign's <code>.map</code> file. Adding one opens the <a href="#grid">Grid</a> tool to line the cells up with the picture.</li>
   <li>To move part of one map onto another, select it, cut or copy it (<kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd>), switch maps and paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>). A cut removes the original when you paste.</li>
 </ul>
 <p>Door types, status styles and affiliations can be exported from one campaign and imported into another. Importing only adds names you don't have yet; it never changes the ones you already made.</p>

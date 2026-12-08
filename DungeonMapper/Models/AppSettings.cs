@@ -233,6 +233,17 @@ public sealed class AppSettings
     [JsonPropertyName("measure_b")] public int MeasureB { get; set; } = 40;
     [JsonPropertyName("measure_shade_opacity")] public int MeasureShadeOpacity { get; set; } = 35;
     public const int MaxMeasureShadeOpacity = 100;
+
+    // grid tool (picture maps): the cell lines over the picture and the
+    // calibration box (user, Dec 7)
+    [JsonPropertyName("grid_tool_r")] public int GridToolR { get; set; } = 255;
+    [JsonPropertyName("grid_tool_g")] public int GridToolG { get; set; } = 204;
+    [JsonPropertyName("grid_tool_b")] public int GridToolB { get; set; } = 51;
+    [JsonPropertyName("grid_tool_opacity")] public int GridToolOpacity { get; set; } = 60;
+    public const int MaxGridToolOpacity = 100;
+    [JsonPropertyName("grid_box_r")] public int GridBoxR { get; set; } = 255;
+    [JsonPropertyName("grid_box_g")] public int GridBoxG { get; set; } = 204;
+    [JsonPropertyName("grid_box_b")] public int GridBoxB { get; set; } = 51;
     // the dim over hidden floor in the reveal tool (percent, 0 to 100), and the
     // dim color, which the sight tool uses too. json keys kept from the fog tool
     [JsonPropertyName("fog_r")] public int DimR { get; set; } = 0;
@@ -365,6 +376,8 @@ public sealed class AppSettings
             ["Measure"] = "G",
             ["Sight"] = "K",
             ["Reveal"] = "H",
+            // used once or twice per picture map: no default (user, Dec 7)
+            ["Grid"] = "",
             [FitHotkey] = "Z",
             [FormationHotkey] = "I",
             [PingHotkey] = "OemPipe",
@@ -504,6 +517,7 @@ public sealed class AppSettings
         s.PawnStatusGap = Math.Clamp(s.PawnStatusGap, 0, MaxPawnStatusGap);
         s.TimerDistance = Math.Clamp(s.TimerDistance, 0, MaxTimerDistance);
         s.MeasureShadeOpacity = Math.Clamp(s.MeasureShadeOpacity, 0, MaxMeasureShadeOpacity);
+        s.GridToolOpacity = Math.Clamp(s.GridToolOpacity, 0, MaxGridToolOpacity);
         s.DimOpacity = Math.Clamp(s.DimOpacity, 0, MaxDimOpacity);
         s.SightOpacity = Math.Clamp(s.SightOpacity, 0, MaxSightOpacity);
         s.SightDim = Math.Clamp(s.SightDim, 0, MaxSightDim);

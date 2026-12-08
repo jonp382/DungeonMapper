@@ -147,6 +147,14 @@ public partial class MainWindow : Window
             StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
         });
         SetIcon(ToolErase, PngIcon("DMErase"));
+        // no png for the grid tool yet: a drawn # inside a frame
+        SetIcon(ToolGrid, new Avalonia.Controls.Shapes.Path
+        {
+            Width = 20, Height = 20, Stretch = Stretch.None,
+            Data = Geometry.Parse("M3,3 L17,3 L17,17 L3,17 Z M7.7,3 L7.7,17 M12.3,3 L12.3,17 M3,7.7 L17,7.7 M3,12.3 L17,12.3"),
+            Stroke = new SolidColorBrush(Color.FromRgb(216, 216, 224)), StrokeThickness = 1.6,
+            StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+        });
         // no png for measure yet: a drawn ruler line with end ticks
         SetIcon(ToolMeasure, new Avalonia.Controls.Shapes.Path
         {
@@ -202,6 +210,8 @@ public partial class MainWindow : Window
         ToolMeasure.Click += (_, _) => SetTool(ToolMode.Measure);
         ToolSight.Click += (_, _) => SetTool(ToolMode.Sight);
         ToolReveal.Click += (_, _) => SetTool(ToolMode.Reveal);
+        ToolGrid.Click += (_, _) => SetTool(ToolMode.Grid);
+        Canvas.GridChanged += () => { if (Canvas.Mode == ToolMode.Grid) BuildGridPanel(); };
 
 
         // file and manage menus
@@ -358,6 +368,7 @@ public partial class MainWindow : Window
             if (SettingsOverlay.IsVisible && !string.IsNullOrEmpty(SettingsSearch.Text)) { SettingsSearch.Text = ""; e.Handled = true; return; }
             if (SettingsOverlay.IsVisible) { CloseSettings(); e.Handled = true; return; }
             // a formation capture or an armed formation goes first
+            if (Canvas.CancelGrid()) { e.Handled = true; return; }
             if (Canvas.PickingArea) { Canvas.CancelAreaPick(); SetStatus("formation capture cancelled"); e.Handled = true; return; }
             if (Canvas.FormationArmed) { Canvas.CancelFormation(); SetStatus("deploy cancelled"); e.Handled = true; return; }
             // Escape cancels an armed move (disarm ghost, reset rotation, restore
@@ -478,6 +489,7 @@ public partial class MainWindow : Window
         LabelTool(ToolMeasure, "Measure");
         LabelTool(ToolSight, "Sight");
         LabelTool(ToolReveal, "Reveal");
+        LabelTool(ToolGrid, "Grid");
         // the view menu shows the zoom to fit letter, display only
         MenuFit.InputGesture = Enum.TryParse<Key>(_settings.ToolHotkeys.GetValueOrDefault(AppSettings.FitHotkey, ""), out var fit)
             ? new KeyGesture(fit) : null;
@@ -499,6 +511,7 @@ public partial class MainWindow : Window
         ToolMode.Measure => ToolMeasure,
         ToolMode.Sight => ToolSight,
         ToolMode.Reveal => ToolReveal,
+        ToolMode.Grid => ToolGrid,
         _ => ToolPolygon,
     };
 
@@ -597,6 +610,7 @@ public partial class MainWindow : Window
         Canvas.CancelLine(); // a half-dragged line ghost must not survive a tool switch
         Canvas.ClearMeasure(); // a measurement lasts until a tool switch
         Canvas.ClearSight(); // line of sight lasts until a tool switch
+        Canvas.CancelGrid();
         Canvas.ResetReveal();
         SetStatus(ToolText.Get(mode.ToString().ToLowerInvariant(), "status", ToolHotkeyLabel(mode.ToString())));
         PopulatePanel(mode);

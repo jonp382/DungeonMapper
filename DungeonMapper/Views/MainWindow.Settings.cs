@@ -65,6 +65,10 @@ public partial class MainWindow
                 (s, c) => (s.SightOneR, s.SightOneG, s.SightOneB) = c),
             new(SetSightTwoColor, ResetSightTwoColor, s => (s.SightTwoR, s.SightTwoG, s.SightTwoB),
                 (s, c) => (s.SightTwoR, s.SightTwoG, s.SightTwoB) = c),
+            new(SetGridToolColor, ResetGridToolColor, s => (s.GridToolR, s.GridToolG, s.GridToolB),
+                (s, c) => (s.GridToolR, s.GridToolG, s.GridToolB) = c),
+            new(SetGridBoxColor, ResetGridBoxColor, s => (s.GridBoxR, s.GridBoxG, s.GridBoxB),
+                (s, c) => (s.GridBoxR, s.GridBoxG, s.GridBoxB) = c),
         ];
         _numberSettings =
         [
@@ -103,6 +107,8 @@ public partial class MainWindow
                 s => s.SightDim, (s, v) => s.SightDim = v),
             new(SetSightDoorPadding, SetSightDoorPaddingError, ResetSightDoorPadding, 0, AppSettings.MaxSightDoorPadding,
                 s => s.SightDoorPadding, (s, v) => s.SightDoorPadding = v),
+            new(SetGridToolOpacity, SetGridToolOpacityError, ResetGridToolOpacity, 0, AppSettings.MaxGridToolOpacity,
+                s => s.GridToolOpacity, (s, v) => s.GridToolOpacity = v),
         ];
         // descriptions are tooltips on the setting's name (user, Dec 4). these
         // two hold limits from code, so they are set here
@@ -322,6 +328,7 @@ public partial class MainWindow
             else if (n.Box == SetSightOpacity) yield return (SetSightOpacitySlider, n);
             else if (n.Box == SetSightDim) yield return (SetSightDimSlider, n);
             else if (n.Box == SetSightDoorPadding) yield return (SetSightDoorPaddingSlider, n);
+            else if (n.Box == SetGridToolOpacity) yield return (SetGridToolOpacitySlider, n);
         }
     }
 

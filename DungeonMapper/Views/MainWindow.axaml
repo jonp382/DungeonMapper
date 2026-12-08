@@ -118,6 +118,7 @@
                                 <Button x:Name="ToolDoor" Classes="hot" />
                                 <Button x:Name="ToolStair" Classes="hot" />
                                 <Button x:Name="ToolErase" Classes="hot" />
+                                <Button x:Name="ToolGrid" Classes="hot" />
                             </StackPanel>
                             <Border Classes="sep" />
                             <!-- placing things -->
@@ -390,6 +391,36 @@
                                                     </StackPanel>
                                                     <TextBox x:Name="SetLabelText" Grid.Column="1" Classes="field" Width="160" />
                                                     <Button x:Name="ResetLabelText" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Classes="section" Text="grid tool" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="picture maps: the cell lines the grid tool draws over the picture.">
+                                                        <TextBlock Classes="body" Text="grid tool lines" />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetGridToolColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetGridToolColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="how strong the grid tool's cell lines are, percent 0 to 100. 0 hides them.">
+                                                        <TextBlock Classes="body" Text="grid tool line opacity" />
+                                                        <TextBlock x:Name="SetGridToolOpacityError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetGridToolOpacitySlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100"
+                                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetGridToolOpacity" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetGridToolOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="picture maps: the box you drag with the grid tool to line the grid up.">
+                                                        <TextBlock Classes="body" Text="calibration box" />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetGridBoxColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetGridBoxColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
                                                 </Grid>
                                             </StackPanel>
                                         </Border>

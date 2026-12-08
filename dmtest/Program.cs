@@ -7504,8 +7504,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         t.GetMethod("ShowBuildTools", flags)!.Invoke(w, null);
         var build = (Avalonia.Controls.StackPanel)FieldOf(w, "BuildTools")!;
         var names = build.Children.OfType<Avalonia.Controls.Button>().Select(b => b.Name).ToList();
-        Check(names.SequenceEqual(new[] { "ToolRoom", "ToolPolygon", "ToolFloor", "ToolWall", "ToolDoor", "ToolStair", "ToolErase" }),
-            "toolbar: the build group holds room, polygon, floor, wall, door, stair, erase");
+        Check(names.SequenceEqual(new[] { "ToolRoom", "ToolPolygon", "ToolFloor", "ToolWall", "ToolDoor", "ToolStair", "ToolErase", "ToolGrid" }),
+            "toolbar: the build group holds room, polygon, floor, wall, door, stair, erase, grid");
         var bar = (Avalonia.Controls.WrapPanel)build.Parent!;
         var order = bar.Children.Select(c => c is Avalonia.Controls.Border ? "|" : c.Name).ToList();
         Check(string.Join(" ", order) == "ToolSelect | ToggleBuildTools BuildTools | ToolPawn ToolObject ToolLabel ToolImage | ToolMeasure ToolSight | ToolReveal",
@@ -8901,6 +8901,192 @@ try { Directory.Delete(imgDir, true); } catch { }
         finally { w.Close(); }
     }
     finally { Directory.Delete(dir, true); }
+}
+
+// --- grid tool (upgrade.md step 4, Dec 7) ---
+{
+    bool WaitFor(Func<bool> cond, int ms = 4000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            if (cond()) return true;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            System.Threading.Thread.Sleep(20);
+        }
+        return cond();
+    }
+    // the calibration math: a box over a painted cell sets size and offset
+    var gb = new MapBackdrop { Hash = "x", Width = 300, Height = 200 };
+    MapCanvas.SetGrid(gb, 50, 50, 50);
+    Check(gb.CellPx == 50 && gb.OffsetX == 0 && gb.OffsetY == 0 && gb.WorldRect == (0, 0, 6, 4), "grid tool: a box sets the cell size and the grid crossing");
+    gb = new MapBackdrop { Hash = "x", Width = 300, Height = 200, OffsetX = 98, OffsetY = 0 };
+    MapCanvas.SetGrid(gb, 100, 101, 0);
+    Check(gb.OffsetX == 101 && Math.Abs(gb.WorldRect.X - -1.01) < 1e-9, "grid tool: a fine tune moves the picture the least (no jump of a whole cell)");
+
+    // the real canvas: a drag over two painted cells
+    using (var h = new CanvasHarness())
+    {
+        h.Doc.Backdrop = new MapBackdrop { Hash = "x", Width = 300, Height = 200 };
+        h.Doc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "t" };
+        h.Canvas.Mode = ToolMode.Grid;
+        h.Canvas.GridSpanCells = 2;
+        bool changed = false;
+        h.Canvas.GridChanged += () => changed = true;
+        h.PressW(1, 1);
+        h.MoveToAt(h.ScreenWorld(1.5, 1.5));
+        h.ReleaseW(2, 2);
+        var bd = h.Doc.Backdrop!;
+        Check(h.CommitCount == 1 && changed && Math.Abs(bd.CellPx - 50) < 1e-9, $"grid tool: dragging over 2 cells of 50 px sets 50 px a cell, one step ({bd.CellPx})");
+        Check(h.Doc.Pawns.ContainsKey(new CellKey(1, 1)), "grid tool: pawns stay on their cells");
+        // a box too small for a cell is refused
+        h.PressW(1, 1);
+        h.ReleaseW(1.01, 1.01);
+        Check(h.CommitCount == 1 && Math.Abs(h.Doc.Backdrop!.CellPx - 50) < 1e-9, "grid tool: a box too small for a cell changes nothing");
+        // Esc drops a half dragged box
+        h.PressW(1, 1);
+        Check(h.Canvas.CancelGrid() && !h.Canvas.CancelGrid(), "grid tool: Esc drops a half dragged box");
+        h.ReleaseW(3, 3);
+        Check(h.CommitCount == 1, "grid tool: a dropped box does not calibrate");
+        // a drawn map: nothing happens
+        h.Doc.Backdrop = null;
+        h.Doc.AddRoom(0, 0, 2, 2);
+        int cells = h.Doc.Cells.Count;
+        h.PressW(0.5, 0.5);
+        h.ReleaseW(2.5, 2.5);
+        Check(h.CommitCount == 1 && h.Doc.Cells.Count == cells && h.LastStatus.Contains("no picture"), "grid tool: on a drawn map it says there is no picture");
+    }
+
+    // hotkey: an unbound row (user)
+    Check(AppSettings.Default().ToolHotkeys.TryGetValue("Grid", out var gk) && gk == "", "grid tool: no default hotkey");
+    var oldSettings = AppSettings.Parse("{\"tool_hotkeys\":{\"Select\":\"S\"}}")!;
+    Check(oldSettings.ToolHotkeys.GetValueOrDefault("Grid") == "", "grid tool: older settings get the unbound row");
+    var bound = AppSettings.Parse("{\"tool_hotkeys\":{\"Grid\":\"J\"}}")!;
+    Check(bound.ToolHotkeys["Grid"] == "J", "grid tool: a bound key is kept");
+
+    // the window: adding a picture map opens the grid tool; the panel boxes
+    var dir = Path.Combine(Path.GetTempPath(), "dm_grid_" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        using var bmp = new SkiaSharp.SKBitmap(400, 300);
+        using (var c = new SkiaSharp.SKCanvas(bmp)) c.Clear(SkiaSharp.SKColors.Gray);
+        using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+        var file = Path.Combine(dir, "grid test.png");
+        File.WriteAllBytes(file, img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray());
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var canvas = (MapCanvas)t.GetField("Canvas", flags)!.GetValue(w)!;
+        var wproj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        t.GetMethod("AddPictureMap", flags, new[] { typeof(string) })!.Invoke(w, new object[] { file });
+        var gdoc = wproj.Maps[^1].Doc;
+        Check(canvas.Mode == ToolMode.Grid, "grid tool: opens by itself on a new picture map");
+        var cellBox = (Avalonia.Controls.TextBox?)t.GetField("_gridCellBox", flags)!.GetValue(w);
+        var offX = (Avalonia.Controls.TextBox?)t.GetField("_gridOffXBox", flags)!.GetValue(w);
+        Check(cellBox?.Text == "100" && offX?.Text == "0", "grid tool: the panel shows pixels per cell and offset");
+        void Enter(Avalonia.Controls.TextBox b) => b.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        cellBox!.Text = "64.5";
+        Enter(cellBox);
+        Check(gdoc.Backdrop!.CellPx == 64.5, "grid tool: typing pixels per cell sets it");
+        cellBox.Text = "abc";
+        Enter(cellBox);
+        Check(gdoc.Backdrop!.CellPx == 64.5 && cellBox.Classes.Contains("invalid"), "grid tool: a bad number is refused");
+        cellBox.Text = "2";
+        Enter(cellBox);
+        Check(gdoc.Backdrop!.CellPx == 64.5, "grid tool: a cell size out of range is refused");
+        offX!.Text = "12,5";
+        Enter(offX);
+        Check(gdoc.Backdrop!.OffsetX == 12.5, "grid tool: a comma decimal is taken");
+        var undo = (Task)t.GetMethod("StepAsync", flags)!.Invoke(w, new object[] { true })!;
+        WaitFor(() => undo.IsCompleted);
+        Check(gdoc.Backdrop!.OffsetX == 0 && gdoc.Backdrop.CellPx == 64.5, "grid tool: undo takes back one edit");
+        var cellBox2 = (Avalonia.Controls.TextBox?)t.GetField("_gridCellBox", flags)!.GetValue(w);
+        var offX2 = (Avalonia.Controls.TextBox?)t.GetField("_gridOffXBox", flags)!.GetValue(w);
+        Check(offX2?.Text == "0" && cellBox2?.Text == "64.5", "grid tool: the panel follows undo");
+        undo = (Task)t.GetMethod("StepAsync", flags)!.Invoke(w, new object[] { true })!;
+        WaitFor(() => undo.IsCompleted);
+        Check(gdoc.Backdrop!.CellPx == 100, "grid tool: undo again puts the size back");
+        var button = (Avalonia.Controls.Button)t.GetField("ToolGrid", flags)!.GetValue(w)!;
+        var buildTools = (Avalonia.Controls.StackPanel)t.GetField("BuildTools", flags)!.GetValue(w)!;
+        Check(buildTools.Children[^1] == button, "grid tool: last button of the build group");
+    }
+    catch (Exception ex) { Check(false, $"grid tool: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); Directory.Delete(dir, true); }
+}
+
+// --- grid tool settings and demo (user, Dec 7) ---
+{
+    bool WaitFor(Func<bool> cond, int ms = 4000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            if (cond()) return true;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            System.Threading.Thread.Sleep(20);
+        }
+        return cond();
+    }
+    var gd = AppSettings.Default();
+    Check((gd.GridToolR, gd.GridToolG, gd.GridToolB, gd.GridToolOpacity, gd.GridBoxR, gd.GridBoxG, gd.GridBoxB) == (255, 204, 51, 60, 255, 204, 51),
+        "grid tool settings: line color, opacity and box color defaults");
+    Check(AppSettings.ParseImport("{\"grid_tool_opacity\":500}")!.GridToolOpacity == AppSettings.MaxGridToolOpacity, "grid tool settings: opacity is clamped");
+    Check(DungeonMapper.Views.SettingsDemo.FramingFor("map", "grid tool") == DungeonMapper.Views.SettingsDemo.PictureWhole, "grid tool settings: the section frames its picture map");
+
+    using (var h = new CanvasHarness())
+    {
+        var demoDoc = DungeonMapper.Views.SettingsDemo.PictureDoc();
+        h.Canvas.Document = demoDoc;
+        h.Canvas.Settings = AppSettings.Default();
+        h.Canvas.Mode = ToolMode.Grid;
+        h.Canvas.GridSpanCells = 2;
+        h.Canvas.ShowGridBox(DungeonMapper.Views.SettingsDemo.GridBoxFrom, DungeonMapper.Views.SettingsDemo.GridBoxTo);
+        h.Render();
+        WaitFor(() => h.Canvas.PictureState(demoDoc.Backdrop!).bitmap is not null);
+        var shot = h.Render();
+        using (var fs = File.Create("/tmp/claude-1000/s/787255989009/scratchpad/grid_demo.png")) shot.Save(fs);
+        // a cell line far from the box (x = 8, mid cell row 4.5)
+        var lx = (int)Math.Round(h.ScreenWorld(8, 4.5).X); var ly = (int)h.ScreenWorld(8, 4.5).Y;
+        var withLines = h.PixelAt(shot, lx, ly);
+        h.Canvas.Settings.GridToolOpacity = 0;
+        h.Canvas.InvalidateVisual();
+        var noLines = h.PixelAt(h.Render(), lx, ly);
+        Check(withLines.g > noLines.g || withLines.r > noLines.r, $"grid tool settings: the line opacity shows and 0 hides the lines ({withLines} vs {noLines})");
+        h.Canvas.Settings.GridBoxR = 0; h.Canvas.Settings.GridBoxG = 0; h.Canvas.Settings.GridBoxB = 255;
+        h.Canvas.InvalidateVisual();
+        var edge = h.PixelAt(h.Render(), (int)Math.Round(h.ScreenWorld(3, 2.5).X), (int)h.ScreenWorld(3, 2.5).Y);
+        Check(edge.b > 180 && edge.r < 90, $"grid tool settings: the box uses its color ({edge})");
+    }
+
+    // the settings panel: the grid tool section swaps the demo to its picture map
+    var settingsPath = new AppSettings().SettingsPath();
+    string? backup = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        t.GetMethod("ShowSettings", flags)!.Invoke(w, null);
+        t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
+        var demo = (MapCanvas)t.GetField("_settingsDemo", flags)!.GetValue(w)!;
+        var hover = t.GetField("_settingsHoverSection", flags)!;
+        hover.SetValue(w, ("map", (string?)"grid tool"));
+        t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
+        Check(demo.Document.Backdrop is not null && demo.Mode == ToolMode.Grid && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole,
+            "grid tool settings: the demo shows its picture map with the grid tool");
+        hover.SetValue(w, ("map", (string?)"walls"));
+        t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
+        Check(demo.Document.Backdrop is null && demo.Mode != ToolMode.Grid && demo.Document.Pawns.Count == 4, "grid tool settings: leaving the section puts the demo map back");
+        var rows = (Avalonia.Controls.ContentControl)t.GetField("SetGridToolColor", flags)!.GetValue(w)!;
+        Check(rows.Content is not null, "grid tool settings: the color rows have their color buttons");
+    }
+    catch (Exception ex) { Check(false, $"grid tool settings: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        if (backup is null) File.Delete(settingsPath); else File.WriteAllText(settingsPath, backup);
+    }
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");

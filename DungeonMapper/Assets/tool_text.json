@@ -96,5 +96,15 @@
     "hint": "choose what connected players see. revealed floors and items are shown to players, the rest stays hidden.",
     "status": "reveal tool selected. this tool is only effective when networking with connected clients, it does nothing in a local file",
     "hint_items": "items marked DM only are never shown to players, even on revealed floor. new items start DM only. they have a dashed pink outline while this tool is selected."
+  },
+  // DRAFT (Dec 7), the user rewrites it
+  "grid": {
+    "tooltip": "Grid ({key})",
+    "hint": [
+      "(for picture maps only!)",
+      "click and drag to designate one 'cell' of your new grid.",
+      "fine tune with the numbers below."
+    ],
+    "status": "grid tool selected"
   }
 }
