@@ -2,9 +2,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DungeonMapper.Models;
 
-// Map porter: reads DungeonMapper json files (map files and project files),
-// ports them to the latest json spec (or a specific version), and writes them
-// back. Accepts any number of files and folders on the command line.
+// Map porter: reads DungeonMapper files (.map zips and old .json map and
+// project files), ports them to the latest spec (or a specific version), and
+// writes them back. Accepts any number of files and folders on the command line.
+//
+// From spec 5 on files are .map zips (MapFile). A .json ported to 5 or later
+// is written as <name>.map beside it and the .json is left as it was (it is
+// the backup). A .map ported below 5 is written as <name>.json beside it.
+// When the output would land on another existing file it is skipped.
 //
 // usage:
 //   mapporter <file-or-folder> [more files/folders ...] [--to <version>] [--recursive] [--dry-run] [--no-backup]
@@ -12,9 +17,9 @@ using DungeonMapper.Models;
 // --to <version>   port to a specific spec version (default: latest for the
 //                  file kind: map spec, project spec). Porting to a version
 //                  newer than the app's latest is refused.
-// --recursive      folders are scanned recursively for *.json
+// --recursive      folders are scanned recursively for *.map and *.json
 // --dry-run        report what would change, write nothing
-// --no-backup      do not write a .bak next to each ported file (default writes one)
+// --no-backup      do not write a .bak when a file is ported in place (default writes one)
 
 var paths = new List<string>();
 int? targetVersion = null;
@@ -47,18 +52,21 @@ foreach (var p in paths)
         var opts = new System.IO.EnumerationOptions { RecurseSubdirectories = recursive };
         foreach (var f in System.IO.Directory.EnumerateFiles(p, "*.json", opts))
             files.Add(f);
+        foreach (var f in System.IO.Directory.EnumerateFiles(p, "*.map", opts))
+            files.Add(f);
     }
     else if (System.IO.File.Exists(p)) files.Add(p);
     else Console.Error.WriteLine($"skipping {p}: not a file or folder");
 }
 
-if (files.Count == 0) { Console.Error.WriteLine("no json files found"); return 2; }
+if (files.Count == 0) { Console.Error.WriteLine("no .map or .json files found"); return 2; }
 
 int ported = 0, skipped = 0, failed = 0;
 foreach (var f in files)
 {
     string json;
-    try { json = File.ReadAllText(f); }
+    bool isZip;
+    try { isZip = MapFile.IsZip(f); json = MapFile.ReadJson(f); }
     catch (Exception e) { Console.WriteLine($"FAIL {f}: {e.Message}"); failed++; continue; }
 
     JsonNode? root;
@@ -85,7 +93,12 @@ foreach (var f in files)
         Console.WriteLine($"FAIL {f}: cannot port to version {to}, latest for {(isProject ? "campaign" : "map")} files is {latestForKind}");
         failed++; continue;
     }
-    if (current == to) { Console.WriteLine($"SKIP {f}: already version {to} ({(isProject ? "campaign" : "map")})"); skipped++; continue; }
+    // the container follows the version: a zip from MapFile.ZipSince on
+    bool toZip = to >= MapFile.ZipSince;
+    if (current == to && isZip == toZip) { Console.WriteLine($"SKIP {f}: already version {to} ({(isProject ? "campaign" : "map")})"); skipped++; continue; }
+    string outPath = isZip == toZip ? f
+        : toZip ? MapFile.WithExtension(f) : System.IO.Path.ChangeExtension(f, ".json");
+    if (outPath != f && System.IO.File.Exists(outPath)) { Console.WriteLine($"SKIP {f}: {outPath} already exists"); skipped++; continue; }
 
     // port: re-serialize through the current DTOs so every field lands in the
     // canonical latest shape, then stamp the target version.
@@ -120,15 +133,23 @@ foreach (var f in files)
     }
     catch (Exception e) { Console.WriteLine($"FAIL {f}: {e.Message}"); failed++; continue; }
 
-    if (dryRun) { Console.WriteLine($"PORT {f}: version {current} -> {to} (dry run, nothing written)"); ported++; continue; }
+    string where = outPath == f ? "" : $" as {outPath}";
+    if (dryRun) { Console.WriteLine($"PORT {f}: version {current} -> {to}{where} (dry run, nothing written)"); ported++; continue; }
 
-    if (backup)
+    // ported in place: keep the original bytes as .bak. a new file beside the
+    // old one leaves the old one as it was, so no .bak is needed
+    if (backup && outPath == f)
     {
         string bak = f + ".bak";
-        if (!System.IO.File.Exists(bak)) File.WriteAllText(bak, json);
+        if (!System.IO.File.Exists(bak)) File.Copy(f, bak);
     }
-    File.WriteAllText(f, outJson);
-    Console.WriteLine($"PORT {f}: version {current} -> {to}");
+    try
+    {
+        if (toZip) MapFile.Write(outPath, isProject ? MapFile.CampaignEntry : MapFile.MapJsonEntry, outJson);
+        else File.WriteAllText(outPath, outJson);
+    }
+    catch (Exception e) { Console.WriteLine($"FAIL {f}: {e.Message}"); failed++; continue; }
+    Console.WriteLine($"PORT {f}: version {current} -> {to}{where}");
     ported++;
 }
 

@@ -17,6 +17,9 @@ public static class MapFile
     public const string MapJsonEntry = "map.json";
     public const string PicturesFolder = "pictures/";
 
+    /// the first spec version (map and project) saved as a .map zip
+    public const int ZipSince = 5;
+
     /// file picker patterns for anything that opens as a campaign or map
     public static readonly string[] OpenPatterns = { "*.map", "*.json" };
 
