@@ -187,6 +187,7 @@ The DM can host a session for players on the same network (home wifi or LAN). Pl
 ## Saving and safety
 
 - **Save:** Ctrl+S saves over the file you opened. A new campaign asks where to save it the first time.
+- **Files:** campaigns and exported maps are `.map` files. A `.map` is a zip: rename it to `.zip` to see the `campaign.json` (or `map.json`) inside. Older `.json` files still open; Ctrl+S then saves a `.map` with the same name beside the old file and leaves the `.json` alone (if that name is taken, it asks where to save). Pawn, object type, preset and settings exports stay `.json`.
 - **Autosave:** the app saves a copy every few minutes. You can set the interval in settings. Autosaves go in `maps/autosaves`. Nothing is written when nothing has changed since the last save or autosave.
 - **Exiting:** closing the app with unsaved changes asks whether to save first. Esc cancels.
 - **Backups:** whenever you open a file, an untouched copy goes into `maps/backups` first.

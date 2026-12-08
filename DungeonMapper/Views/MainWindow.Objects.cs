@@ -826,12 +826,12 @@ public partial class MainWindow
         {
             Title = "Import object types",
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("JSON files") { Patterns = new[] { "*.json" } } },
+            FileTypeFilter = new[] { new FilePickerFileType("JSON or DungeonMapper maps") { Patterns = new[] { "*.json", "*.map" } } },
         });
         if (files.Count == 0) return;
         try
         {
-            var text = System.IO.File.ReadAllText(files[0].Path.LocalPath);
+            var text = MapFile.ReadJson(files[0].Path.LocalPath);
             var dto = System.Text.Json.JsonSerializer.Deserialize(text, DmJson.Default.MapExportDto);
             ActiveObjects.AddPictures(dto?.ObjectPictures);
             var types = MapSerializer.TidyObjectTypes(dto?.ObjectLibrary);

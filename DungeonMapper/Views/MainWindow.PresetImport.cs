@@ -120,12 +120,12 @@ public partial class MainWindow
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("JSON files") { Patterns = new[] { "*.json" } } },
+            FileTypeFilter = new[] { new FilePickerFileType("JSON or DungeonMapper maps") { Patterns = new[] { "*.json", "*.map" } } },
         });
         if (files.Count == 0) return;
         var path = files[0].Path.LocalPath;
         CampaignPresets incoming;
-        try { incoming = CampaignPresets.ReadImport(System.IO.File.ReadAllText(path)); }
+        try { incoming = CampaignPresets.ReadImport(MapFile.ReadJson(path)); }
         catch (Exception ex) { SetStatus($"import failed: {ex.Message}", StatusKind.Error); return; }
 
         var p = ActivePresets;

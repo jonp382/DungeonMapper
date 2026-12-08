@@ -1264,12 +1264,12 @@ public partial class MainWindow
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("JSON files") { Patterns = new[] { "*.json" } } },
+            FileTypeFilter = new[] { new FilePickerFileType("JSON or DungeonMapper maps") { Patterns = new[] { "*.json", "*.map" } } },
         });
         if (files.Count == 0) return;
         var path = files[0].Path.LocalPath;
         List<PawnTemplate> incoming;
-        try { incoming = MapSerializer.LibraryFromDtos(MapSerializer.LibraryFromJson(System.IO.File.ReadAllText(path))); }
+        try { incoming = MapSerializer.LibraryFromDtos(MapSerializer.LibraryFromJson(MapFile.ReadJson(path))); }
         catch (Exception ex) { SetStatus($"import failed: {ex.Message}", StatusKind.Error); return; }
         if (incoming.Count == 0) { SetStatus("that file has no pawns in it", StatusKind.Warning); return; }
 

@@ -327,11 +327,13 @@ public static class MapSerializer
     // increment (the map porter app ports old files to the latest spec).
     // v2 adds the "polygons" field (polygon rooms stored as vertex loops).
     // v4 drops it: a polygon is saved as walls, cells and a flood region.
-    public const int MapSpecVersion = 4;
+    // v5: files are .map zips (MapFile) holding the json; picture maps follow.
+    public const int MapSpecVersion = 5;
     // v3 adds the "pawn_library" field: the project's pawn library travels
     // inside the project file. v2 files load with an empty embedded library.
     // v4: the maps inside follow map spec v4 (no "polygons" field).
-    public const int ProjectSpecVersion = 4;
+    // v5: saved as a .map zip (campaign.json inside), see MapFile.
+    public const int ProjectSpecVersion = 5;
 
     // "kind" values. a campaign is a full save (every map, the pawn library,
     // the active map); a map file is one exported map with the templates its
@@ -521,7 +523,7 @@ public static class MapSerializer
 
     public static void Save(MapDocument doc, string path) => File.WriteAllText(path, ToJson(doc));
 
-    public static MapDocument Load(string path) => FromJson(File.ReadAllText(path));
+    public static MapDocument Load(string path) => FromJson(MapFile.ReadJson(path));
 
     // what a campaign save would hold, in a form that only changes when the
     // content does: the active map is left out (switching maps is not a
@@ -682,8 +684,9 @@ public static class MapSerializer
         return result;
     }
 
+    /// one map as a .map zip (map.json inside)
     public static void SaveMapFile(MapEntry entry, string path, PawnLibrary? library = null, CampaignPresets? presets = null, ObjectLibrary? objects = null)
-        => File.WriteAllText(path, MapToJson(entry, library, presets, objects));
+        => MapFile.Write(path, MapFile.MapJsonEntry, MapToJson(entry, library, presets, objects));
 
     // ---- pawn library wire format (shared by project embedding and import/export files) ----
 
@@ -779,10 +782,12 @@ public static class MapSerializer
         [JsonPropertyName("pawn_library")] public List<PawnTemplateDto> pawn_library { get; set; } = new();
     }
 
+    /// a campaign as a .map zip (campaign.json inside)
     public static void SaveProject(MapProject project, string path, PawnLibrary? library = null, CampaignPresets? presets = null, ObjectLibrary? objects = null)
-        => File.WriteAllText(path, ProjectToJson(project, library, presets, objects));
+        => MapFile.Write(path, MapFile.CampaignEntry, ProjectToJson(project, library, presets, objects));
 
-    public static MapProject LoadProject(string path) => ProjectFromJson(File.ReadAllText(path));
+    /// reads a .map or an old plain json campaign
+    public static MapProject LoadProject(string path) => ProjectFromJson(MapFile.ReadJson(path));
 
     public static LabelDto LabelToDto(MapLabel l) => new()
     {

@@ -48,7 +48,7 @@ public partial class MainWindow
         }
         var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "maps", "autosaves");
         System.IO.Directory.CreateDirectory(dir);
-        var name = $"autosave_{_project.ActiveIndex}_{Stamp()}.json";
+        var name = $"autosave_{_project.ActiveIndex}_{Stamp()}{MapFile.Extension}";
         MapSerializer.SaveProject(_project, System.IO.Path.Combine(dir, name), ActiveLibrary, ActivePresets, ActiveObjects);
         _autosavedContent = content;
         SetStatus($"autosaved {name}", StatusKind.Success);

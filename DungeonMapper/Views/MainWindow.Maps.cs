@@ -254,15 +254,15 @@ public partial class MainWindow
         var file = await this.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Export map",
-            SuggestedFileName = $"{(string.IsNullOrWhiteSpace(safe) ? "Map" : safe)}.json",
-            DefaultExtension = "json",
+            SuggestedFileName = $"{(string.IsNullOrWhiteSpace(safe) ? "Map" : safe)}{MapFile.Extension}",
+            DefaultExtension = "map",
             SuggestedStartLocation = startFolder,
-            FileTypeChoices = new[] { new FilePickerFileType("JSON files") { Patterns = new[] { "*.json" } } },
+            FileTypeChoices = new[] { new FilePickerFileType("DungeonMapper maps") { Patterns = new[] { "*.map" } } },
         });
         if (file is null) return;
         try
         {
-            var path = file.Path.LocalPath;
+            var path = MapFile.WithExtension(file.Path.LocalPath);
             MapSerializer.SaveMapFile(entry, path, ActiveLibrary, ActivePresets, ActiveObjects);
             SetStatus($"exported {entry.Name} to {path}", StatusKind.Success);
         }
@@ -283,7 +283,7 @@ public partial class MainWindow
             Title = "Import maps",
             AllowMultiple = true,
             SuggestedStartLocation = startFolder,
-            FileTypeFilter = new[] { new FilePickerFileType("JSON files") { Patterns = new[] { "*.json" } } },
+            FileTypeFilter = new[] { new FilePickerFileType("DungeonMapper maps") { Patterns = MapFile.OpenPatterns } },
         });
         if (files.Count == 0) return;
         int added = 0, firstNew = _project.Maps.Count;
@@ -293,7 +293,7 @@ public partial class MainWindow
             var path = f.Path.LocalPath;
             try
             {
-                var text = System.IO.File.ReadAllText(path);
+                var text = MapFile.ReadJson(path);
                 var imported = MapSerializer.ImportFromJson(text, System.IO.Path.GetFileNameWithoutExtension(path));
                 var idMap = ActiveLibrary.MergeImport(MapSerializer.LibraryFromDtos(imported.Library));
                 // presets the file carries that this campaign lacks are added,

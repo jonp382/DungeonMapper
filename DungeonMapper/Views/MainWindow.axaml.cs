@@ -659,25 +659,30 @@ public partial class MainWindow : Window
     private async void SaveMap() => await SaveMapAsync();
 
     // false when the picker was cancelled or the write failed
-    private async Task<bool> SaveMapAsync()
+    private async Task<bool> SaveMapAsync() => await SaveMapAsync(null);
+
+    // suggested: a path to start from (an old .json campaign saved as .map).
+    // brand-new map: default save location is the maps subfolder in the app's
+    // base directory, name pre-filled Map_{datetime}.map, .map typing enforced.
+    private async Task<bool> SaveMapAsync(string? suggested)
     {
-        // brand-new map: default save location is the maps subfolder in the app's
-        // base directory, name pre-filled Map_{datetime}.json, json typing enforced.
         var mapsDir = System.IO.Path.Combine(AppContext.BaseDirectory, "maps");
         System.IO.Directory.CreateDirectory(mapsDir);
-        var startFolder = await this.StorageProvider.TryGetFolderFromPathAsync(new Uri(mapsDir + "/"));
+        var folder = suggested is not null ? System.IO.Path.GetDirectoryName(suggested) : null;
+        if (folder is null || !System.IO.Directory.Exists(folder)) folder = mapsDir;
+        var startFolder = await this.StorageProvider.TryGetFolderFromPathAsync(new Uri(folder + "/"));
         var file = await this.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            SuggestedFileName = $"Map_{Stamp()}.json",
-            DefaultExtension = "json",
+            SuggestedFileName = suggested is not null ? System.IO.Path.GetFileName(suggested) : $"Map_{Stamp()}{MapFile.Extension}",
+            DefaultExtension = "map",
             SuggestedStartLocation = startFolder,
             FileTypeChoices = new[]
             {
-                new FilePickerFileType("JSON files") { Patterns = new[] { "*.json" } },
+                new FilePickerFileType("DungeonMapper maps") { Patterns = new[] { "*.map" } },
             },
         });
         if (file is null) return false;
-        var path = file.Path.LocalPath;
+        var path = MapFile.WithExtension(file.Path.LocalPath);
         try { MapSerializer.SaveProject(_project, path, ActiveLibrary, ActivePresets, ActiveObjects); }
         catch (Exception ex) { SetStatus($"save failed: {ex.Message}", StatusKind.Error); return false; }
         _currentMapPath = path; // Ctrl+S saves over this file from now on
@@ -696,6 +701,14 @@ public partial class MainWindow : Window
     {
         FlushPendingEdits();
         if (_currentMapPath is null) return await SaveMapAsync();
+        // an old .json campaign is saved as <name>.map beside it (the .json is
+        // left alone). if that name is taken, the picker asks where instead
+        if (!MapFile.HasExtension(_currentMapPath))
+        {
+            var target = MapFile.WithExtension(_currentMapPath);
+            if (System.IO.File.Exists(target)) return await SaveMapAsync(target);
+            _currentMapPath = target;
+        }
         try { MapSerializer.SaveProject(_project, _currentMapPath, ActiveLibrary, ActivePresets, ActiveObjects); }
         catch (Exception ex) { SetStatus($"save failed: {ex.Message}", StatusKind.Error); return false; }
         RememberCampaign(_currentMapPath);
@@ -709,6 +722,11 @@ public partial class MainWindow : Window
         var files = await this.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("DungeonMapper maps") { Patterns = MapFile.OpenPatterns },
+                new FilePickerFileType("All files") { Patterns = new[] { "*" } },
+            },
         });
         if (files.Count == 0) return;
         LoadCampaignFrom(files[0].Path.LocalPath);
@@ -746,13 +764,14 @@ public partial class MainWindow : Window
     {
         try
         {
-            // VERY FIRST step, before ANY parsing/rendering/modification: save a
-            // backup copy in maps/backups, preserving the name + datetime stamp.
-            string text = System.IO.File.ReadAllText(path);
+            // VERY FIRST step, before ANY parsing/rendering/modification: copy
+            // the file byte for byte to maps/backups, name + datetime stamp,
+            // same extension (.map or an old .json).
             var backupDir = System.IO.Path.Combine(AppContext.BaseDirectory, "maps", "backups");
             System.IO.Directory.CreateDirectory(backupDir);
-            var backupName = $"{System.IO.Path.GetFileNameWithoutExtension(path)}_{Stamp()}.json";
-            System.IO.File.WriteAllText(System.IO.Path.Combine(backupDir, backupName), text);
+            var backupName = $"{System.IO.Path.GetFileNameWithoutExtension(path)}_{Stamp()}{System.IO.Path.GetExtension(path)}";
+            System.IO.File.Copy(path, System.IO.Path.Combine(backupDir, backupName), overwrite: true);
+            string text = MapFile.ReadJson(path);
 
             // a campaign opens as is. a single map file (or an old bare map)
             // opens as a new campaign holding just that map.

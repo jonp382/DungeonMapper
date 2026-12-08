@@ -1718,8 +1718,8 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     d.AddRoom(0, 0, 1, 1);
     d.AddPolygon(new List<(int, int)> { (2, 0), (5, 0), (2, 3) });
     string mapJson = MapSerializer.ToJson(d);
-    Check(!mapJson.Contains("polygons") && mapJson.Contains("\"version\": 4"),
-        "json: saved as version 4 with no polygons field");
+    Check(!mapJson.Contains("polygons") && mapJson.Contains($"\"version\": {MapSerializer.MapSpecVersion}"),
+        "json: saved at the current version with no polygons field");
     var back = MapSerializer.FromJson(mapJson);
     Check(back.FloodRegions.Count == 1 && back.FloodRegions[0].Rings[0].Count == 3
         && back.FloodRegions[0].Rings[0].Contains((2, 0)) && back.FloodRegions[0].Rings[0].Contains((5, 0))
@@ -8272,12 +8272,25 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(settings.LastCampaign == Path.GetFullPath(campPath), "last campaign: opening a single map file leaves it alone");
 
         // Ctrl+S onto a campaign file remembers it
-        var savedPath = Path.Combine(dir, "saved.json");
+        var savedPath = Path.Combine(dir, "saved.map");
         t.GetField("_currentMapPath", flags)!.SetValue(w, savedPath);
         var ok = ((Task<bool>)t.GetMethod("SaveCurrentAsync", flags)!.Invoke(w, null)!).Result;
         Refresh();
         Check(ok && settings.LastCampaign == Path.GetFullPath(savedPath) && (string)item.Header! == "Load Last Campaign: saved",
             "last campaign: saving a campaign remembers it");
+
+        // Ctrl+S on an old .json campaign writes <name>.map beside it, the .json untouched
+        var oldJson = Path.Combine(dir, "old camp.json");
+        File.WriteAllText(oldJson, MapSerializer.ProjectToJson(proj));
+        var oldText = File.ReadAllText(oldJson);
+        t.GetMethod("LoadCampaignFrom", flags)!.Invoke(w, new object[] { oldJson });
+        Check((string?)t.GetField("_currentMapPath", flags)!.GetValue(w) == oldJson, ".map file: an old .json campaign still opens");
+        ok = ((Task<bool>)t.GetMethod("SaveCurrentAsync", flags)!.Invoke(w, null)!).Result;
+        var newMap = Path.Combine(dir, "old camp.map");
+        Check(ok && File.Exists(newMap) && MapFile.IsZip(newMap) && File.ReadAllText(oldJson) == oldText
+            && (string?)t.GetField("_currentMapPath", flags)!.GetValue(w) == newMap && settings.LastCampaign == Path.GetFullPath(newMap),
+            ".map file: Ctrl+S on a .json campaign saves <name>.map beside it and leaves the .json alone");
+        Check(MapSerializer.LoadProject(newMap).Maps.Count == 2, ".map file: the saved .map opens with both maps");
     }
     catch (Exception ex) { Check(false, $"last campaign: window test failed: {(ex.InnerException ?? ex)}"); }
     finally
@@ -8674,6 +8687,78 @@ try { Directory.Delete(imgDir, true); } catch { }
         w.Close();
         if (backup is null) File.Delete(settingsPath); else File.WriteAllText(settingsPath, backup);
     }
+}
+
+// --- .map files (upgrade.md step 1, Dec 7) ---
+{
+    var dir = Path.Combine(Path.GetTempPath(), "dm_mapfile_" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var proj = new MapProject();
+        proj.Maps[0].Name = "Hall";
+        proj.Maps[0].Doc.AddRoom(0, 0, 3, 2);
+        proj.Maps.Add(new MapEntry { Name = "Crypt" });
+        var lib = new PawnLibrary();
+        lib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc" });
+        proj.Maps[0].Doc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "orc" };
+
+        var camp = Path.Combine(dir, "camp.map");
+        MapSerializer.SaveProject(proj, camp, lib);
+        Check(MapFile.IsZip(camp), ".map file: a campaign saves as a zip");
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(camp))
+        {
+            var e = zip.GetEntry(MapFile.CampaignEntry);
+            Check(zip.Entries.Count == 1 && e is not null, ".map file: the zip holds campaign.json");
+            Check(e is not null && e.CompressedLength < e.Length, ".map file: campaign.json is compressed");
+        }
+        var campJson = MapFile.ReadJson(camp);
+        Check(MapSerializer.DetectKind(campJson) == SaveFileKind.Campaign && campJson.Contains($"\"version\": {MapSerializer.ProjectSpecVersion}"),
+            ".map file: the json inside is a campaign at the current spec");
+        Check(MapSerializer.ProjectSpecVersion == 5 && MapSerializer.MapSpecVersion == 5, ".map file: spec versions are 5");
+        var back = MapSerializer.LoadProject(camp);
+        Check(back.Maps.Count == 2 && back.Maps[0].Name == "Hall" && back.Maps[0].Doc.Cells.Count == proj.Maps[0].Doc.Cells.Count && back.Maps[0].Doc.Cells.Count > 0 && back.Maps[0].Doc.Pawns.Count == 1,
+            ".map file: a campaign round trips");
+        Check(MapSerializer.ExtractLibrary(campJson).Any(t => t.Id == "orc"), ".map file: the pawn library is inside");
+
+        // saving over keeps one good file and no .tmp left behind
+        proj.Maps[1].Doc.AddRoom(5, 5, 6, 6);
+        MapSerializer.SaveProject(proj, camp, lib);
+        Check(MapSerializer.LoadProject(camp).Maps[1].Doc.Cells.Count == proj.Maps[1].Doc.Cells.Count && proj.Maps[1].Doc.Cells.Count > 0 && !File.Exists(camp + ".tmp"),
+            ".map file: saving over replaces the file, no .tmp left");
+
+        // a failed write leaves the old file as it was
+        var before = File.ReadAllBytes(camp);
+        try { MapFile.Write(Path.Combine(dir, "no such folder", "x.map"), MapFile.CampaignEntry, "{}"); Check(false, ".map file: writing into a missing folder throws"); }
+        catch (DirectoryNotFoundException) { Check(true, ".map file: writing into a missing folder throws"); }
+        Check(File.ReadAllBytes(camp).SequenceEqual(before), ".map file: the old file is untouched by another failed write");
+
+        // single map files are .map too, with map.json inside
+        var one = Path.Combine(dir, "hall.map");
+        MapSerializer.SaveMapFile(proj.Maps[0], one, lib);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(one))
+            Check(zip.GetEntry(MapFile.MapJsonEntry) is not null, ".map file: an exported map holds map.json");
+        var imp = MapSerializer.ImportFromJson(MapFile.ReadJson(one), "fallback");
+        Check(imp.Maps.Count == 1 && imp.Maps[0].Name == "Hall" && imp.Library.Any(t => t.Id == "orc"), ".map file: an exported map imports");
+
+        // old plain json still reads through the same calls
+        var oldCamp = Path.Combine(dir, "old.json");
+        File.WriteAllText(oldCamp, MapSerializer.ProjectToJson(proj, lib));
+        Check(!MapFile.IsZip(oldCamp) && MapSerializer.LoadProject(oldCamp).Maps.Count == 2, ".map file: an old .json campaign loads");
+        Check(MapFile.ReadJson(oldCamp) == File.ReadAllText(oldCamp), ".map file: ReadJson passes plain json through");
+        // the importers that read campaigns take a .map
+        Check(MapSerializer.LibraryFromJson(MapFile.ReadJson(camp)).Any(t => t.Id == "orc"), ".map file: pawn import reads a .map campaign");
+
+        // a zip without the json says so
+        var empty = Path.Combine(dir, "empty.map");
+        using (var zip = System.IO.Compression.ZipFile.Open(empty, System.IO.Compression.ZipArchiveMode.Create)) zip.CreateEntry("other.txt");
+        try { MapFile.ReadJson(empty); Check(false, ".map file: a zip without campaign.json is refused"); }
+        catch (InvalidDataException) { Check(true, ".map file: a zip without campaign.json is refused"); }
+
+        Check(MapFile.WithExtension("/a/b.json") == "/a/b.map" && MapFile.WithExtension("/a/b") == "/a/b.map" && MapFile.WithExtension("/a/b.MAP") == "/a/b.MAP",
+            ".map file: extension helper");
+    }
+    finally { Directory.Delete(dir, true); }
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");
