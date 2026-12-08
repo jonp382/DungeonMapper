@@ -61,6 +61,8 @@ You can change the tool letters, and the zoom to fit key, in the hotkeys menu.
 
 A save file is a campaign. One campaign can hold many maps, such as one per dungeon level. Switch between them from the toolbar, and use the maps menu to add, rename, reorder, export or delete them. You can also bring a map in from another file.
 
+**Picture maps:** the maps menu's **+ picture map...** adds a map drawn on a picture (a painted or rendered map: png, jpg, webp, gif or bmp), named after the file. Pawns, objects, labels and the other tools work on it as on any map, and anything you draw goes on top of the picture. The picture is saved once inside the campaign's `.map` file. For now its grid starts at 100 picture pixels per cell; a tool to line the grid up with the picture is coming.
+
 ![maps](./images/maps.png)
 
 Each campaign has its own:

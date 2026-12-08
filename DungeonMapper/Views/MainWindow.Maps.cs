@@ -27,6 +27,7 @@ public partial class MainWindow
         BtnManageMaps.Click += (_, _) => ToggleMaps();
         MapsClose.Click += (_, _) => CloseMaps();
         MapsAdd.Click += (_, _) => { AddMap(); ShowMaps(); };
+        MapsAddPicture.Click += (_, _) => AddPictureMap();
         MapsImport.Click += (_, _) => ImportMaps();
     }
 
@@ -239,6 +240,46 @@ public partial class MainWindow
         ShowMaps();
     }
 
+    // maps menu "+ picture map...": a new map whose backdrop is a picture
+    // (agent/upgrade.md step 3), named after the file. the grid starts at
+    // MapBackdrop.DefaultCellPx picture pixels per cell, offset 0
+    private async void AddPictureMap()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Add picture map",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("Pictures") { Patterns = ImageStore.Patterns } },
+        });
+        if (files.Count == 0) return;
+        AddPictureMap(files[0].Path.LocalPath);
+        ShowMaps();
+    }
+
+    private void AddPictureMap(string path)
+    {
+        PictureData? pic;
+        try { pic = PicturePool.AddFile(path); }
+        catch (Exception ex) { SetStatus($"could not read the picture: {ex.Message}", StatusKind.Error); return; }
+        if (pic is null) { SetStatus("could not read the picture: not a picture file", StatusKind.Error); return; }
+        var name = System.IO.Path.GetFileNameWithoutExtension(path);
+        name = _project.UniqueName(string.IsNullOrWhiteSpace(name) ? "Picture map" : name);
+        var entry = _project.AddMap(name);
+        entry.Doc.Backdrop = new MapBackdrop { Hash = pic.Hash, Width = pic.Width, Height = pic.Height };
+        Canvas.Document = _doc;
+        CommitCampaignStep($"add picture map {name}");
+        Canvas.ClearSelection();
+        Canvas.ResetClipboard();
+        Canvas.AutoFit();
+        RefreshMapList();
+        PawnViewsChanged();
+        RefreshDoorPresets();
+        RefreshToolInfo();
+        SetStatus($"added picture map {name} ({pic.Width} x {pic.Height} px)");
+        Canvas.Refresh();
+        FocusCanvas();
+    }
+
     private static string MapsDir()
     {
         var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "maps");
@@ -294,6 +335,7 @@ public partial class MainWindow
             try
             {
                 var text = MapFile.ReadJson(path);
+                MapFile.ReadPictures(path);
                 var imported = MapSerializer.ImportFromJson(text, System.IO.Path.GetFileNameWithoutExtension(path));
                 var idMap = ActiveLibrary.MergeImport(MapSerializer.LibraryFromDtos(imported.Library));
                 // presets the file carries that this campaign lacks are added,

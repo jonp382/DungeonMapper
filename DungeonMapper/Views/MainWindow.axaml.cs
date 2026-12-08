@@ -772,6 +772,7 @@ public partial class MainWindow : Window
             var backupName = $"{System.IO.Path.GetFileNameWithoutExtension(path)}_{Stamp()}{System.IO.Path.GetExtension(path)}";
             System.IO.File.Copy(path, System.IO.Path.Combine(backupDir, backupName), overwrite: true);
             string text = MapFile.ReadJson(path);
+            MapFile.ReadPictures(path); // a picture map's pictures, into the PicturePool
 
             // a campaign opens as is. a single map file (or an old bare map)
             // opens as a new campaign holding just that map.
@@ -820,6 +821,8 @@ public partial class MainWindow : Window
             // a map file opened as a new campaign has no campaign file yet, so
             // it counts as unsaved
             if (kind == SaveFileKind.Campaign) MarkSaved(); else _autosavedContent = null;
+            // a new undo timeline: pictures no map of this campaign uses can go
+            PicturePool.Retain(_project.Maps.Select(m => m.Doc.Backdrop?.Hash).OfType<string>());
             SetStatus($"loaded {path} ({_project.Maps.Count} maps)", StatusKind.Success);
         }
         catch (Exception ex)

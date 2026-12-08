@@ -777,6 +777,7 @@
                         <Border Classes="footer" DockPanel.Dock="Bottom" Margin="14,0,14,10">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button x:Name="MapsAdd" Classes="btn primary" Content="+ new map" />
+                                <Button x:Name="MapsAddPicture" Classes="btn" Content="+ picture map..." />
                                 <Button x:Name="MapsImport" Classes="btn" Content="import maps..." />
                             </StackPanel>
                         </Border>

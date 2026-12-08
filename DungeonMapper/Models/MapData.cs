@@ -276,6 +276,9 @@ public sealed partial class MapDocument
     /// map, 0 = no combat. saved and undone with the map
     public int CombatTurn { get; set; }
 
+    /// a picture map's picture and grid; null for a drawn map (upgrade.md step 3)
+    public MapBackdrop? Backdrop { get; set; }
+
     /// the topmost object covering the cell, null when none
     public MapObject? ObjectAt(CellKey c)
     {
@@ -1856,6 +1859,7 @@ public sealed partial class MapDocument
         Revealed.Clear();
         foreach (var c in other.Revealed) Revealed.Add(c);
         CombatTurn = other.CombatTurn;
+        Backdrop = other.Backdrop?.Copy();
     }
 
     /// Removes all content in the rectangle [x0,y0]-[x1,y1]: cells, stairs,
@@ -2061,6 +2065,15 @@ public sealed partial class MapDocument
             if (o.Y < minY) minY = o.Y;
             if (o.X + o.W - 1 > maxX) maxX = o.X + o.W - 1;
             if (o.Y + o.H - 1 > maxY) maxY = o.Y + o.H - 1;
+            any = true;
+        }
+        if (Backdrop is { } bd)
+        {
+            var (px, py, pw, ph) = bd.WorldRect;
+            int bxi = (int)Math.Floor(px), bxa = (int)Math.Ceiling(px + pw) - 1;
+            int byi = (int)Math.Floor(py), bya = (int)Math.Ceiling(py + ph) - 1;
+            if (bxi < minX) minX = bxi; if (bxa > maxX) maxX = bxa;
+            if (byi < minY) minY = byi; if (bya > maxY) maxY = bya;
             any = true;
         }
         foreach (var fr in FloodRegions)

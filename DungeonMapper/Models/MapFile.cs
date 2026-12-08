@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -43,9 +44,26 @@ public static class MapFile
         return reader.ReadToEnd();
     }
 
+    /// adds every picture in a .map's pictures/ folder to the PicturePool and
+    /// returns their hashes (computed from the bytes). nothing for plain json
+    public static List<string> ReadPictures(string path)
+    {
+        var hashes = new List<string>();
+        if (!IsZip(path)) return hashes;
+        using var zip = ZipFile.OpenRead(path);
+        foreach (var e in zip.Entries)
+        {
+            if (!e.FullName.StartsWith(PicturesFolder, StringComparison.Ordinal) || e.Length == 0) continue;
+            using var ms = new MemoryStream();
+            using (var s = e.Open()) s.CopyTo(ms);
+            if (PicturePool.Add(ms.ToArray(), Path.GetExtension(e.Name)) is { } p) hashes.Add(p.Hash);
+        }
+        return hashes;
+    }
+
     /// writes a .map: to path.tmp first, then replaces path, so a failed
     /// save never leaves a broken file behind
-    public static void Write(string path, string entryName, string json)
+    public static void Write(string path, string entryName, string json, IEnumerable<PictureData>? pictures = null)
     {
         var tmp = path + ".tmp";
         try
@@ -54,8 +72,14 @@ public static class MapFile
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
             {
                 var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
-                using var w = new StreamWriter(entry.Open(), new UTF8Encoding(false));
-                w.Write(json);
+                using (var w = new StreamWriter(entry.Open(), new UTF8Encoding(false)))
+                    w.Write(json);
+                // pictures are already compressed: stored as is
+                foreach (var p in pictures ?? Enumerable.Empty<PictureData>())
+                {
+                    using var ps = zip.CreateEntry(p.EntryName, CompressionLevel.NoCompression).Open();
+                    ps.Write(p.Bytes);
+                }
             }
             File.Move(tmp, path, overwrite: true);
         }

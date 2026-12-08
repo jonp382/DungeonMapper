@@ -1110,6 +1110,8 @@ public sealed partial class MapCanvas : Control
             if (ViewChanged is { } vc) Avalonia.Threading.Dispatcher.UIThread.Post(vc);
         }
         ctx.FillRectangle(Background, new Rect(Bounds.Size));
+        // a picture map's picture, under everything
+        DrawBackdrop(ctx, Document);
 
         // Visible world window, for culling
         var topLeft = ScreenToWorld(new Point(0, 0));

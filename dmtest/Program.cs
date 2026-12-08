@@ -8761,5 +8761,147 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { Directory.Delete(dir, true); }
 }
 
+// --- picture maps: backdrop, pool, .map pictures (upgrade.md step 3, Dec 7) ---
+{
+    bool WaitFor(Func<bool> cond, int ms = 4000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            if (cond()) return true;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            System.Threading.Thread.Sleep(20);
+        }
+        return cond();
+    }
+    // a 300 x 200 png: red left half, blue right half
+    byte[] TestPng(int w = 300, int h = 200)
+    {
+        using var bmp = new SkiaSharp.SKBitmap(w, h);
+        using (var c = new SkiaSharp.SKCanvas(bmp))
+        {
+            c.Clear(new SkiaSharp.SKColor(220, 20, 20));
+            using var paint = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(20, 20, 220) };
+            c.DrawRect(w / 2, 0, w - w / 2, h, paint);
+        }
+        using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+        return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+    }
+
+    var dir = Path.Combine(Path.GetTempPath(), "dm_picmap_" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var png = TestPng();
+        var pic = PicturePool.Add(png, ".PNG");
+        Check(pic is not null && pic.Width == 300 && pic.Height == 200 && pic.Ext == ".png" && PicturePool.Get(pic.Hash) == pic,
+            "picture maps: the pool reads a picture's size and keeps it by hash");
+        Check(PicturePool.Add(png, ".png") == pic, "picture maps: the same picture is kept once");
+        Check(PicturePool.Add(new byte[] { 1, 2, 3, 4 }, ".png") is null, "picture maps: a file that is not a picture is refused");
+
+        var b = new MapBackdrop { Hash = pic!.Hash, Width = 300, Height = 200 };
+        Check(b.CellPx == 100 && b.WorldRect == (0, 0, 3, 2), "picture maps: new grid is 100 px a cell, the picture over cells 0..3 x 0..2");
+        b.OffsetX = 50; b.OffsetY = 25; b.CellPx = 50;
+        Check(b.WorldRect == (-1, -0.5, 6, 4), "picture maps: offset and cell size place the picture in cells");
+        b.CellPx = 0;
+        Check(b.CellPx == MapBackdrop.MinCellPx, "picture maps: cell size is clamped");
+
+        var pdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = pic.Hash, Width = 300, Height = 200 } };
+        Check(pdoc.ContentBounds() == (0, 0, 2, 1), "picture maps: content bounds cover the picture (zoom to fit)");
+        var pjson = MapSerializer.ToJson(pdoc);
+        var back = MapSerializer.FromJson(pjson);
+        Check(back.Backdrop is { } bb && bb.Hash == pic.Hash && bb.Width == 300 && bb.Height == 200 && bb.CellPx == 100,
+            "picture maps: the backdrop round trips through json");
+        Check(!MapSerializer.ToJson(new MapDocument()).Contains("\"picture\""), "picture maps: a drawn map writes no picture field");
+        var copy = new MapDocument();
+        copy.ApplyFrom(back);
+        Check(copy.Backdrop is not null && copy.Backdrop != back.Backdrop && copy.Backdrop.Hash == pic.Hash, "picture maps: undo restore copies the backdrop");
+        Check(PlayerView.Build(pdoc).Backdrop is null, "picture maps: players are not sent the picture (yet)");
+
+        // saved into the .map: pictures/<hash>.png, stored, byte for byte
+        var proj = new MapProject();
+        proj.Maps[0].Doc.AddRoom(0, 0, 1, 1);
+        proj.Maps.Add(new MapEntry { Name = "Cave", Doc = pdoc });
+        proj.Maps.Add(new MapEntry { Name = "Cave again", Doc = MapSerializer.FromJson(pjson) });
+        var camp = Path.Combine(dir, "pics.map");
+        MapSerializer.SaveProject(proj, camp);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(camp))
+        {
+            var e = zip.GetEntry($"pictures/{pic.Hash}.png");
+            Check(zip.Entries.Count == 2 && e is not null, "picture maps: the .map holds the picture once for two maps");
+            using var ms = new MemoryStream();
+            if (e is not null) { using var es = e.Open(); es.CopyTo(ms); }
+            Check(e is not null && e.CompressedLength == e.Length && ms.ToArray().SequenceEqual(png), "picture maps: the picture is stored as is");
+        }
+        PicturePool.Retain(Array.Empty<string>());
+        Check(PicturePool.Get(pic.Hash) is null, "picture maps: retain drops unused pictures");
+        var ploaded = MapSerializer.LoadProject(camp);
+        Check(ploaded.Maps[1].Doc.Backdrop?.Hash == pic.Hash && PicturePool.Get(pic.Hash)?.Bytes.SequenceEqual(png) == true,
+            "picture maps: opening the .map brings the picture back");
+
+        // an exported single map carries its picture
+        var one = Path.Combine(dir, "cave.map");
+        MapSerializer.SaveMapFile(proj.Maps[1], one);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(one))
+            Check(zip.GetEntry($"pictures/{pic.Hash}.png") is not null, "picture maps: an exported map carries its picture");
+        PicturePool.Retain(Array.Empty<string>());
+        Check(MapFile.ReadPictures(one).SequenceEqual(new[] { pic.Hash }) && PicturePool.Get(pic.Hash) is not null, "picture maps: importing a map file reads its picture");
+
+        // drawn on the canvas under the cells: red on the left, blue on the right
+        using (var h = new CanvasHarness())
+        {
+            h.Doc.Backdrop = new MapBackdrop { Hash = pic.Hash, Width = 300, Height = 200 };
+            h.Canvas.Refresh();
+            h.Render();
+            Check(WaitFor(() => h.Canvas.PictureState(h.Doc.Backdrop).bitmap is not null), "picture maps: the picture loads off the ui thread");
+            var shot = h.Render();
+            var left = h.PixelAt(shot, (int)h.ScreenWorld(0.6, 1).X, (int)h.ScreenWorld(0.6, 1).Y);
+            var right = h.PixelAt(shot, (int)h.ScreenWorld(2.4, 1).X, (int)h.ScreenWorld(2.4, 1).Y);
+            Check(left.r > 180 && left.b < 80 && right.b > 180 && right.r < 80, $"picture maps: the picture is drawn over its cells ({left}, {right})");
+            // a room drawn on it covers it
+            h.Doc.AddRoom(0, 0, 0, 0);
+            h.Canvas.Refresh();
+            shot = h.Render();
+            var floor = h.PixelAt(shot, (int)h.ScreenWorld(0.6, 0.6).X, (int)h.ScreenWorld(0.6, 0.6).Y);
+            Check(!(floor.r > 180 && floor.b < 80), "picture maps: floor is drawn over the picture");
+            // missing picture: placeholder, no crash
+            h.Doc.Backdrop = new MapBackdrop { Hash = "nothere", Width = 300, Height = 200 };
+            h.Canvas.Refresh();
+            h.Render();
+            Check(h.Canvas.PictureState(h.Doc.Backdrop).why == "picture missing", "picture maps: a missing picture shows a placeholder");
+        }
+
+        // the maps menu button: adds a picture map named after the file, one undo step
+        var file = Path.Combine(dir, "Old Keep.png");
+        File.WriteAllBytes(file, png);
+        var w = new DungeonMapper.Views.MainWindow();
+        try
+        {
+            var t = typeof(DungeonMapper.Views.MainWindow);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var wproj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+            int before = wproj.Maps.Count;
+            t.GetMethod("AddPictureMap", flags, new[] { typeof(string) })!.Invoke(w, new object[] { file });
+            var added = wproj.Maps[^1];
+            Check(wproj.Maps.Count == before + 1 && added.Name == "Old Keep" && wproj.ActiveIndex == wproj.Maps.Count - 1
+                && added.Doc.Backdrop is { Width: 300, Height: 200, CellPx: 100 }, "picture maps: the maps menu adds a picture map named after the file");
+            var bad = Path.Combine(dir, "bad.png");
+            File.WriteAllBytes(bad, new byte[] { 9, 9, 9 });
+            t.GetMethod("AddPictureMap", flags, new[] { typeof(string) })!.Invoke(w, new object[] { bad });
+            Check(wproj.Maps.Count == before + 1, "picture maps: a file that is not a picture adds nothing");
+            var undo = (Task)t.GetMethod("StepAsync", flags)!.Invoke(w, new object[] { true })!;
+            WaitFor(() => undo.IsCompleted);
+            Check(wproj.Maps.Count == before, "picture maps: undo removes the added picture map");
+            var redo = (Task)t.GetMethod("StepAsync", flags)!.Invoke(w, new object[] { false })!;
+            WaitFor(() => redo.IsCompleted);
+            Check(wproj.Maps.Count == before + 1 && wproj.Maps[^1].Doc.Backdrop?.Hash == pic.Hash && PicturePool.Get(pic.Hash) is not null,
+                "picture maps: redo brings it back with its picture");
+        }
+        catch (Exception ex) { Check(false, $"picture maps: window test failed: {(ex.InnerException ?? ex)}"); }
+        finally { w.Close(); }
+    }
+    finally { Directory.Delete(dir, true); }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

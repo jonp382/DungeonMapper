@@ -40,6 +40,20 @@ public sealed class MapFileDto
     [JsonPropertyName("revealed")] public List<string> Revealed { get; set; } = new();
     // turn tracking: the combat's turn, 0 (absent) = no combat
     [JsonPropertyName("combat_turn")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int CombatTurn { get; set; }
+    // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
+    [JsonPropertyName("picture")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PictureDto? Picture { get; set; }
+}
+
+/// a picture map's backdrop: the picture (by hash, the bytes are in the
+/// .map's pictures/ folder), its size and the grid calibration
+public sealed class PictureDto
+{
+    [JsonPropertyName("hash")] public string Hash { get; set; } = "";
+    [JsonPropertyName("width")] public int Width { get; set; }
+    [JsonPropertyName("height")] public int Height { get; set; }
+    [JsonPropertyName("cell_px")] public double CellPx { get; set; } = MapBackdrop.DefaultCellPx;
+    [JsonPropertyName("offset_x")] public double OffsetX { get; set; }
+    [JsonPropertyName("offset_y")] public double OffsetY { get; set; }
 }
 
 /// what a player is sent: the cut down map and what it uses (multiplayer)
@@ -686,7 +700,7 @@ public static class MapSerializer
 
     /// one map as a .map zip (map.json inside)
     public static void SaveMapFile(MapEntry entry, string path, PawnLibrary? library = null, CampaignPresets? presets = null, ObjectLibrary? objects = null)
-        => MapFile.Write(path, MapFile.MapJsonEntry, MapToJson(entry, library, presets, objects));
+        => MapFile.Write(path, MapFile.MapJsonEntry, MapToJson(entry, library, presets, objects), PicturePool.UsedBy([entry.Doc]));
 
     // ---- pawn library wire format (shared by project embedding and import/export files) ----
 
@@ -784,10 +798,14 @@ public static class MapSerializer
 
     /// a campaign as a .map zip (campaign.json inside)
     public static void SaveProject(MapProject project, string path, PawnLibrary? library = null, CampaignPresets? presets = null, ObjectLibrary? objects = null)
-        => MapFile.Write(path, MapFile.CampaignEntry, ProjectToJson(project, library, presets, objects));
+        => MapFile.Write(path, MapFile.CampaignEntry, ProjectToJson(project, library, presets, objects), PicturePool.UsedBy(project.Maps.Select(m => m.Doc)));
 
-    /// reads a .map or an old plain json campaign
-    public static MapProject LoadProject(string path) => ProjectFromJson(MapFile.ReadJson(path));
+    /// reads a .map or an old plain json campaign (its pictures go to the PicturePool)
+    public static MapProject LoadProject(string path)
+    {
+        MapFile.ReadPictures(path);
+        return ProjectFromJson(MapFile.ReadJson(path));
+    }
 
     public static LabelDto LabelToDto(MapLabel l) => new()
     {
@@ -850,6 +868,8 @@ public static class MapSerializer
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
         dto.CombatTurn = doc.CombatTurn;
+        if (doc.Backdrop is { } b)
+            dto.Picture = new PictureDto { Hash = b.Hash, Width = b.Width, Height = b.Height, CellPx = b.CellPx, OffsetX = b.OffsetX, OffsetY = b.OffsetY };
         return dto;
     }
 
@@ -896,6 +916,12 @@ public static class MapSerializer
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
         doc.CombatTurn = Math.Max(0, dto.CombatTurn);
+        if (dto.Picture is { } pic && !string.IsNullOrWhiteSpace(pic.Hash) && pic.Width > 0 && pic.Height > 0)
+            doc.Backdrop = new MapBackdrop
+            {
+                Hash = pic.Hash, Width = pic.Width, Height = pic.Height, CellPx = pic.CellPx,
+                OffsetX = double.IsFinite(pic.OffsetX) ? pic.OffsetX : 0, OffsetY = double.IsFinite(pic.OffsetY) ? pic.OffsetY : 0,
+            };
         return doc;
     }
 
