@@ -25,8 +25,8 @@ public partial class MainWindow
     {
         ToolPanel.Clear("measure tool");
         AddToolHint(ToolMode.Measure);
-        ToolPanel.AddChips(["cell centers", "cell corners"], Canvas.MeasureCorners ? "cell corners" : "cell centers",
-            v => { Canvas.MeasureCorners = v == "cell corners"; FocusCanvas(); }, "ends snap to");
+        ToolPanel.AddChips(["cell centers", "cell corners", "free"], Canvas.MeasureFree ? "free" : Canvas.MeasureCorners ? "cell corners" : "cell centers",
+            v => { Canvas.MeasureFree = v == "free"; Canvas.MeasureCorners = v == "cell corners"; FocusCanvas(); }, "ends snap to");
         _measureInfo = ToolPanel.AddInfo("");
         var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
         _measureKeep = Ui.Btn("keep on map", primary: true);

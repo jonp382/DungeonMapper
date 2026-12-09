@@ -3840,6 +3840,14 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     h.PressW(1.1, 1.2); h.MoveToAt(h.ScreenWorld(3.9, 1.1)); h.ReleaseW(3.9, 1.1);
     Check(h.Canvas.MeasurePoints[0] == new Point(1, 1) && h.Canvas.MeasurePoints[1] == new Point(4, 1), "measure: corners chip snaps ends to grid corners");
     h.Canvas.MeasureCorners = false;
+    // free: the ends stay exactly where pressed and released (wins over corners)
+    h.Canvas.MeasureFree = true;
+    h.Canvas.MeasureCorners = true;
+    h.Canvas.ClearMeasure();
+    h.PressW(1.25, 1.5); h.MoveToAt(h.ScreenWorld(3.75, 1.5)); h.ReleaseW(3.75, 1.5);
+    Check(h.Canvas.MeasurePoints[0] == new Point(1.25, 1.5) && h.Canvas.MeasurePoints[1] == new Point(3.75, 1.5), "measure: free chip leaves the ends unsnapped");
+    h.Canvas.MeasureFree = false;
+    h.Canvas.MeasureCorners = false;
 
     // radius from a pawn: shift+drag only
     h.Doc.Pawns[new CellKey(5, 5)] = new Pawn { Cell = new CellKey(5, 5), TemplateId = "a" };

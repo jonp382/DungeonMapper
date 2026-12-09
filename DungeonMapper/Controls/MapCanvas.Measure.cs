@@ -77,6 +77,9 @@ public sealed partial class MapCanvas
 
     /// ends snap to cell corners instead of cell centers (panel chip)
     public bool MeasureCorners { get; set; }
+    /// ends go exactly where clicked, no snapping (panel chip "free", as
+    /// ImageMapper; handy on picture maps). wins over MeasureCorners
+    public bool MeasureFree { get; set; }
 
     /// the measurement changed (panel readout)
     public event Action? MeasureChanged;
@@ -106,7 +109,7 @@ public sealed partial class MapCanvas
         if (had) { MeasureChanged?.Invoke(); InvalidateVisual(); }
     }
 
-    private Point MeasureSnap(Point world) => MeasureCorners
+    private Point MeasureSnap(Point world) => MeasureFree ? world : MeasureCorners
         ? new Point(Math.Round(world.X), Math.Round(world.Y))
         : new Point(Math.Floor(world.X) + 0.5, Math.Floor(world.Y) + 0.5);
 
