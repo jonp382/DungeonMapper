@@ -46,13 +46,16 @@ public partial class MainWindow
             SetStatus("skipped autosave: no changes have been made", StatusKind.Warning);
             return;
         }
-        var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "maps", "autosaves");
+        var dir = AutosaveDir;
         System.IO.Directory.CreateDirectory(dir);
         var name = $"autosave_{_project.ActiveIndex}_{Stamp()}{MapFile.Extension}";
         MapSerializer.SaveProject(_project, System.IO.Path.Combine(dir, name), ActiveLibrary, ActivePresets, ActiveObjects);
         _autosavedContent = content;
-        SetStatus($"autosaved {name}", StatusKind.Success);
+        int gone = MapFile.PruneAutosaves(dir, _settings.AutosaveKeep);
+        SetStatus($"autosaved {name}" + (gone > 0 ? $" (removed {gone} old autosave{(gone == 1 ? "" : "s")})" : ""), StatusKind.Success);
     }
+
+    private static string AutosaveDir => System.IO.Path.Combine(AppContext.BaseDirectory, "maps", "autosaves");
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {

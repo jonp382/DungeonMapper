@@ -79,6 +79,8 @@ public partial class MainWindow
                 s => s.WallThickness, (s, v) => s.WallThickness = v),
             new(SetAutosave, SetAutosaveError, ResetAutosave, 0, MaxAutosaveMinutes,
                 s => s.AutosaveMinutes, (s, v) => s.AutosaveMinutes = v),
+            new(SetAutosaveKeep, SetAutosaveKeepError, ResetAutosaveKeep, 0, AppSettings.MaxAutosaveKeep,
+                s => s.AutosaveKeep, (s, v) => s.AutosaveKeep = v),
             new(SetUndoMemory, SetUndoMemoryError, ResetUndoMemory, AppSettings.MinUndoMemoryMb, AppSettings.MaxUndoMemoryMb,
                 s => s.UndoMemoryMb, (s, v) => s.UndoMemoryMb = v),
             new(SetUndoAsk, SetUndoAskError, ResetUndoAsk, 0, AppSettings.MaxUndoAskMinutes,
@@ -114,6 +116,7 @@ public partial class MainWindow
         // two hold limits from code, so they are set here
         ToolTip.SetTip((Control)SetWallThicknessError.Parent!, $"pixels, {AppSettings.MinWallThickness} to {AppSettings.MaxWallThickness}.");
         ToolTip.SetTip((Control)SetAutosaveError.Parent!, $"minutes, 0 to {MaxAutosaveMinutes}. 0 turns autosave off.");
+        ToolTip.SetTip((Control)SetAutosaveKeepError.Parent!, $"how many autosaves to keep, 0 to {AppSettings.MaxAutosaveKeep}. after each autosave the oldest past this number are deleted. 0 keeps them all. only autosaves are ever deleted, never your saved maps or backups.");
         ToolTip.SetTip((Control)SetUndoMemoryError.Parent!,
             $"megabytes, {AppSettings.MinUndoMemoryMb} to {AppSettings.MaxUndoMemoryMb}. the oldest undo steps are dropped past this.");
 

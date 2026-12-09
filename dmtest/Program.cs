@@ -9581,5 +9581,39 @@ try { Directory.Delete(imgDir, true); } catch { }
     }
 }
 
+// --- autosaves to keep (user, Dec 8) ---
+{
+    Check(AppSettings.Default().AutosaveKeep == 20, "autosave keep: 20 by default");
+    Check(AppSettings.ParseImport("{\"autosave_keep\":-4}")!.AutosaveKeep == 0 && AppSettings.ParseImport("{\"autosave_keep\":5000}")!.AutosaveKeep == AppSettings.MaxAutosaveKeep,
+        "autosave keep: an import is clamped");
+    var dir = Path.Combine(Path.GetTempPath(), "dm_prune_" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (int i = 0; i < 6; i++)
+        {
+            var f = Path.Combine(dir, $"autosave_0_{i:00}{(i == 0 ? ".json" : ".map")}");
+            File.WriteAllText(f, "x");
+            File.SetLastWriteTimeUtc(f, t0.AddMinutes(i));
+        }
+        // never touched: a saved campaign, a backup, other files, a folder
+        foreach (var n in new[] { "my campaign.map", "backup_autosave_0_01.map", "autosave_notes.txt" })
+        {
+            File.WriteAllText(Path.Combine(dir, n), "x");
+            File.SetLastWriteTimeUtc(Path.Combine(dir, n), t0.AddMinutes(-10));
+        }
+        Directory.CreateDirectory(Path.Combine(dir, "autosave_folder.map"));
+        Check(MapFile.PruneAutosaves(dir, 0) == 0 && Directory.GetFiles(dir).Length == 9, "autosave keep: 0 keeps every autosave");
+        int gone = MapFile.PruneAutosaves(dir, 3);
+        var left = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(n => n).ToList();
+        Check(gone == 3 && left.SequenceEqual(new[] { "autosave_0_03.map", "autosave_0_04.map", "autosave_0_05.map", "autosave_notes.txt", "backup_autosave_0_01.map", "my campaign.map" }),
+            $"autosave keep: only the oldest autosaves go ({string.Join(", ", left)})");
+        Check(Directory.Exists(Path.Combine(dir, "autosave_folder.map")), "autosave keep: folders are never touched");
+        Check(MapFile.PruneAutosaves(Path.Combine(dir, "missing"), 3) == 0, "autosave keep: a missing folder is fine");
+    }
+    finally { Directory.Delete(dir, true); }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

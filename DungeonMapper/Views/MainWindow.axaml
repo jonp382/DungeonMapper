@@ -625,6 +625,14 @@
                                                     <TextBox x:Name="SetAutosave" Grid.Column="1" Classes="field number" />
                                                     <Button x:Name="ResetAutosave" Grid.Column="2" Classes="btn quiet" Content="reset" />
                                                 </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent">
+                                                        <TextBlock Classes="body" Text="autosaves to keep" />
+                                                        <TextBlock x:Name="SetAutosaveKeepError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <TextBox x:Name="SetAutosaveKeep" Grid.Column="1" Classes="field number" />
+                                                    <Button x:Name="ResetAutosaveKeep" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
                                             </StackPanel>
                                         </Border>
                                         <TextBlock Classes="section" Text="undo" />

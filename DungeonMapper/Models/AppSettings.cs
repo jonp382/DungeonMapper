@@ -275,6 +275,11 @@ public sealed class AppSettings
     // Autosave interval in minutes; 0 = autosave off. Writes to
     // maps/autosaves/ with a standardized name (index + datetime stamp).
     [JsonPropertyName("autosave_minutes")] public int AutosaveMinutes { get; set; } = 0;
+    // how many autosaves to keep; older ones are deleted after each autosave
+    // and at start (user, Dec 8: each holds a full copy of the campaign's
+    // pictures). 0 = keep them all. Only ever touches maps/autosaves/autosave_*
+    [JsonPropertyName("autosave_keep")] public int AutosaveKeep { get; set; } = 20;
+    public const int MaxAutosaveKeep = 999;
     // campaign undo: how much memory the timeline may hold (oldest steps go
     // first), and how old a step is before undo or redo asks (0 = never)
     [JsonPropertyName("undo_memory_mb")] public int UndoMemoryMb { get; set; } = 250;
@@ -513,6 +518,7 @@ public sealed class AppSettings
         s.ToolbarButtonSize = Math.Clamp(s.ToolbarButtonSize, MinToolbarButtonSize, MaxToolbarButtonSize);
         s.ToolbarHeight = Math.Clamp(s.ToolbarHeight, MinToolbarHeight, MaxToolbarHeight);
         s.AutosaveMinutes = Math.Clamp(s.AutosaveMinutes, 0, MaxAutosaveMinutes);
+        s.AutosaveKeep = Math.Clamp(s.AutosaveKeep, 0, MaxAutosaveKeep);
         s.UndoMemoryMb = Math.Clamp(s.UndoMemoryMb, MinUndoMemoryMb, MaxUndoMemoryMb);
         s.UndoAskMinutes = Math.Clamp(s.UndoAskMinutes, 0, MaxUndoAskMinutes);
         s.FloorGridOpacity = Math.Clamp(s.FloorGridOpacity, 0, MaxFloorGridOpacity);

@@ -25,6 +25,27 @@ public static class MapFile
     public static readonly string[] OpenPatterns = { "*.map", "*.json" };
 
     /// true when the file starts with a zip header
+    /// the autosave folder's own files: "autosave_" names, .map or old .json
+    public static bool IsAutosaveName(string fileName) =>
+        fileName.StartsWith("autosave_", StringComparison.OrdinalIgnoreCase)
+        && (fileName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+
+    /// Deletes the oldest autosaves past the newest `keep` (0 = keep all).
+    /// Only files directly in `dir` with an autosave name: never backups,
+    /// saved maps or campaigns, never subfolders. Returns how many went
+    public static int PruneAutosaves(string dir, int keep)
+    {
+        if (keep <= 0 || !Directory.Exists(dir)) return 0;
+        var files = new DirectoryInfo(dir).GetFiles()
+            .Where(f => IsAutosaveName(f.Name) && !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            .OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.Name, StringComparer.Ordinal)
+            .ToList();
+        int gone = 0;
+        foreach (var f in files.Skip(keep))
+            try { f.Delete(); gone++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return gone;
+    }
+
     public static bool IsZip(string path)
     {
         using var fs = File.OpenRead(path);

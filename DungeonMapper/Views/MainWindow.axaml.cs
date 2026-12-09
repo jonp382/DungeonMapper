@@ -267,6 +267,9 @@ public partial class MainWindow : Window
             RunAutosave(); // skips when nothing changed since the last autosave or save
         };
         _autosaveTimer.Start();
+        // old autosaves past the keep setting go at start too (off the ui thread)
+        int keepAutosaves = _settings.AutosaveKeep;
+        _ = System.Threading.Tasks.Task.Run(() => MapFile.PruneAutosaves(AutosaveDir, keepAutosaves));
 
         Canvas.ActionCompleted += name =>
         {
