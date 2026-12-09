@@ -14,6 +14,9 @@ namespace DungeonMapper.Views;
 //   y0..4  hall: label, stairs | east room, doors between (open, closed)
 //   ----- door (see-through) at x6 ----- door (locked, DM only) at x10 -----
 //   y5..9  south hall: pawns, a kept measure line, a radius by the orc
+//   x2..11, y14..19: a painted picture with its own grid (the grid tool
+//   section; drawn by the canvas's DemoBackdrop, not part of the map). below
+//   the rooms, far enough that the wide demo strip's other framings miss it
 public static class SettingsDemo
 {
     /// the timers show from this zoom in the demo (the map needs 120)
@@ -24,8 +27,9 @@ public static class SettingsDemo
 
     // the whole demo map, in cells
     public static readonly Rect Whole = new(0, 0, 14, 10);
-    // the grid tool section's picture map, in cells (declared before Framings uses it)
-    public static readonly Rect PictureWhole = new(0, 0, 10, 6);
+    // the grid tool section's painted picture, in cells, below the rooms
+    // (declared before Framings uses it)
+    public static readonly Rect PictureWhole = new(2, 14, 10, 6);
 
     // framings per "category/section" (or just "category"); a category with
     // no entry has no demo. the demo strip is about 1.7 times as wide as tall, so
@@ -45,29 +49,35 @@ public static class SettingsDemo
         ["sight"] = Whole,
         ["reveal"] = Whole,
         ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
-        [GridSection] = PictureWhole, // its own little picture map (PictureDoc)
+        [GridSection] = PictureWhole, // the painted picture below the rooms
         // the whole picture map page shows it, so moving between its sections
         // does not show and hide the demo (that moved the list under the mouse: flicker)
         [PictureCategory] = PictureWhole,
     };
 
-    // ---- the grid tool section (user, Dec 7): a small painted picture map
-    // of its own, shown with the grid tool's cell lines and a calibration box
-    // as if one were being dragged over 2 x 2 painted cells
+    // ---- the grid tool section (user, Dec 7; part of the one demo map since
+    // Dec 8): a small painted picture below the rooms, shown with the grid
+    // tool's cell lines and a calibration box as if one were being dragged
+    // over 2 x 2 painted cells. the demo glides to it like any section
     public const string GridSection = "picture/grid tool";
     public const string PictureCategory = "picture";
     public const int PictureCellPx = 40;
     public const int GridBoxCells = 2;
-    public static readonly Point GridBoxFrom = new(3, 1), GridBoxTo = new(5, 3);
+    public static readonly Point GridBoxFrom = new(PictureWhole.X + 3, PictureWhole.Y + 1), GridBoxTo = new(PictureWhole.X + 5, PictureWhole.Y + 3);
     private static byte[]? _pictureBytes;
 
-    /// the demo picture map. the picture goes (back) into the PicturePool each
+    /// the demo's painted picture, placed at PictureWhole (the canvas's
+    /// DemoBackdrop). the picture goes (back) into the PicturePool each
     /// time: opening a campaign drops pictures it does not use
-    public static MapDocument PictureDoc()
+    public static MapBackdrop Picture()
     {
         _pictureBytes ??= PaintPicture();
         var pic = PicturePool.Add(_pictureBytes, ".png")!;
-        return new MapDocument { Backdrop = new MapBackdrop { Hash = pic.Hash, Width = pic.Width, Height = pic.Height, CellPx = PictureCellPx } };
+        return new MapBackdrop
+        {
+            Hash = pic.Hash, Width = pic.Width, Height = pic.Height, CellPx = PictureCellPx,
+            OffsetX = -PictureWhole.X * PictureCellPx, OffsetY = -PictureWhole.Y * PictureCellPx,
+        };
     }
 
     /// a parchment map: painted grid, two rooms joined by a corridor

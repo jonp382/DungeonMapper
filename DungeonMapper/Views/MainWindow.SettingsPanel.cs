@@ -339,8 +339,7 @@ public partial class MainWindow
 
     // ---- demo map (step 5) ----
     private MapCanvas? _settingsDemo;
-    // the demo map, and whether the grid tool's picture map is showing instead
-    private DungeonMapper.Models.MapDocument? _settingsDemoDoc;
+    // whether the demo shows the grid tool over its painted picture
     private bool _settingsDemoOnGrid;
     // the players' view of the demo, beside it on the reveal page
     private MapCanvas? _settingsDemoPlayer;
@@ -365,7 +364,6 @@ public partial class MainWindow
     private void BuildSettingsDemo()
     {
         var (doc, lib, presets) = SettingsDemo.Build(ActivePresets);
-        _settingsDemoDoc = doc;
         _settingsDemoOnGrid = false;
         _settingsDemo ??= new MapCanvas { IsHitTestVisible = false, Focusable = false };
         _settingsDemoPlayer ??= new MapCanvas { IsHitTestVisible = false, Focusable = false, ShowPreviewBanner = false };
@@ -379,6 +377,9 @@ public partial class MainWindow
             c.TimerZoom = SettingsDemo.TimerZoom;
             c.CursorCell = SettingsDemo.HoverCell;
         }
+        // the grid tool section's painted picture, below the rooms (DM's demo only)
+        _settingsDemo.DemoBackdrop = SettingsDemo.Picture();
+        _settingsDemo.CancelGrid();
         _settingsDemoPlayer.PlayerPreview = true; // exactly what players are sent
         _settingsDemoCategory = null; // the new demo gets its category's extras again
         if (_settingsDemoGrid is null)
@@ -441,17 +442,16 @@ public partial class MainWindow
         // a demo coming into view jumps: there is nothing showing to glide from
         animate &= SettingsDemoHost.IsVisible;
         SettingsDemoHost.IsVisible = frame is not null && !_settingsFolded;
-        // the grid tool section swaps in its own picture map (jumps, no glide)
-        // (any section of the picture map page)
+        // the picture map page glides to the painted picture below the rooms
+        // and shows the grid tool over it (any section of the page)
         bool onGrid = sec is { } gs && gs.category == SettingsDemo.PictureCategory;
-        if (onGrid != _settingsDemoOnGrid && _settingsDemoDoc is not null)
+        if (onGrid != _settingsDemoOnGrid)
         {
             _settingsDemoOnGrid = onGrid;
-            animate = false;
             _settingsDemo.CancelGrid();
-            _settingsDemo.Document = onGrid ? SettingsDemo.PictureDoc() : _settingsDemoDoc;
             if (onGrid)
             {
+                SettingsDemo.ShowFor(_settingsDemo, null); // no measurements or sight over it
                 _settingsDemo.Mode = ToolMode.Grid;
                 _settingsDemo.GridSpanCells = SettingsDemo.GridBoxCells;
                 _settingsDemo.ShowGridBox(SettingsDemo.GridBoxFrom, SettingsDemo.GridBoxTo);

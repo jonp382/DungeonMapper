@@ -9056,22 +9056,55 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check((gd.GridToolR, gd.GridToolG, gd.GridToolB, gd.GridToolOpacity, gd.GridBoxR, gd.GridBoxG, gd.GridBoxB) == (255, 204, 51, 60, 255, 204, 51),
         "grid tool settings: line color, opacity and box color defaults");
     Check(AppSettings.ParseImport("{\"grid_tool_opacity\":500}")!.GridToolOpacity == AppSettings.MaxGridToolOpacity, "grid tool settings: opacity is clamped");
-    Check(DungeonMapper.Views.SettingsDemo.FramingFor("picture", "grid tool") == DungeonMapper.Views.SettingsDemo.PictureWhole, "grid tool settings: the section frames its picture map");
+    Check(DungeonMapper.Views.SettingsDemo.FramingFor("picture", "grid tool") == DungeonMapper.Views.SettingsDemo.PictureWhole, "grid tool settings: the section frames its picture");
+    // part of the one demo map (user, Dec 8): the other framings, widened to
+    // the demo strip's shape (about 1.7:1, 2:1 to be safe) with their margin, miss the picture
+    {
+        var pw = DungeonMapper.Views.SettingsDemo.PictureWhole;
+        var bad = new List<string>();
+        foreach (var (key, fr) in DungeonMapper.Views.SettingsDemo.Framings)
+        {
+            if (fr == pw) continue;
+            var parts = key.Split('/');
+            double mg = DungeonMapper.Views.SettingsDemo.MarginFor(parts[0], parts.Length > 1 ? parts[1] : null);
+            var r = fr.Inflate(mg);
+            double wdt = Math.Max(r.Width, r.Height * 2), hgt = Math.Max(r.Height, r.Width / 2);
+            var seen = new Avalonia.Rect(r.Center.X - wdt / 2, r.Center.Y - hgt / 2, wdt, hgt);
+            if (seen.Intersects(pw)) bad.Add(key);
+        }
+        Check(bad.Count == 0 && !DungeonMapper.Views.SettingsDemo.Whole.Intersects(pw), $"grid tool settings: the picture sits off the demo map's other framings ({string.Join(", ", bad)})");
+    }
 
     using (var h = new CanvasHarness())
     {
-        var demoDoc = DungeonMapper.Views.SettingsDemo.PictureDoc();
+        // a drawn map with the demo picture drawn beside it, as the settings demo
+        var demoDoc = new MapDocument();
+        demoDoc.AddRoom(0, 0, 3, 3);
         h.Canvas.Document = demoDoc;
+        var demoPic = DungeonMapper.Views.SettingsDemo.Picture();
+        var pwr = demoPic.WorldRect;
+        Check(new Avalonia.Rect(pwr.X, pwr.Y, pwr.W, pwr.H) == DungeonMapper.Views.SettingsDemo.PictureWhole, $"grid tool settings: the demo picture sits at its framing ({pwr})");
+        // the harness view is fixed (cell 0,0 at 40,40): the picture is moved
+        // into it for the drawing checks, beside the room
+        var po = new Avalonia.Point(4, 0);
+        demoPic.OffsetX = -po.X * demoPic.CellPx; demoPic.OffsetY = -po.Y * demoPic.CellPx;
+        h.Canvas.DemoBackdrop = demoPic;
         h.Canvas.Settings = AppSettings.Default();
         h.Canvas.Mode = ToolMode.Grid;
         h.Canvas.GridSpanCells = 2;
-        h.Canvas.ShowGridBox(DungeonMapper.Views.SettingsDemo.GridBoxFrom, DungeonMapper.Views.SettingsDemo.GridBoxTo);
+        var pw0 = DungeonMapper.Views.SettingsDemo.PictureWhole.TopLeft;
+        Check(DungeonMapper.Views.SettingsDemo.GridBoxFrom - pw0 == new Avalonia.Point(3, 1), "grid tool settings: the demo box sits on the picture");
+        // the same box, on the moved picture
+        h.Canvas.ShowGridBox(DungeonMapper.Views.SettingsDemo.GridBoxFrom - pw0 + po, DungeonMapper.Views.SettingsDemo.GridBoxTo - pw0 + po);
         h.Render();
-        WaitFor(() => h.Canvas.PictureState(demoDoc.Backdrop!).bitmap is not null);
+        WaitFor(() => h.Canvas.PictureState(h.Canvas.DemoBackdrop!).bitmap is not null);
         var shot = h.Render();
-        using (var fs = File.Create("/tmp/claude-1000/s/787255989009/scratchpad/grid_demo.png")) shot.Save(fs);
+        // the picture is drawn where it was put (the parchment, not the void)
+        var parch = h.PixelAt(shot, (int)h.ScreenWorld(po.X + 0.5, po.Y + 0.5).X, (int)h.ScreenWorld(po.X + 0.5, po.Y + 0.5).Y);
+        Check(parch.r > 150 && parch.g > 130 && parch.b > 90, $"grid tool settings: the demo picture is drawn ({parch})");
+        Check(demoDoc.Backdrop is null, "grid tool settings: the demo picture is not part of the map");
         // a cell line far from the box (x = 8, mid cell row 4.5)
-        var lx = (int)Math.Round(h.ScreenWorld(8, 4.5).X); var ly = (int)h.ScreenWorld(8, 4.5).Y;
+        var lx = (int)Math.Round(h.ScreenWorld(po.X + 8, po.Y + 4.5).X); var ly = (int)h.ScreenWorld(po.X + 8, po.Y + 4.5).Y;
         var withLines = h.PixelAt(shot, lx, ly);
         h.Canvas.Settings.GridToolOpacity = 0;
         h.Canvas.InvalidateVisual();
@@ -9079,11 +9112,11 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(withLines.g > noLines.g || withLines.r > noLines.r, $"grid tool settings: the line opacity shows and 0 hides the lines ({withLines} vs {noLines})");
         h.Canvas.Settings.GridBoxR = 0; h.Canvas.Settings.GridBoxG = 0; h.Canvas.Settings.GridBoxB = 255;
         h.Canvas.InvalidateVisual();
-        var edge = h.PixelAt(h.Render(), (int)Math.Round(h.ScreenWorld(3, 2.5).X), (int)h.ScreenWorld(3, 2.5).Y);
+        var edge = h.PixelAt(h.Render(), (int)Math.Round(h.ScreenWorld(po.X + 3, po.Y + 2.5).X), (int)h.ScreenWorld(po.X + 3, po.Y + 2.5).Y);
         Check(edge.b > 180 && edge.r < 90, $"grid tool settings: the box uses its color ({edge})");
     }
 
-    // the settings panel: the grid tool section swaps the demo to its picture map
+    // the settings panel: the picture map page glides the one demo map to its picture
     var settingsPath = new AppSettings().SettingsPath();
     string? backup = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
     var w = new DungeonMapper.Views.MainWindow();
@@ -9097,22 +9130,24 @@ try { Directory.Delete(imgDir, true); } catch { }
         var hover = t.GetField("_settingsHoverSection", flags)!;
         hover.SetValue(w, ("picture", (string?)"grid tool"));
         t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
-        Check(demo.Document.Backdrop is not null && demo.Mode == ToolMode.Grid && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole,
-            "grid tool settings: the demo shows its picture map with the grid tool");
+        Check(demo.Document.Backdrop is null && demo.DemoBackdrop is not null && demo.Document.Pawns.Count == 4
+            && demo.Mode == ToolMode.Grid && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole,
+            "grid tool settings: the same demo map frames its picture with the grid tool");
         // the tools section keeps the same demo, so moving between the two does not flicker
         hover.SetValue(w, ("picture", (string?)"tools"));
         t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
-        Check(demo.Document.Backdrop is not null && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole
+        Check(demo.Mode == ToolMode.Grid && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.PictureWhole
             && ((Avalonia.Controls.Border)t.GetField("SettingsDemoHost", flags)!.GetValue(w)!).IsVisible,
             "grid tool settings: the whole picture map page shows the picture demo");
         hover.SetValue(w, null);
         t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
-        Check(demo.Document.Backdrop is not null && ((Avalonia.Controls.Border)t.GetField("SettingsDemoHost", flags)!.GetValue(w)!).IsVisible,
+        Check(demo.Mode == ToolMode.Grid && ((Avalonia.Controls.Border)t.GetField("SettingsDemoHost", flags)!.GetValue(w)!).IsVisible,
             "grid tool settings: the page shows it without a hover too");
         t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "map" });
         hover.SetValue(w, ("map", (string?)"walls"));
         t.GetMethod("UpdateSettingsDemo", flags)!.Invoke(w, new object[] { false });
-        Check(demo.Document.Backdrop is null && demo.Mode != ToolMode.Grid && demo.Document.Pawns.Count == 4, "grid tool settings: leaving the section puts the demo map back");
+        Check(demo.Mode != ToolMode.Grid && demo.Document.Pawns.Count == 4 && demo.ShowAreaTarget == DungeonMapper.Views.SettingsDemo.Whole,
+            "grid tool settings: leaving the page frames the rooms again without the grid tool");
         var rows = (Avalonia.Controls.ContentControl)t.GetField("SetGridToolColor", flags)!.GetValue(w)!;
         Check(rows.Content is not null, "grid tool settings: the color rows have their color buttons");
     }

@@ -107,7 +107,7 @@ public sealed partial class MapCanvas
     {
         // the grid tool, and the reveal tool on a picture map while snapping
         bool revealGrid = PictureRevealing && SnapNow;
-        if ((Mode != ToolMode.Grid && !revealGrid) || Document.Backdrop is not { } b) return;
+        if ((Mode != ToolMode.Grid && !revealGrid) || GridBackdrop is not { } b) return;
         var (wx, wy, ww, wh) = b.WorldRect;
         byte alpha = (byte)Math.Round(255 * Math.Clamp(Settings.GridToolOpacity, 0, 100) / 100.0);
         var GridLinePen = new Pen(new SolidColorBrush(Color.FromArgb(alpha, C(Settings.GridToolR), C(Settings.GridToolG), C(Settings.GridToolB))), 1);

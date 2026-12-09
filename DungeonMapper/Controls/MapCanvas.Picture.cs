@@ -83,9 +83,18 @@ public sealed partial class MapCanvas
         return (e.Bitmap, e.Bitmap is null ? e.Error ?? "picture missing" : null);
     }
 
+    /// the settings demo only (user, Dec 8): a painted picture with its own
+    /// grid beside the demo's drawn rooms, so the grid tool section is part of
+    /// the one demo map. not part of the document: nothing else treats the
+    /// map as a picture map (reveal, players, tools)
+    public MapBackdrop? DemoBackdrop { get; set; }
+
+    /// the picture the grid tool's lines and box go over
+    private MapBackdrop? GridBackdrop => Document.Backdrop ?? DemoBackdrop;
+
     private void DrawBackdrop(DrawingContext ctx, MapDocument doc)
     {
-        if (doc.Backdrop is not { } b) return;
+        if ((doc.Backdrop ?? (ReferenceEquals(doc, Document) ? DemoBackdrop : null)) is not { } b) return;
         var (wx, wy, ww, wh) = b.WorldRect;
         var tl = WorldToScreen(wx, wy);
         var box = new Rect(tl.X, tl.Y, ww * _scale, wh * _scale);
