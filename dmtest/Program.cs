@@ -9326,6 +9326,26 @@ try { Directory.Delete(imgDir, true); } catch { }
         opened = null;
         h.Click(1, 0);
         Check(opened == h.Doc.PictureRegions[0], "regions: the select tool opens a region on an empty cell");
+        // hovering shows a dotted ghost of the region a click would open
+        h.Canvas.SelectedPictureRegionId = null;
+        h.MoveToAt(h.ScreenWorld(1.5, 0.3));
+        Check(h.Canvas.SelectHoverRegionId == h.Doc.PictureRegions[0].Id, "regions: hovering one with the select tool marks it");
+        h.Doc.Labels.Add(new MapLabel { Cell = new CellKey(1, 0), Text = "x" });
+        h.MoveToAt(h.ScreenWorld(1.6, 0.3));
+        Check(h.Canvas.SelectHoverRegionId is null, "regions: not when something else is on that cell");
+        h.Doc.Labels.Clear();
+        h.MoveToAt(h.ScreenWorld(1.5, 0.3));
+        bool ghostDrawn = false;
+        var gshot = h.Render();
+        for (int d = -2; d <= 2 && !ghostDrawn; d++)
+        {
+            var gp = h.PixelAt(gshot, (int)h.ScreenWorld(1.5, 0.75).X + d, (int)h.ScreenWorld(1.5, 0.75).Y);
+            ghostDrawn = gp.r > 200 && gp.g < 160;
+        }
+        Check(ghostDrawn, "regions: the hovered region is drawn");
+        h.MoveToAt(h.ScreenWorld(0.3, 1.8));
+        Check(h.Canvas.SelectHoverRegionId is null, "regions: off it the ghost goes");
+        h.Click(1, 0);
         var noEdge = h.PixelAt(h.Render(), (int)h.ScreenWorld(1.5, 0.75).X, (int)h.ScreenWorld(1.5, 0.75).Y);
         h.Canvas.SelectedPictureRegionId = null;
         var plainEdge = h.PixelAt(h.Render(), (int)h.ScreenWorld(1.5, 0.75).X, (int)h.ScreenWorld(1.5, 0.75).Y);

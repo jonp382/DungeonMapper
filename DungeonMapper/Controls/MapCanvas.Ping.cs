@@ -69,5 +69,6 @@ public sealed partial class MapCanvas
         var hoverBefore = CursorCell;
         CursorCell = null;
         HoverTimers(hoverBefore);
+        SelectRegionHover(null);
     }
 }

@@ -2498,6 +2498,7 @@ public sealed partial class MapCanvas : Control
         var hoverBefore = CursorCell;
         CursorCell = new CellKey((int)Math.Floor(world.X), (int)Math.Floor(world.Y));
         HoverTimers(hoverBefore);
+        SelectRegionHover(world);
         if (!_objResizing && !_imgResizing && !_labelResizing) UpdateBoxCursor(e.GetPosition(this));
         if (FormationMoved(world)) return;
         if (ObjectMoved(world)) return;

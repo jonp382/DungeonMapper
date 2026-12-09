@@ -71,6 +71,32 @@ public sealed partial class MapCanvas
     public RevealRegion? HoveredPictureRegion =>
         PictureRevealing && _picHover is { } h && _picPoly.Count == 0 ? Document.PictureRegionAt(h) : null;
 
+    // the select tool: the region under the mouse when nothing else is on
+    // that spot (what a click would open), drawn as a dotted ghost (user, Dec 8)
+    private string? _selectHoverRegionId;
+
+    private void SelectRegionHover(Point? world)
+    {
+        string? id = null;
+        if (world is { } w && Mode == ToolMode.Select && !ReadOnlyView && Document.Backdrop is not null
+            && PictureRegionAtWorld(w) is { } r && !SomethingElseAt(w))
+            id = r.Id;
+        if (id == _selectHoverRegionId) return;
+        _selectHoverRegionId = id;
+        InvalidateVisual();
+    }
+
+    /// what the select tool would open before a region (SelectClick's order)
+    private bool SomethingElseAt(Point world)
+    {
+        var cell = new CellKey((int)Math.Floor(world.X), (int)Math.Floor(world.Y));
+        return Document.Pawns.ContainsKey(cell) || DoorAt(world) is not null || Document.Stairs.ContainsKey(cell)
+            || LabelAt(cell) is not null || Document.ImageAt(cell) is not null || Document.ObjectAt(cell) is not null;
+    }
+
+    /// the region the select tool would open, under the mouse (tests)
+    public string? SelectHoverRegionId => _selectHoverRegionId;
+
     /// the prepared region under a world point on a picture map, or null
     public RevealRegion? PictureRegionAtWorld(Point world) =>
         Document.Backdrop is { } b ? Document.PictureRegionAt(b.ToPicture(world.X, world.Y)) : null;
@@ -328,6 +354,7 @@ public sealed partial class MapCanvas
 
     private static readonly Color RegionColor = Color.FromRgb(236, 90, 220);
     private static readonly IPen RegionPen = new Pen(new SolidColorBrush(RegionColor), 1.5, new DashStyle(new double[] { 4, 3 }, 0));
+    private static readonly IPen RegionGhostPen = new Pen(new SolidColorBrush(RegionColor), 2, new DashStyle(new double[] { 0.5, 2 }, 0), PenLineCap.Round);
     private static readonly IPen RegionSelectedPen = new Pen(new SolidColorBrush(RegionColor), 3);
     private static readonly IBrush RegionHoverFill = new SolidColorBrush(Color.FromArgb(60, 236, 90, 220));
     private static readonly IBrush RegionNameBack = new SolidColorBrush(Color.FromArgb(170, 20, 20, 24));
@@ -342,7 +369,8 @@ public sealed partial class MapCanvas
         foreach (var r in Document.PictureRegions)
         {
             bool selected = r.Id == SelectedPictureRegionId;
-            if (!all && !selected) continue;
+            bool ghost = !all && !selected && Mode == ToolMode.Select && r.Id == _selectHoverRegionId;
+            if (!all && !selected && !ghost) continue;
             var geo = new StreamGeometry();
             using (var g = geo.Open())
             {
@@ -350,7 +378,7 @@ public sealed partial class MapCanvas
                 foreach (var p in r.Ring.Skip(1)) g.LineTo(PicScreen(b, p));
                 g.EndFigure(true);
             }
-            ctx.DrawGeometry(ReferenceEquals(r, hover) ? RegionHoverFill : null, selected ? RegionSelectedPen : RegionPen, geo);
+            ctx.DrawGeometry(ReferenceEquals(r, hover) ? RegionHoverFill : null, selected ? RegionSelectedPen : ghost ? RegionGhostPen : RegionPen, geo);
             if (!all || string.IsNullOrEmpty(r.Name)) continue;
             var t = new FormattedText(r.Name, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 Typeface.Default, 12, Brushes.White);
