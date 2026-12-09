@@ -54,6 +54,8 @@ public sealed class RevealRegionDto
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("points")] public List<double> Points { get; set; } = new();
+    // the DM's notes. absent = none
+    [JsonPropertyName("notes")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Notes { get; set; }
 }
 
 /// one reveal shape: mode "reveal" / "hide", shape name, points as a flat
@@ -916,6 +918,7 @@ public static class MapSerializer
             {
                 Id = r.Id,
                 Name = r.Name,
+                Notes = r.Notes.Length > 0 ? r.Notes : null,
                 Points = r.Ring.SelectMany(p => new[] { p.X, p.Y }).ToList(),
             }).ToList();
         if (doc.PictureReveal.Ops.Count > 0)
@@ -976,7 +979,7 @@ public static class MapSerializer
         doc.CombatTurn = Math.Max(0, dto.CombatTurn);
         foreach (var rd in dto.PictureRegions ?? new())
         {
-            var reg = new RevealRegion { Name = rd.Name ?? "" };
+            var reg = new RevealRegion { Name = rd.Name ?? "", Notes = rd.Notes ?? "" };
             if (!string.IsNullOrWhiteSpace(rd.Id)) reg.Id = rd.Id;
             var pts = rd.Points ?? new();
             for (int i = 0; i + 1 < pts.Count; i += 2)

@@ -223,11 +223,13 @@ public sealed class RevealRegion
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public List<Pt> Ring { get; set; } = new();
+    /// the DM's notes (what is in the room; user, Dec 8). never sent to players
+    public string Notes { get; set; } = "";
 
     public bool Contains(Pt p) => Ring.Count >= 3 && Geo.InPolygon(Ring, p);
     public RectD Bounds => RectD.Around(Ring);
     public RevealOp ToOp(RevealMode m) => RevealOp.Polygon(m, Ring);
-    public RevealRegion Copy() => new() { Id = Id, Name = Name, Ring = Ring.ToList() };
+    public RevealRegion Copy() => new() { Id = Id, Name = Name, Notes = Notes, Ring = Ring.ToList() };
 
     /// up to n x n sample points inside the outline (cell centers of a lattice over its box)
     public IEnumerable<Pt> Samples(int n = 16)

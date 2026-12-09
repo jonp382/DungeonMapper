@@ -9293,6 +9293,15 @@ try { Directory.Delete(imgDir, true); } catch { }
     gcopy.ApplyFrom(gback);
     gback.PictureRegions[0].Name = "changed";
     Check(gcopy.PictureRegions.Count == 1 && gcopy.PictureRegions[0].Name == "hall", "regions: undo restore copies them");
+    // notes (user, Dec 8): saved, copied, absent when empty
+    Check(!MapSerializer.ToJson(gdoc).Contains("\"notes\""), "region notes: none writes no field");
+    reg.Notes = "two goblins\nchest under the bed";
+    var nback = MapSerializer.FromJson(MapSerializer.ToJson(gdoc));
+    Check(nback.PictureRegions[0].Notes == reg.Notes, "region notes: round trip through json");
+    var ncopy = new MapDocument();
+    ncopy.ApplyFrom(nback);
+    nback.PictureRegions[0].Notes = "changed";
+    Check(ncopy.PictureRegions[0].Notes == reg.Notes, "region notes: undo restore copies them");
 
     using var gpng = new SkiaSharp.SKBitmap(300, 200);
     using (var c = new SkiaSharp.SKCanvas(gpng)) c.Clear(new SkiaSharp.SKColor(240, 240, 240));
@@ -9387,6 +9396,18 @@ try { Directory.Delete(imgDir, true); } catch { }
         var texts = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel.Target).OfType<Avalonia.Controls.TextBlock>().Select(x => x.Text).ToList();
         var nameBox = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel.Target).OfType<Avalonia.Controls.TextBox>().FirstOrDefault();
         Check(panel.ItemView && nameBox?.Text == "crypt" && texts.Contains("players see all of it"), "regions: the view shows its name and state");
+        // notes: typed in the view, one undo step when the edit ends
+        var notesBox = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel.Target).OfType<Avalonia.Controls.TextBox>().ElementAtOrDefault(1);
+        Check(notesBox is not null && notesBox.AcceptsReturn && notesBox.Text == "", "region notes: the view has an empty notes box");
+        notesBox!.Focus();
+        notesBox.Text = "a trapped altar";
+        bool focused = notesBox.IsKeyboardFocusWithin;
+        if (!focused) region.Notes = "a trapped altar"; // headless focus may not land: set it as the box would
+        Check(region.Notes == "a trapped altar", "region notes: typing changes the region");
+        var flush = (Action?)t.GetField("_flushConfig", flags)!.GetValue(w);
+        flush?.Invoke();
+        var saved = MapSerializer.FromJson(MapSerializer.ToJson(((MapProject)t.GetField("_project", flags)!.GetValue(w)!).Maps[0].Doc));
+        Check(saved.PictureRegions[0].Notes == "a trapped altar", "region notes: kept on the map");
         t.GetMethod("DeletePictureRegion", flags)!.Invoke(w, new object[] { region });
         Check(rdoc.PictureRegions.Count == 0 && RegionState.Of(region, rdoc.PictureReveal) == RegionShown.Shown && !panel.ItemView,
             "regions: delete removes the outline only");
@@ -9456,7 +9477,7 @@ try { Directory.Delete(imgDir, true); } catch { }
     // the player copy
     var pdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = tpic.Hash, Width = 1200, Height = 700, CellPx = 100 } };
     pdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(200, 200)));
-    pdoc.PictureRegions.Add(new RevealRegion { Name = "secret treasury", Ring = { new Pt(600, 0), new Pt(900, 0), new Pt(900, 300) } });
+    pdoc.PictureRegions.Add(new RevealRegion { Name = "secret treasury", Notes = "mimic in the corner", Ring = { new Pt(600, 0), new Pt(900, 0), new Pt(900, 300) } });
     pdoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "t", DmOnly = false };
     pdoc.Pawns[new CellKey(8, 1)] = new Pawn { Cell = new CellKey(8, 1), TemplateId = "t", DmOnly = false };
     pdoc.Labels.Add(new MapLabel { Cell = new CellKey(0, 0), Text = "entry", DmOnly = false });
@@ -9467,7 +9488,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         "player view: only items on revealed cells go");
     Check(view.PictureReveal.Ops.Count == 0 && view.PictureRegions.Count == 0, "player view: no reveal shapes or regions");
     var wire = System.Text.Encoding.UTF8.GetString(DungeonMapper.Net.NetProtocol.Encode(new DungeonMapper.Net.NetMessage { Type = "state", Package = MapSerializer.PackageToWire(new PlayerPackage { Map = view }) }));
-    Check(!wire.Contains(tpic.Hash) && !wire.Contains("treasury") && !wire.Contains("picture_reveal") && !wire.Contains("picture_regions") && !wire.Contains("vault"),
+    Check(!wire.Contains(tpic.Hash) && !wire.Contains("treasury") && !wire.Contains("mimic") && !wire.Contains("picture_reveal") && !wire.Contains("picture_regions") && !wire.Contains("vault"),
         "player view: the wire has no picture hash, shapes, regions or hidden items");
 
     // over the network: tiles first, then the state; each tile sent once

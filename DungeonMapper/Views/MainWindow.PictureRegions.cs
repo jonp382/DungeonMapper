@@ -12,7 +12,8 @@ namespace DungeonMapper.Views;
 // a picture map's prepared regions (upgrade.md step 5b, user Dec 8): no list.
 // A region is opened from the map (a click with the reveal tool's region
 // shape, or the select tool on an empty spot) or changed from its right
-// click menu. Its view: name, the visible / hidden badge, reveal / hide, delete
+// click menu. Its view: name, notes (DM only), the visible / hidden badge,
+// reveal / hide, delete
 public partial class MainWindow
 {
     private void InitPictureRegions()
@@ -74,6 +75,32 @@ public partial class MainWindow
             if (e.Key == Key.Enter) { e.Handled = true; FocusCanvas(); }
             else if (e.Key == Key.Escape) { e.Handled = true; region.Name = start; box.Text = start; Canvas.Refresh(); FocusCanvas(); }
         }, RoutingStrategies.Tunnel);
+
+        // the DM's notes (user, Dec 8): enter starts a new line, one undo step
+        // when the edit ends, esc puts back what was there. never sent to players
+        string startNotes = region.Notes;
+        TextBox? notesBox = null;
+        void NotesDone()
+        {
+            if (!_doc.PictureRegions.Contains(region) || region.Notes == startNotes) return;
+            CommitStep($"notes for region {region.Name}");
+            startNotes = region.Notes;
+        }
+        notesBox = ToolPanel.AddText("notes (DM only)", region.Notes, t =>
+        {
+            if (notesBox?.IsKeyboardFocusWithin != true) return;
+            region.Notes = t.Replace("\r\n", "\n");
+        }, multiline: true, onDone: NotesDone);
+        notesBox.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        notesBox.MinHeight = 60;
+        notesBox.MaxHeight = 240;
+        notesBox.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; region.Notes = startNotes; notesBox.Text = startNotes; FocusCanvas(); }
+        }, RoutingStrategies.Tunnel);
+        if (notesBox.Parent is Panel notesField)
+            notesField.Children.Add(new TextBlock { Text = "players never see these.", Classes = { "hint" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+
         ToolPanel.AddInfo(RegionShownText(state));
         AddActions(
             ("reveal", false, () => { _doc.PictureReveal.Add(region.ToOp(RevealMode.Reveal)); Changed($"revealed {region.Name}"); }),
@@ -88,7 +115,7 @@ public partial class MainWindow
             else { Canvas.SelectedPictureRegionId = null; BackToToolView(); }
         });
         // a rename still being typed is its own undo step before an undo runs
-        _flushConfig = NameDone;
+        _flushConfig = () => { NameDone(); NotesDone(); };
     }
 
     private void DeletePictureRegion(RevealRegion region)
