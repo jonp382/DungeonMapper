@@ -83,6 +83,7 @@ public partial class MainWindow
         MenuLeave.IsEnabled = hosting || joined;
         MenuLeave.Header = hosting ? "_Stop hosting" : "_Leave session";
         SessionStatus.IsVisible = hosting || joined;
+        RefreshHideUi(hosting || joined);
         if (hosting)
         {
             int n = _host!.Players.Count;

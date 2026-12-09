@@ -302,6 +302,7 @@ public partial class MainWindow : Window
         Canvas.ObjectsChanged += () => { RefreshObjectPanel(); RefreshObjectManager(); };
         Canvas.ImageConfigRequested += im => ShowImageConfig(im);
         InitPictureRegions();
+        InitHideUi();
         Canvas.ImagesChanged += () => { if (_imageViewId is null) RefreshImagePanel(); };
         // a picture finished loading: thumbnails and "missing" lines follow
         Canvas.ImagesLoaded += () => RefreshImagePanel();

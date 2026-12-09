@@ -56,7 +56,7 @@
         <!-- top area: a thin menu strip (file, manage) over the icon hotbar.
              both are forced dark so they match the canvas chrome whatever the
              system theme is. -->
-        <ThemeVariantScope DockPanel.Dock="Top" RequestedThemeVariant="Dark">
+        <ThemeVariantScope x:Name="TopChrome" DockPanel.Dock="Top" RequestedThemeVariant="Dark">
             <StackPanel>
                 <Border Background="#121218" BorderBrush="#2a2a34" BorderThickness="0,0,0,1">
                     <Menu x:Name="MainMenu" Padding="2,0">
@@ -156,6 +156,9 @@
                             <TextBlock x:Name="TurnLabel" Foreground="#ffd27a" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" IsVisible="False" />
                             <Button x:Name="BtnEndCombat" Classes="btn quiet" Content="end combat" FontSize="12" Padding="8,1" IsVisible="False" />
                         </StackPanel>
+                        <!-- sessions only: hides everything but this bar (MainWindow.HideUi.cs) -->
+                        <Button x:Name="BtnHideUi" DockPanel.Dock="Right" Classes="btn quiet" Content="hide ui" FontSize="12" Padding="8,1"
+                                Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="False" />
                         <TextBlock x:Name="SessionStatus" DockPanel.Dock="Right" IsVisible="False"
                                    Foreground="#ec5adc" FontSize="13" FontWeight="SemiBold" Margin="12,0,0,0" />
                         <TextBlock x:Name="StatusText" Text="right or middle drag: pan, wheel: zoom"
@@ -168,7 +171,7 @@
 
         <!-- map strip above the status bar: switch maps from the dropdown, the
              button opens the floating maps panel for everything else -->
-        <ThemeVariantScope DockPanel.Dock="Bottom" RequestedThemeVariant="Dark">
+        <ThemeVariantScope x:Name="MapStrip" DockPanel.Dock="Bottom" RequestedThemeVariant="Dark">
             <Border Background="#1a1a22" BorderBrush="#2a2a34" BorderThickness="0,1,0,0" Padding="8,3">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <Button x:Name="BtnManageMaps" Classes="hot" Width="30" Height="30" />
@@ -182,7 +185,7 @@
             <views:ToolPanel x:Name="ToolPanel" Background="{DynamicResource Ui.Bg.Panel}" />
             <!-- combat tracker: floats over the map while the open map is in
                  combat, draggable by its title. MainWindow.CombatTracker.cs -->
-            <ThemeVariantScope RequestedThemeVariant="Dark" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <ThemeVariantScope x:Name="CombatTrackerHost" RequestedThemeVariant="Dark" HorizontalAlignment="Left" VerticalAlignment="Top">
                 <Border x:Name="CombatTracker" IsVisible="False" Margin="12,12,0,0" Width="280"
                         Background="{DynamicResource Ui.Bg.Panel}" BorderBrush="{DynamicResource Ui.Line}" BorderThickness="1" CornerRadius="6"
                         BoxShadow="0 4 14 0 #80000000" />

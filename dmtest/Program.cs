@@ -9671,5 +9671,32 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { Directory.Delete(dir, true); }
 }
 
+// --- hide ui (user, Dec 8): a status bar button in sessions hides all but the status bar ---
+{
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        T F<T>(string n) => (T)t.GetField(n, flags)!.GetValue(w)!;
+        var btn = F<Avalonia.Controls.Button>("BtnHideUi");
+        var parts = new Avalonia.Controls.Control[] { F<Avalonia.Controls.Control>("TopChrome"), F<Avalonia.Controls.Control>("MapStrip"),
+            F<Avalonia.Controls.Control>("ToolPanel"), F<Avalonia.Controls.Control>("CombatTrackerHost") };
+        Check(!btn.IsVisible && parts.All(p => p.IsVisible), "hide ui: no button and everything shows outside a session");
+        t.GetMethod("RefreshHideUi", flags)!.Invoke(w, new object[] { true });
+        Check(btn.IsVisible && (string?)btn.Content == "hide ui" && Avalonia.Controls.ToolTip.GetTip(btn) is not null, "hide ui: the button shows in a session");
+        btn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(parts.All(p => !p.IsVisible) && btn.IsVisible && F<Avalonia.Controls.Control>("StatusText").IsVisible && (string?)btn.Content == "show ui",
+            "hide ui: a click hides all but the status bar");
+        btn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(parts.All(p => p.IsVisible) && (string?)btn.Content == "hide ui", "hide ui: a second click brings it back");
+        btn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        t.GetMethod("RefreshHideUi", flags)!.Invoke(w, new object[] { false });
+        Check(!btn.IsVisible && parts.All(p => p.IsVisible), "hide ui: leaving the session brings it back");
+    }
+    catch (Exception ex) { Check(false, $"hide ui: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
