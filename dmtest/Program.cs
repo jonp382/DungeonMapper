@@ -9526,6 +9526,42 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(!wire.Contains(tpic.Hash) && !wire.Contains("treasury") && !wire.Contains("mimic") && !wire.Contains("picture_reveal") && !wire.Contains("picture_regions") && !wire.Contains("vault"),
         "player view: the wire has no picture hash, shapes, regions or hidden items");
 
+    // player pawns on a picture map (user, Dec 8: deploying a formation of
+    // visible heroes said "the DM has that hero hidden"): cells count as shown
+    // by the reveal shapes, and anywhere over the picture is ground
+    {
+        var plib = new PawnLibrary();
+        plib.Pawns.Add(new PawnTemplate { Id = "hero1", Name = "Ana", Affiliation = "Player", Hero = true });
+        plib.Pawns.Add(new PawnTemplate { Id = "hero2", Name = "Bo", Affiliation = "Player", Hero = true });
+        plib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Hireling", Affiliation = "Player" });
+        var mdoc = new MapDocument { Backdrop = new MapBackdrop { Hash = tpic.Hash, Width = 1200, Height = 700, CellPx = 100 } };
+        mdoc.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(400, 300))); // cells 0..3 x 0..2
+        mdoc.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "hero1", DmOnly = false };
+        mdoc.Pawns[new CellKey(1, 0)] = new Pawn { Cell = new CellKey(1, 0), TemplateId = "hero2", DmOnly = false };
+        var mview = PlayerView.Build(mdoc);
+        var deploy = new List<(string, CellKey)> { ("hero1", new CellKey(2, 1)), ("hero2", new CellKey(3, 1)) };
+        Check(PlayerPawns.CheckDeploy(mview, plib, deploy) is null, $"picture pawns: the player's app deploys visible heroes ({PlayerPawns.CheckDeploy(mview, plib, deploy)})");
+        Check(PlayerPawns.CheckDeploy(mdoc, plib, deploy, _ => false) is null, $"picture pawns: the DM's app accepts it ({PlayerPawns.CheckDeploy(mdoc, plib, deploy, _ => false)})");
+        Check(PlayerPawns.CheckDeploy(mdoc, plib, new List<(string, CellKey)> { ("hero1", new CellKey(0, 0)), ("hero2", new CellKey(1, 0)) }, _ => false) is null,
+            "picture pawns: deploying onto the heroes' own cells is fine");
+        Check(PlayerPawns.CheckMove(mview, plib, new CellKey(0, 0), new CellKey(2, 2)) is null && PlayerPawns.CheckMove(mdoc, plib, new CellKey(0, 0), new CellKey(2, 2)) is null,
+            "picture pawns: moving onto a revealed cell");
+        Check(PlayerPawns.CheckMoveMany(mdoc, plib, new List<(CellKey, CellKey)> { (new CellKey(0, 0), new CellKey(0, 1)), (new CellKey(1, 0), new CellKey(1, 1)) }) is null,
+            "picture pawns: moving several");
+        Check(PlayerPawns.CheckPlace(mview, plib, "pc", new CellKey(3, 2)) is null && PlayerPawns.CheckPlace(mdoc, plib, "pc", new CellKey(3, 2)) is null,
+            "picture pawns: placing on a revealed cell");
+        Check(PlayerPawns.CheckMove(mdoc, plib, new CellKey(0, 0), new CellKey(6, 5)) == "pawns can only go onto revealed floor"
+            && PlayerPawns.CheckMove(mview, plib, new CellKey(0, 0), new CellKey(6, 5)) == "pawns can only go onto revealed floor",
+            "picture pawns: not onto a hidden part of the picture");
+        Check(PlayerPawns.CheckMove(mdoc, plib, new CellKey(0, 0), new CellKey(-3, 0)) is not null, "picture pawns: not off the picture");
+        mdoc.Pawns[new CellKey(0, 0)].DmOnly = true;
+        Check(PlayerPawns.CheckDeploy(mdoc, plib, deploy, _ => false) == PlayerPawns.HiddenHero, "picture pawns: a DM only hero is still hidden");
+        mdoc.Pawns[new CellKey(0, 0)].DmOnly = false;
+        mdoc.Pawns.Remove(new CellKey(0, 0));
+        mdoc.Pawns[new CellKey(8, 5)] = new Pawn { Cell = new CellKey(8, 5), TemplateId = "hero1", DmOnly = false };
+        Check(PlayerPawns.CheckDeploy(mdoc, plib, deploy, _ => false) == PlayerPawns.HiddenHero, "picture pawns: a hero on a hidden part of the picture is hidden");
+    }
+
     // over the network: tiles first, then the state; each tile sent once
     var lib = new PawnLibrary();
     lib.Pawns.Add(new PawnTemplate { Id = "t", Name = "Goblin" });

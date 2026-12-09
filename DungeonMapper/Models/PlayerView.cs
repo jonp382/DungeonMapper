@@ -42,7 +42,9 @@ public static class PlayerView
         if (doc.Backdrop is { } b)
         {
             v.Backdrop = new MapBackdrop { Hash = "", Width = b.Width, Height = b.Height, CellPx = b.CellPx, OffsetX = b.OffsetX, OffsetY = b.OffsetY };
-            foreach (var c in PictureShownCells(doc, b)) shown.Add(c);
+            // the players' copy has no reveal shapes: its Revealed lists the
+            // shown picture cells so the player pawn rules work on it
+            foreach (var c in PictureShownCells(doc, b)) { shown.Add(c); v.Revealed.Add(c); }
         }
         v.CombatTurn = doc.CombatTurn; // players see the turn number
 
@@ -143,6 +145,18 @@ public static class PlayerView
         return list;
     }
 
+    /// a cell whose center is on the picture
+    public static bool OnPicture(MapBackdrop b, CellKey cell)
+    {
+        var c = b.CellCenter(cell);
+        return c.X >= 0 && c.Y >= 0 && c.X <= b.Width && c.Y <= b.Height;
+    }
+
+    /// a cell over the picture whose center is revealed (the DM's map: its
+    /// reveal shapes)
+    public static bool PictureCellShown(MapDocument doc, CellKey cell) =>
+        doc.Backdrop is { } b && doc.PictureReveal.Ops.Count > 0 && OnPicture(b, cell) && doc.PictureReveal.IsRevealed(b.CellCenter(cell));
+
     /// the cells over the picture whose center is revealed
     public static IEnumerable<CellKey> PictureShownCells(MapDocument doc, MapBackdrop b)
     {
@@ -152,9 +166,8 @@ public static class PlayerView
         for (int y = y0; y < y1; y++)
             for (int x = x0; x < x1; x++)
             {
-                var c = b.CellCenter(new CellKey(x, y));
-                if (c.X < 0 || c.Y < 0 || c.X > b.Width || c.Y > b.Height) continue;
-                if (doc.PictureReveal.IsRevealed(c)) yield return new CellKey(x, y);
+                var k = new CellKey(x, y);
+                if (OnPicture(b, k) && doc.PictureReveal.IsRevealed(b.CellCenter(k))) yield return k;
             }
     }
 

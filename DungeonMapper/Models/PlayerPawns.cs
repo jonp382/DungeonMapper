@@ -16,13 +16,25 @@ public static class PlayerPawns
     public static bool Controlled(PawnTemplate? t) =>
         t is not null && PawnTemplate.NormalizeAffiliation(t.Affiliation) == "Player";
 
-    /// a pawn the players see: not DM only, on a revealed cell
-    public static bool Visible(MapDocument doc, Pawn p) => !p.DmOnly && doc.Revealed.Contains(p.Cell);
+    /// a cell players see: revealed (drawn maps, and the players' copy of a
+    /// picture map), or with its center in the picture's revealed part (the
+    /// DM's picture map), as PlayerView decides what to send
+    public static bool Shown(MapDocument doc, CellKey c) => doc.Revealed.Contains(c) || PlayerView.PictureCellShown(doc, c);
+
+    /// a cell a pawn can stand on: floor, or anywhere over a picture map's picture
+    public static bool Ground(MapDocument doc, CellKey c) =>
+        doc.IsFloorCell(c) || (doc.Backdrop is { } b && PlayerView.OnPicture(b, c));
+
+    /// a pawn the players see: not DM only, on a shown cell
+    public static bool Visible(MapDocument doc, Pawn p) => !p.DmOnly && Shown(doc, p.Cell);
+
+    // shown ground: where a player may put a pawn, if nothing is on it
+    private static bool OpenGround(MapDocument doc, CellKey c) => Shown(doc, c) && Ground(doc, c);
 
     // where a player may put a pawn: revealed floor with no pawn on it
     private static string? CheckTarget(MapDocument doc, CellKey to)
     {
-        if (!doc.Revealed.Contains(to) || !doc.IsFloorCell(to)) return "pawns can only go onto revealed floor";
+        if (!OpenGround(doc, to)) return "pawns can only go onto revealed floor";
         if (doc.Pawns.ContainsKey(to)) return "that cell already has a pawn";
         return null;
     }
@@ -83,7 +95,7 @@ public static class PlayerPawns
         }
         foreach (var (_, cell) in pawns)
         {
-            if (!doc.Revealed.Contains(cell) || !doc.IsFloorCell(cell)) return "pawns can only go onto revealed floor";
+            if (!OpenGround(doc, cell)) return "pawns can only go onto revealed floor";
             if (doc.Pawns.TryGetValue(cell, out var occ) && !heroes.Contains(occ.TemplateId)) return "a cell already has a pawn";
         }
         return null;
@@ -107,7 +119,7 @@ public static class PlayerPawns
         if (moves.All(m => m.from == m.to)) return "those pawns are already there";
         foreach (var (_, to) in moves)
         {
-            if (!doc.Revealed.Contains(to) || !doc.IsFloorCell(to)) return "pawns can only go onto revealed floor";
+            if (!OpenGround(doc, to)) return "pawns can only go onto revealed floor";
             if (doc.Pawns.ContainsKey(to) && !leaving.Contains(to)) return "a cell already has a pawn";
         }
         return null;
