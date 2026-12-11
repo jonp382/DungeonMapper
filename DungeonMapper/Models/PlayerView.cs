@@ -72,6 +72,7 @@ public static class PlayerView
         foreach (var (c, p) in doc.Pawns)
             if (!p.DmOnly && shown.Contains(c))
                 v.Pawns[c] = new Pawn { Id = p.Id, Cell = c, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = false };
+        CopyPluginData(doc, v);
         foreach (var l in doc.Labels)
             if (!l.DmOnly && (l.CreatedBy is not null || AnyShown(shown, l.Cell.X, l.Cell.Y, l.W, l.H)))
             {
@@ -101,6 +102,27 @@ public static class PlayerView
     /// the map plus the pawn templates (those it uses and every Player pawn),
     /// the formations of only Player pawns, object types, pictures and door
     /// types it uses, all statuses. other formations and favorites stay behind
+    /// plugins' data for players (agent/plugins.md): each section without its
+    /// "dm" key, and its "pawns" (by pawn id) only for the pawns in the
+    /// players' copy, each without its own "dm" key
+    private static void CopyPluginData(MapDocument doc, MapDocument v)
+    {
+        var seen = v.Pawns.Values.Select(p => p.Id).ToHashSet();
+        foreach (var (id, data) in doc.PluginData)
+        {
+            var copy = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
+            copy.Remove("dm");
+            if (copy["pawns"] is System.Text.Json.Nodes.JsonObject pawns)
+                foreach (var (pid, entry) in pawns.ToList())
+                {
+                    if (!seen.Contains(pid)) pawns.Remove(pid);
+                    else if (entry is System.Text.Json.Nodes.JsonObject e) e.Remove("dm");
+                }
+            else copy.Remove("pawns");
+            v.PluginData[id] = copy;
+        }
+    }
+
     public static PlayerPackage Package(MapDocument doc, PawnLibrary library, ObjectLibrary objects, CampaignPresets presets)
     {
         var map = Build(doc);

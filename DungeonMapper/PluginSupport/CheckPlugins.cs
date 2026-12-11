@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DungeonMapper.Plugins;
 
@@ -16,6 +17,13 @@ public static class CheckPlugins
     {
         public string AppVersion => Net.NetProtocol.AppVersion;
         public void Status(string text, StatusKind kind = StatusKind.Info) => Console.WriteLine($"  {p.Id} says: {text}");
+        // no window: an empty map that can not be edited
+        public bool IsDm => true;
+        public string MapName => "";
+        public IReadOnlyList<PawnInfo> Pawns => Array.Empty<PawnInfo>();
+        public System.Text.Json.Nodes.JsonObject MapData => new();
+        public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
+        public event Action? MapChanged { add { } remove { } }
     }
 
     public static int Run(string? folder = null)

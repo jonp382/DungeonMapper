@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
@@ -26,10 +28,53 @@ public partial class MainWindow
     /// the plugins found, for tests
     internal PluginManager? Plugins => _pluginManager;
 
+    // the hosts of the plugins that are on, told when the map changes
+    private readonly List<WindowHost> _pluginHosts = new();
+    private bool _pluginMapChangePosted;
+    // the map the DM sent last (joined), for MapName
+    private string _remoteMapName = "map";
+
     /// what a plugin gets from this window
     private sealed class WindowHost(MainWindow w, PluginEntry p) : DungeonMapper.Plugins.IPluginHost
     {
+        public PluginEntry Entry => p;
         public string AppVersion => Net.NetProtocol.AppVersion;
+        public bool IsDm => !w.Joined;
+        public string MapName => w.Joined ? w._remoteMapName : w._project.ActiveName;
+
+        public IReadOnlyList<DungeonMapper.Plugins.PawnInfo> Pawns
+        {
+            get
+            {
+                var lib = w.PanelLibrary;
+                return w.PanelDoc.Pawns.Values.OrderBy(q => q.Cell.Y).ThenBy(q => q.Cell.X).Select(q =>
+                {
+                    var t = lib.Find(q.TemplateId);
+                    return new DungeonMapper.Plugins.PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
+                        t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList());
+                }).ToList();
+            }
+        }
+
+        public JsonObject MapData =>
+            w.PanelDoc.PluginData.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
+
+        public bool EditMap(string stepName, Action<JsonObject> change)
+        {
+            if (w.Joined) return false;
+            var doc = w._doc;
+            // edited on a copy: a change that throws leaves the map as it was
+            var data = doc.PluginData.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
+            change(data);
+            if (data.Count == 0) doc.PluginData.Remove(p.Id);
+            else doc.PluginData[p.Id] = data;
+            w.CommitStep(string.IsNullOrWhiteSpace(stepName) ? $"{p.Name} change" : stepName, doc);
+            w.NotifyPluginsMapChanged();
+            return true;
+        }
+
+        public event Action? MapChanged;
+        public void RaiseMapChanged() => MapChanged?.Invoke();
 
         public void Status(string text, DungeonMapper.Plugins.StatusKind kind = DungeonMapper.Plugins.StatusKind.Info)
         {
@@ -48,7 +93,13 @@ public partial class MainWindow
     /// startup: find the plugins and start the ones not switched off
     private void InitPlugins()
     {
-        _pluginManager = new PluginManager(PluginFolderOverride ?? PluginManager.DefaultFolder(), (_, p) => new WindowHost(this, p));
+        _pluginManager = new PluginManager(PluginFolderOverride ?? PluginManager.DefaultFolder(), (_, p) =>
+        {
+            var host = new WindowHost(this, p);
+            _pluginHosts.Add(host);
+            p.Undo.Add(() => _pluginHosts.Remove(host)); // switched off: no more events
+            return host;
+        });
         _pluginManager.Failed += p => Dispatcher.UIThread.Post(() =>
         {
             SetStatus($"plugin {p.Name} stopped: {p.Error}", StatusKind.Error);
@@ -57,6 +108,19 @@ public partial class MainWindow
         Closed += (_, _) => _pluginManager.StopAll();
         BuildPluginsPage();
         StartFoundPlugins();
+    }
+
+    /// the map changed (switch, load, edit, undo, redo, a new copy from the
+    /// DM): every plugin that is on hears it once, after the change is done
+    private void NotifyPluginsMapChanged()
+    {
+        if (_pluginMapChangePosted || _pluginHosts.Count == 0) return;
+        _pluginMapChangePosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _pluginMapChangePosted = false;
+            foreach (var h in _pluginHosts.ToList()) _pluginManager?.Guard(h.Entry, h.RaiseMapChanged);
+        });
     }
 
     /// looks in the plugins folder and starts what is new there (not switched off)

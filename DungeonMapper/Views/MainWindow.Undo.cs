@@ -97,6 +97,7 @@ public partial class MainWindow
             _ageConfirmed = false;
         RefreshUndoLabels();
         RefreshCombatTracker(); // any change to the map's pawns (statuses too) shows at once
+        NotifyPluginsMapChanged();
     }
 
     /// an action on the campaign: the library, presets, object types, the map

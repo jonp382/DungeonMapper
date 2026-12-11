@@ -40,6 +40,8 @@ public sealed class MapFileDto
     [JsonPropertyName("revealed")] public List<string> Revealed { get; set; } = new();
     // turn tracking: the combat's turn, 0 (absent) = no combat
     [JsonPropertyName("combat_turn")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int CombatTurn { get; set; }
+    // plugins' data, by plugin id (MapDocument.PluginData). absent = none
+    [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
     // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
     [JsonPropertyName("picture")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PictureDto? Picture { get; set; }
     // a picture map's reveal shapes, in order (Models/PictureReveal.cs). absent = nothing revealed
@@ -921,6 +923,8 @@ public static class MapSerializer
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
         dto.CombatTurn = doc.CombatTurn;
+        if (doc.PluginData.Count > 0)
+            dto.Plugins = doc.PluginData.ToDictionary(kv => kv.Key, kv => (System.Text.Json.Nodes.JsonObject)kv.Value.DeepClone());
         if (doc.PictureRegions.Count > 0)
             dto.PictureRegions = doc.PictureRegions.Select(r => new RevealRegionDto
             {
@@ -985,6 +989,8 @@ public static class MapSerializer
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
         doc.CombatTurn = Math.Max(0, dto.CombatTurn);
+        foreach (var (id, data) in dto.Plugins ?? new())
+            if (data is not null && PluginSupport.PluginManager.ValidId(id)) doc.PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
         foreach (var rd in dto.PictureRegions ?? new())
         {
             var reg = new RevealRegion { Name = rd.Name ?? "", Notes = rd.Notes ?? "" };

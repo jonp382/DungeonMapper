@@ -1,6 +1,7 @@
 ﻿using DungeonMapper.Models;
 using DungeonMapper.Controls;
 using Avalonia;
+using System.Text.Json.Nodes;
 
 if (args.Length > 0 && args[0] == "bench") { Bench.Run(); return 0; }
 
@@ -10157,6 +10158,92 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { try { Directory.Delete(root, true); } catch { } }
 }
 
+// --- plugin data in maps (agent/plugins.md, build step 2a): saved, undone,
+// kept without the plugin, filtered for players; the host's map side ---
+{
+    CellKey K(int x, int y) => new(x, y);
+    JsonObject J(string json) => System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+    var d = new MapDocument();
+    d.AddRoom(0, 0, 5, 5);
+    d.SetRevealed(d.RevealRoomCells(K(1, 1)), true);
+    d.Pawns[K(1, 1)] = new Pawn { Cell = K(1, 1), TemplateId = "gob", DmOnly = false };
+    d.Pawns[K(2, 2)] = new Pawn { Cell = K(2, 2), TemplateId = "gob", DmOnly = true };
+    string seen = d.Pawns[K(1, 1)].Id, hidden = d.Pawns[K(2, 2)].Id;
+    d.PluginData["combat"] = J("{\"turn\":3,\"dm\":{\"secret\":1},\"pawns\":{\"" + seen + "\":{\"gone\":true,\"dm\":{\"hp\":7}},\"" + hidden + "\":{\"gone\":false}}}");
+    d.PluginData["Bad Id"] = J("{}");
+    var back = MapSerializer.FromJson(MapSerializer.ToJson(d));
+    Check(back.PluginData.TryGetValue("combat", out var bc) && bc.ToJsonString() == d.PluginData["combat"].ToJsonString(), "plugin data: saved and loaded as it was (no plugin needed)");
+    Check(!back.PluginData.ContainsKey("Bad Id"), "plugin data: a section under an id that is not a plugin id is dropped");
+    var undo = MapSerializer.FromJson(MapSerializer.ToCompactJson(d));
+    Check(undo.PluginData["combat"].ToJsonString() == d.PluginData["combat"].ToJsonString(), "plugin data: kept by undo");
+    var copy = new MapDocument();
+    copy.ApplyFrom(d);
+    copy.PluginData["combat"]["turn"] = 9;
+    Check((int)d.PluginData["combat"]["turn"]! == 3, "plugin data: a map copy has its own (not shared)");
+    Check(!MapSerializer.ToJson(new MapDocument()).Contains("\"plugins\""), "plugin data: a map without any writes nothing");
+
+    var view = PlayerView.Build(d);
+    var pv = view.PluginData["combat"];
+    Check(pv["dm"] is null && (int)pv["turn"]! == 3, "plugin data: players get it without its dm part");
+    Check(pv["pawns"]!.AsObject().ContainsKey(seen) && !pv["pawns"]!.AsObject().ContainsKey(hidden), "plugin data: and only for pawns they can see");
+    Check(pv["pawns"]![seen]!["dm"] is null && (bool)pv["pawns"]![seen]!["gone"]!, "plugin data: a pawn's dm part stays with the DM too");
+    Check(d.PluginData["combat"]["dm"] is not null && d.PluginData["combat"]["pawns"]![hidden] is not null, "plugin data: the DM's map is untouched");
+    d.PluginData["odd"] = J("""{"pawns":[1,2]}""");
+    Check(PlayerView.Build(d).PluginData["odd"]["pawns"] is null, "plugin data: a pawns key that is not per pawn id is not sent");
+    var wire = MapSerializer.PackageFromWire(MapSerializer.PackageToWire(new PlayerPackage { Map = view }));
+    Check(wire.Map.PluginData["combat"].ToJsonString() == pv.ToJsonString(), "plugin data: sent to players");
+
+    // the host, in the app (the sample plugin's host)
+    var sampleDir = Path.Combine(AppContext.BaseDirectory, "testplugins", "sample");
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_plugdata_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "sample"));
+    foreach (var f in Directory.GetFiles(sampleDir)) File.Copy(f, Path.Combine(root, "sample", Path.GetFileName(f)));
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        void Pump() => Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        var wlib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        wlib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
+        var wdoc = proj.Maps[0].Doc;
+        wdoc.Pawns[K(3, 3)] = new Pawn { Cell = K(3, 3), TemplateId = "gob", Statuses = S("prone") };
+        var hosts = (System.Collections.IList)t.GetField("_pluginHosts", flags)!.GetValue(w)!;
+        var host = (DungeonMapper.Plugins.IPluginHost)hosts[0]!;
+        Check(host.IsDm && host.MapName == proj.ActiveName, "plugin host: the DM's app, the open map's name");
+        var pi = host.Pawns.Single();
+        Check(pi is { Name: "Goblin", Affiliation: "Enemy", X: 3, Y: 3, Hidden: true } && pi.Id == wdoc.Pawns[K(3, 3)].Id && pi.Statuses.SequenceEqual(new[] { "prone" }),
+            "plugin host: the open map's pawns, with id, name, side, statuses");
+        Check(host.MapData.Count == 0, "plugin host: no data yet");
+        int changed = 0;
+        host.MapChanged += () => changed++;
+        Check(host.EditMap("Goblin has gone", data => data["pawns"] = new JsonObject { [pi.Id] = new JsonObject { ["gone"] = true } }), "plugin host: the DM edits");
+        Check(wdoc.PluginData.TryGetValue("sample", out var sd) && (bool)sd["pawns"]![pi.Id]!["gone"]!, "plugin host: the edit is in the map under the plugin's id");
+        var edited = host.MapData;
+        edited["junk"] = 1;
+        Check(wdoc.PluginData["sample"]["junk"] is null, "plugin host: what it reads is a copy");
+        Pump();
+        Check(changed == 1, $"plugin host: it hears the map changed, once ({changed})");
+        var undoName = ((Avalonia.Controls.MenuItem)t.GetField("MenuUndo", flags)!.GetValue(w)!).Header as string ?? "";
+        Check(undoName.Contains("Goblin has gone"), $"plugin host: the edit is an undo step with its name ({undoName})");
+        t.GetMethod("DoUndo", flags)!.Invoke(w, null);
+        Pump();
+        Check(!proj.Maps[0].Doc.PluginData.ContainsKey("sample") && host.MapData.Count == 0 && changed >= 2, "plugin host: undo takes it back, and it hears of it");
+        try { host.EditMap("bad", data => { data["x"] = 1; throw new InvalidOperationException("no"); }); } catch (InvalidOperationException) { }
+        Check(!proj.Maps[0].Doc.PluginData.ContainsKey("sample"), "plugin host: an edit that throws changes nothing");
+        var pm = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+        pm.Disable(pm.Plugins[0]);
+        int before = changed;
+        host.EditMap("after", data => data["x"] = 1);
+        Pump();
+        Check(changed == before && hosts.Count == 0, "plugin host: switched off, it hears nothing more");
+    }
+    catch (Exception ex) { Check(false, $"plugin host: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; try { Directory.Delete(root, true); } catch { } }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
@@ -10165,4 +10252,10 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
 {
     public string AppVersion => "v9.9.9";
     public void Status(string text, DungeonMapper.Plugins.StatusKind kind = DungeonMapper.Plugins.StatusKind.Info) => said.Add((id, text));
+    public bool IsDm => true;
+    public string MapName => "";
+    public IReadOnlyList<DungeonMapper.Plugins.PawnInfo> Pawns => Array.Empty<DungeonMapper.Plugins.PawnInfo>();
+    public System.Text.Json.Nodes.JsonObject MapData => new();
+    public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
+    public event Action? MapChanged { add { } remove { } }
 }

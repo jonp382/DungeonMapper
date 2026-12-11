@@ -79,6 +79,9 @@ public sealed class PluginManager
 
     private static readonly Regex IdShape = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
 
+    /// a plugin id: lowercase letters, digits and dashes, up to 40
+    public static bool ValidId(string? id) => id is not null && IdShape.IsMatch(id);
+
     /// reads plugins/*/plugin.json for folders not seen yet (nothing is
     /// loaded yet) and returns the new entries. a folder without one is not a
     /// plugin and is skipped. a plugin already found is not read again: a new

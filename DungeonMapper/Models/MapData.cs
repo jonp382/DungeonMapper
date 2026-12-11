@@ -289,6 +289,12 @@ public sealed partial class MapDocument
     /// map, 0 = no combat. saved and undone with the map
     public int CombatTurn { get; set; }
 
+    /// plugins' data in this map, by plugin id (agent/plugins.md). the core
+    /// never reads inside it: saved, undone and copied whole, kept when the
+    /// plugin is missing. sent to players without each section's "dm" key and
+    /// without "pawns" entries for pawns they can not see (PlayerView)
+    public Dictionary<string, System.Text.Json.Nodes.JsonObject> PluginData { get; } = new();
+
     /// a picture map's picture and grid; null for a drawn map (upgrade.md step 3)
     public MapBackdrop? Backdrop { get; set; }
 
@@ -1885,6 +1891,8 @@ public sealed partial class MapDocument
         Revealed.Clear();
         foreach (var c in other.Revealed) Revealed.Add(c);
         CombatTurn = other.CombatTurn;
+        PluginData.Clear();
+        foreach (var (id, data) in other.PluginData) PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
         Backdrop = other.Backdrop?.Copy();
         PictureReveal.CopyFrom(other.PictureReveal);
         PictureRegions = other.PictureRegions.Select(r => r.Copy()).ToList();

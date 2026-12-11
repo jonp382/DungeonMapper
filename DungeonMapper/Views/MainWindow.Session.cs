@@ -588,6 +588,7 @@ public partial class MainWindow
     private void ApplyRemote(SessionClient from, string map, PlayerPackage pkg)
     {
         if (_client != from) return;
+        _remoteMapName = map;
         var editedBefore = _manageEditId is null ? null : Canvas.Library.Find(_manageEditId);
         KeepPlayerTemplates(pkg.Library);
         Canvas.Library = pkg.Library;
@@ -600,6 +601,7 @@ public partial class MainWindow
         if (Canvas.RemoteDocument is { } before) Canvas.ShowWoreOff(TurnTracker.Diff(before, pkg.Map));
         Canvas.RemoteDocument = pkg.Map;
         RefreshCombatUi();
+        NotifyPluginsMapChanged();
         // the armed pawn and the panels follow the new library and map
         if (Canvas.ArmedPawn is { } armed)
             Canvas.ArmedPawn = pkg.Library.Find(armed.Id) is { } again && PlayerPawns.Controlled(again) ? again : null;
