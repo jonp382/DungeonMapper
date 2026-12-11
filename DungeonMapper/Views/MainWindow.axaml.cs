@@ -325,6 +325,7 @@ public partial class MainWindow : Window
         SetTool(ToolMode.Room);
         Canvas.Refresh();
         MarkSaved(); // the empty starting campaign has nothing to save
+        InitPlugins(); // last: a plugin starts with the window ready
     }
 
     // shift up: a press drags again (the map's move cursor comes back)

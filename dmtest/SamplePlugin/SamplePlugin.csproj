@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- a plugin for the tests (dmtest copies it to testplugins/sample) and for
+       checking that a trimmed release still loads plugins -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- the app provides the contract and Avalonia: not copied next to the plugin -->
+    <ProjectReference Include="..\..\DungeonMapper.Plugins\DungeonMapper.Plugins.csproj" Private="false" ExcludeAssets="runtime" />
+    <PackageReference Include="Avalonia" Version="12.1.1" ExcludeAssets="runtime" />
+    <None Include="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

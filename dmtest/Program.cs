@@ -8462,8 +8462,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         var catList = F<Avalonia.Controls.StackPanel>("SettingsCategories");
         Avalonia.Controls.StackPanel Page(string key) => pages.First(p => (string)p.Tag! == key);
         bool RowShown(string control) { var c = F<Avalonia.Controls.Control>(control); return Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(c).Prepend(c).OfType<Avalonia.Controls.Control>().TakeWhile(x => x != panel).All(x => x.IsVisible); }
-        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "picture", "pawns", "measure", "sight", "reveal", "hotkeys", "saving", "app" }) && catList.Children.Count == 9,
-            "settings categories: map, picture map, pawns, measure, sight, reveal, hotkeys, saving & undo, app, each in the list");
+        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "picture", "pawns", "measure", "sight", "reveal", "hotkeys", "saving", "app", "plugins" }) && catList.Children.Count == 10,
+            "settings categories: map, picture map, pawns, measure, sight, reveal, hotkeys, saving & undo, app, plugins, each in the list");
         Pump();
         Check(Page("map").IsVisible && pages.Count(p => p.IsVisible) == 1, "settings categories: opens on map, one category at a time");
         Check(RowShown("SetDoorWallGap") && RowShown("SetStairColor") && RowShown("SetLabelText") && RowShown("SetGridSpacing"),
@@ -8501,7 +8501,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         // ---- step 3: descriptions are tooltips, reset per category ----
         var allHints = pages.SelectMany(p => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(p)).OfType<Avalonia.Controls.TextBlock>()
             .Where(b => b.Classes.Contains("hint")).Select(b => b.Name).ToList();
-        Check(allHints.OrderBy(x => x).SequenceEqual(new[] { "SetCpuRendererNow", "SetImagesFolderText", "SetUndoMemoryHint" }),
+        // and the plugins page's trust warning (a warning, not a description)
+        Check(allHints.OrderBy(x => x).SequenceEqual(new[] { "PluginsTrust", "SetCpuRendererNow", "SetImagesFolderText", "SetUndoMemoryHint" }),
             "settings tooltips: only live info stays on the rows (" + string.Join(",", allHints) + ")");
         string? TipOf(string control) => Avalonia.Controls.ToolTip.GetTip((Avalonia.Controls.Control)F<Avalonia.Controls.Control>(control).Parent!) as string;
         Check(TipOf("SetDoorWallGapError")?.Contains("wall cleared past each end of a door") == true
@@ -10037,5 +10038,131 @@ try { Directory.Delete(imgDir, true); } catch { }
         $"paste: a cut lands once and leaves its source ({h.Doc.Objects.Count} objects, {h.Doc.Labels.Count} labels)");
 }
 
+// --- plugins (agent/plugins.md, build step 1): found, started, switched
+// off and on, refused when broken, stopped when they throw ---
+{
+    var sampleDir = Path.Combine(AppContext.BaseDirectory, "testplugins", "sample");
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_plugins_" + Guid.NewGuid().ToString("N")[..8]);
+    void Plugin(string folder, string? json, bool dll = true)
+    {
+        var d = Path.Combine(root, folder);
+        Directory.CreateDirectory(d);
+        if (json is not null) File.WriteAllText(Path.Combine(d, "plugin.json"), json);
+        if (dll) File.Copy(Path.Combine(sampleDir, "SamplePlugin.dll"), Path.Combine(d, "SamplePlugin.dll"));
+    }
+    string Manifest(string id, string contract = "1.0", string asm = "SamplePlugin.dll") =>
+        $$"""{"id":"{{id}}","name":"{{id}} plugin","version":"1.2.3","contract":"{{contract}}","assembly":"{{asm}}"}""";
+    try
+    {
+        Check(File.Exists(Path.Combine(sampleDir, "SamplePlugin.dll")) && !File.Exists(Path.Combine(sampleDir, "DungeonMapper.Plugins.dll")),
+            "plugins: the sample plugin is built without its own copy of the contract");
+        Plugin("good", Manifest("sample"));
+        Plugin("notaplugin", null);
+        Plugin("badjson", "{ nope");
+        Plugin("badid", Manifest("Bad Id"));
+        Plugin("newer", Manifest("newer", "1.9"));
+        Plugin("major", Manifest("major", "2.0"));
+        Plugin("nodll", Manifest("nodll"), dll: false);
+        Plugin("zdup", Manifest("sample")); // read after "good" (folders go a to z)
+        Plugin("thrower", Manifest("thrower"));
+        File.WriteAllText(Path.Combine(root, "thrower", "throw-on-start"), "");
+        var said = new List<(string id, string text)>();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => new TestHost(p.Id, said));
+        var failed = new List<string>();
+        m.Failed += p => failed.Add(p.Id);
+        var found = m.Discover();
+        DungeonMapper.PluginSupport.PluginEntry E(string folder) => m.Plugins.First(p => Path.GetFileName(p.Folder) == folder);
+        Check(found.Count == 8 && !m.Plugins.Any(p => Path.GetFileName(p.Folder) == "notaplugin"), "plugins: every folder with a plugin.json is found, others skipped");
+        Check(E("good").State == DungeonMapper.PluginSupport.PluginState.Off && E("good").Name == "sample plugin", "plugins: found, not started yet");
+        Check(E("badjson").State == DungeonMapper.PluginSupport.PluginState.Failed && E("badjson").Error!.Contains("plugin.json"), "plugins: a broken plugin.json is refused");
+        Check(E("badid").State == DungeonMapper.PluginSupport.PluginState.Failed, "plugins: an id must be lowercase letters, digits and dashes");
+        Check(E("newer").State == DungeonMapper.PluginSupport.PluginState.Incompatible && E("major").State == DungeonMapper.PluginSupport.PluginState.Incompatible
+            && E("major").Error!.Contains("2.0"), "plugins: built for a newer contract (minor or major) is refused, saying which");
+        Check(E("zdup").State == DungeonMapper.PluginSupport.PluginState.Failed && E("zdup").Error!.Contains("sample"), "plugins: a second plugin with the same id is refused");
+        Check(DungeonMapper.PluginSupport.PluginManager.Compatible("1.0") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1")
+            && !DungeonMapper.PluginSupport.PluginManager.Compatible("0.9") && !DungeonMapper.PluginSupport.PluginManager.Compatible("x.y"), "plugins: contract versions");
+
+        Check(m.Enable(E("good")) && E("good").State == DungeonMapper.PluginSupport.PluginState.On, "plugins: a good plugin starts");
+        Check(said.Count == 1 && said[0].id == "sample" && said[0].text.StartsWith("sample started: 1,2,3 123 255,128,0 on "), $"plugins: it talks to the app through the host ({(said.Count > 0 ? said[0].text : "nothing")})");
+        m.Disable(E("good"));
+        Check(E("good").State == DungeonMapper.PluginSupport.PluginState.Off, "plugins: switched off");
+        Check(m.Enable(E("good")) && said.Count == 2, "plugins: switched on again, it starts again");
+        Check(!m.Enable(E("nodll")) && E("nodll").State == DungeonMapper.PluginSupport.PluginState.Failed && E("nodll").Error!.Contains("missing"), "plugins: a missing dll fails, saying so");
+        Check(!m.Enable(E("thrower")) && E("thrower").State == DungeonMapper.PluginSupport.PluginState.Failed && E("thrower").Error == "sample was told to fail" && failed.Contains("thrower"),
+            "plugins: one that throws on start is marked failed with its message");
+        Check(!m.Enable(E("major")), "plugins: an incompatible one is never started");
+        Check(!m.Guard(E("good"), () => throw new Exception("boom")) && E("good").State == DungeonMapper.PluginSupport.PluginState.Failed && E("good").Error == "boom",
+            "plugins: a plugin call that throws switches the plugin off");
+        Check(m.Discover().Count == 0, "plugins: looking again finds nothing new");
+        Plugin("later", Manifest("later"));
+        Check(m.Discover() is { Count: 1 } nw && nw[0].Id == "later", "plugins: looking again finds a plugin added since");
+
+        // the app: started at startup, settings > plugins, switched off and remembered
+        Directory.Delete(Path.Combine(root, "thrower"), true);
+        var w = new DungeonMapper.Views.MainWindow();
+        try
+        {
+            var t = typeof(DungeonMapper.Views.MainWindow);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+            var pagesPanel = (Avalonia.Controls.StackPanel)t.GetField("SettingsPages", flags)!.GetValue(w)!;
+            Check(pagesPanel.Children.OfType<Avalonia.Controls.StackPanel>().Any(p => p.Tag as string == "plugins"), "plugins: settings has a plugins category");
+            Check(((DungeonMapper.PluginSupport.PluginManager?)t.GetProperty("Plugins", flags)!.GetValue(w))?.Plugins.Count == 0, "plugins: none next to the test program");
+            // what the settings view really shows (it hides groups without setting rows)
+            t.GetMethod("ShowSettings", flags)!.Invoke(w, null);
+            t.GetMethod("SelectSettingsCategory", flags)!.Invoke(w, new object[] { "plugins" });
+            var page = pagesPanel.Children.OfType<Avalonia.Controls.StackPanel>().First(p => p.Tag as string == "plugins");
+            bool Shown(Avalonia.Controls.Control c) => Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(c).Prepend(c).OfType<Avalonia.Controls.Control>()
+                .TakeWhile(x => x != pagesPanel).All(x => x.IsVisible);
+            var all = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(page).OfType<Avalonia.Controls.Control>().ToList();
+            Check(all.Where(c => c.Tag as string is "plugins-open-folder" or "plugins-look-again").Count(Shown) == 2,
+                "plugins: settings shows open plugins folder and look again");
+            Check(all.OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "no plugins installed" && Shown(b)) && all.OfType<Avalonia.Controls.TextBlock>().Any(b => b.Name == "PluginsTrust" && Shown(b)),
+                "plugins: and says when none are installed, and the trust warning");
+            var searchBox = (Avalonia.Controls.TextBox)t.GetField("SettingsSearch", flags)!.GetValue(w)!;
+            searchBox.Text = "plugins folder";
+            Check(all.Any(c => c.Tag as string == "plugins-open-folder" && Shown(c)), "plugins: a search finds the plugins folder");
+            searchBox.Text = "";
+        }
+        finally { w.Close(); }
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+        var w2 = new DungeonMapper.Views.MainWindow();
+        try
+        {
+            var t = typeof(DungeonMapper.Views.MainWindow);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w2)!;
+            var pm = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w2)!;
+            var sample = pm.Plugins.First(p => p.Id == "sample");
+            var status = ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w2)!).Text ?? "";
+            Check(sample.State == DungeonMapper.PluginSupport.PluginState.On, "plugins: the app starts the plugins it finds");
+            var rows = (Avalonia.Controls.StackPanel)t.GetField("_pluginRows", flags)!.GetValue(w2)!;
+            var toggle = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.CheckBox>().First(c => c.Tag as string == "plugin-sample");
+            Check(toggle.IsChecked == true, "plugins: settings lists it, switched on");
+            var off = settings.PluginsOff.ToList();
+            toggle.IsChecked = false;
+            Check(sample.State == DungeonMapper.PluginSupport.PluginState.Off && settings.PluginsOff.Contains("sample"), "plugins: switching it off in settings stops it at once and is remembered");
+            Check(!settings.ExportJson().Contains("plugins_off"), "plugins: which are off stays on this machine (not exported)");
+            toggle = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.CheckBox>().First(c => c.Tag as string == "plugin-sample");
+            toggle.IsChecked = true;
+            Check(sample.State == DungeonMapper.PluginSupport.PluginState.On && !settings.PluginsOff.Contains("sample"), "plugins: switching it on starts it at once");
+            var rowsText = string.Join("|", Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text));
+            Check(rowsText.Contains("2.0") && rowsText.Contains("missing"), $"plugins: settings shows why one can not run ({rowsText})");
+            settings.PluginsOff = off;
+            settings.Save();
+        }
+        catch (Exception ex) { Check(false, $"plugins: window test failed: {(ex.InnerException ?? ex)}"); }
+        finally { w2.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; }
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
+
+/// a plugin host for the plugin tests: keeps what plugins say
+sealed class TestHost(string id, List<(string id, string text)> said) : DungeonMapper.Plugins.IPluginHost
+{
+    public string AppVersion => "v9.9.9";
+    public void Status(string text, DungeonMapper.Plugins.StatusKind kind = DungeonMapper.Plugins.StatusKind.Info) => said.Add((id, text));
+}

@@ -32,6 +32,29 @@
     <EmbeddedResource Include="..\help\**" Exclude="..\help\videos\**" LogicalName="help/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- trimming (publish.sh, release.yml) drops code the app never calls, but
+       plugins call code the app does not (agent/plugins.md). these are kept
+       whole, so a plugin can use them: the app's own code, the contract,
+       .NET's core, collections, linq, json and regex, and Avalonia -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="DungeonMapper" />
+    <TrimmerRootAssembly Include="DungeonMapper.Plugins" />
+    <TrimmerRootAssembly Include="System.Private.CoreLib" />
+    <TrimmerRootAssembly Include="System.Runtime" />
+    <TrimmerRootAssembly Include="System.Collections" />
+    <TrimmerRootAssembly Include="System.Linq" />
+    <TrimmerRootAssembly Include="System.Memory" />
+    <TrimmerRootAssembly Include="System.Text.Json" />
+    <TrimmerRootAssembly Include="System.Text.RegularExpressions" />
+    <TrimmerRootAssembly Include="Avalonia.Base" />
+    <TrimmerRootAssembly Include="Avalonia.Controls" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the plugin contract (agent/plugins.md) -->
+    <ProjectReference Include="..\DungeonMapper.Plugins\DungeonMapper.Plugins.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.1.1" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.1" />

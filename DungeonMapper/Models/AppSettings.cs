@@ -307,6 +307,9 @@ public sealed class AppSettings
     // File > Load Last Campaign: the campaign file last opened or saved. not
     // in the settings menu. belongs to this machine: not exported, kept on import
     [JsonPropertyName("last_campaign")] public string LastCampaign { get; set; } = "";
+    // plugins switched off in settings > plugins, by id (a plugin found is on
+    // unless listed). this machine only, like last_campaign
+    [JsonPropertyName("plugins_off")] public List<string> PluginsOff { get; set; } = new();
     // the floating settings panel's place and size over the map, -1 = not
     // moved yet (centered, 540 x 540). this machine only, like last_campaign
     [JsonPropertyName("settings_panel_x")] public double SettingsPanelX { get; set; } = -1;
@@ -487,7 +490,7 @@ public sealed class AppSettings
         {
             node.Remove(k);
             // the last joined session (with its code) stays on this machine
-            if (k.StartsWith("join_") || k == "cpu_renderer" || k == "last_campaign" || k.StartsWith("settings_panel_")) continue;
+            if (k.StartsWith("join_") || k == "cpu_renderer" || k == "last_campaign" || k == "plugins_off" || k.StartsWith("settings_panel_")) continue;
             outNode[k] = v;
         }
         return outNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -555,6 +558,7 @@ public sealed class AppSettings
         var (jn, ja, jp, jc) = (JoinName, JoinAddress, JoinPort, JoinCode);
         var cpu = CpuRenderer;
         var last = LastCampaign;
+        var pluginsOff = PluginsOff.ToList();
         var panel = (SettingsPanelX, SettingsPanelY, SettingsPanelW, SettingsPanelH);
         foreach (var p in DmJson.Default.AppSettings.Properties)
             if (p.Get is not null && p.Set is not null)
@@ -563,6 +567,7 @@ public sealed class AppSettings
         (JoinName, JoinAddress, JoinPort, JoinCode) = (jn, ja, jp, jc);
         CpuRenderer = cpu;
         LastCampaign = last;
+        PluginsOff = pluginsOff;
         (SettingsPanelX, SettingsPanelY, SettingsPanelW, SettingsPanelH) = panel;
         ToolHotkeys = new Dictionary<string, string>(other.ToolHotkeys);
         PictureMapHiddenTools = other.PictureMapHiddenTools.ToList();

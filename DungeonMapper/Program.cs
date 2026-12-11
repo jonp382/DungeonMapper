@@ -14,10 +14,11 @@ sealed class Program
     // yet and stuff might break.
     // (reading settings.json first is plain file and json work, safe here)
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--check-plugins") return PluginSupport.CheckPlugins.Run();
         try { CpuRendering = Models.AppSettings.Load().CpuRenderer; } catch { CpuRendering = false; }
-        BuildAvaloniaApp(CpuRendering).StartWithClassicDesktopLifetime(args);
+        return BuildAvaloniaApp(CpuRendering).StartWithClassicDesktopLifetime(args);
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

@@ -39,7 +39,6 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true
           -p:PublishTrimmed=true
-          -p:TrimmerRootAssembly=DungeonMapper
           -p:InvariantGlobalization=true
           -p:DebugType=none
           -p:InformationalVersion=${{ github.ref_name }}
