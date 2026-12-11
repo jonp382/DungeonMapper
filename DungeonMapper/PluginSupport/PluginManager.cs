@@ -1,14 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.Loader;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using DungeonMapper.Plugins;
 
 namespace DungeonMapper.PluginSupport;
 
@@ -18,10 +14,10 @@ public sealed class PluginManifest
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("version")] public string Version { get; set; } = "";
-    /// the contract it was built for ("1.0")
-    [JsonPropertyName("contract")] public string Contract { get; set; } = "";
-    /// its dll, in the same folder
-    [JsonPropertyName("assembly")] public string Assembly { get; set; } = "";
+    /// the addon API it was written for ("1.0")
+    [JsonPropertyName("api")] public string Api { get; set; } = "";
+    /// its main Lua file, in the same folder
+    [JsonPropertyName("main")] public string Main { get; set; } = "";
     [JsonPropertyName("author")] public string? Author { get; set; }
     [JsonPropertyName("url")] public string? Url { get; set; }
 }
@@ -37,7 +33,7 @@ public enum PluginState
     On,
     /// could not be read, loaded or started, or threw: Error says why
     Failed,
-    /// built for a contract this app does not have
+    /// written for an addon API this app does not have
     Incompatible,
 }
 
@@ -50,14 +46,14 @@ public sealed class PluginEntry
     public string Name => string.IsNullOrWhiteSpace(Manifest?.Name) ? Id : Manifest!.Name;
     public PluginState State { get; internal set; }
     public string? Error { get; internal set; }
-    internal IPlugin? Instance;
-    internal Type? EntryType;
+    internal LuaAddon? Instance;
     /// what Start registered, undone when it is switched off (newest first)
     internal readonly List<Action> Undo = new();
 }
 
-/// finds, loads, starts and stops plugins (agent/plugins.md). a plugin that
-/// throws is stopped and marked failed; the app carries on
+/// finds, starts and stops plugins: Lua addons (agent/plugins.md). an addon
+/// that errors or runs too long is stopped and marked failed; the app
+/// carries on
 public sealed class PluginManager
 {
     public string Folder { get; }
@@ -82,10 +78,10 @@ public sealed class PluginManager
     /// a plugin id: lowercase letters, digits and dashes, up to 40
     public static bool ValidId(string? id) => id is not null && IdShape.IsMatch(id);
 
-    /// reads plugins/*/plugin.json for folders not seen yet (nothing is
-    /// loaded yet) and returns the new entries. a folder without one is not a
-    /// plugin and is skipped. a plugin already found is not read again: a new
-    /// dll in its folder needs a restart
+    /// reads plugins/*/plugin.json for folders not seen yet (nothing runs
+    /// yet) and returns the new entries. a folder without one is not a
+    /// plugin and is skipped. its Lua is read each time it is switched on, so
+    /// switching it off and on runs a changed addon
     public List<PluginEntry> Discover()
     {
         var found = new List<PluginEntry>();
@@ -103,7 +99,7 @@ public sealed class PluginManager
             if (error is null && _plugins.Any(p => p.Id == m!.Id)) error = $"another plugin already has the id \"{m!.Id}\"";
             var entry = new PluginEntry { Folder = dir, Manifest = error is null ? m : null, State = PluginState.Off };
             if (error is not null) { entry.State = PluginState.Failed; entry.Error = error; }
-            else if (!Compatible(m!.Contract)) { entry.State = PluginState.Incompatible; entry.Error = $"built for contract {m.Contract}, this app has {Contract.Version}"; }
+            else if (!Compatible(m!.Api)) { entry.State = PluginState.Incompatible; entry.Error = $"written for addon API {m.Api}, this app has {AddonApi.Version}"; }
             _plugins.Add(entry);
             found.Add(entry);
         }
@@ -114,33 +110,32 @@ public sealed class PluginManager
     {
         if (m is null) return "plugin.json is empty";
         if (!IdShape.IsMatch(m.Id)) return "plugin.json needs an id: lowercase letters, digits and dashes";
-        if (string.IsNullOrWhiteSpace(m.Assembly) || m.Assembly != Path.GetFileName(m.Assembly) || !m.Assembly.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-            return "plugin.json needs an assembly: the plugin's dll in its folder";
+        if (string.IsNullOrWhiteSpace(m.Main) || m.Main != Path.GetFileName(m.Main) || !m.Main.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+            return "plugin.json needs a main: the addon's .lua file in its folder";
         return null;
     }
 
     /// the same major, and a minor this app has
-    public static bool Compatible(string contract)
+    public static bool Compatible(string api)
     {
-        var parts = contract.Split('.');
+        var parts = api.Split('.');
         return parts.Length == 2 && int.TryParse(parts[0], out int major) && int.TryParse(parts[1], out int minor)
-            && major == Contract.Major && minor >= 0 && minor <= Contract.Minor;
+            && major == AddonApi.Major && minor >= 0 && minor <= AddonApi.Minor;
     }
 
-    /// switches a plugin on: loads its dll the first time, then starts it.
-    /// false (and the entry says why) when it can not
-    [UnconditionalSuppressMessage("Trimming", "IL2077", Justification = "a plugin is loaded at run time; the csproj keeps what plugins may use (agent/plugins.md)")]
+    /// switches a plugin on: reads and runs its main Lua file. false (and
+    /// the entry says why) when it can not
     public bool Enable(PluginEntry p)
     {
         if (p.State == PluginState.On) return true;
         if (p.State == PluginState.Incompatible || p.Manifest is null) return false;
         try
         {
-            p.EntryType ??= LoadEntryType(p);
-            p.Instance = (IPlugin)Activator.CreateInstance(p.EntryType)!;
+            var main = Path.Combine(p.Folder, p.Manifest.Main);
+            if (!File.Exists(main)) throw new AddonException($"{p.Manifest.Main} is missing from its folder");
             p.State = PluginState.On;
             p.Error = null;
-            p.Instance.Start(_hostFor(this, p));
+            p.Instance = LuaAddon.Start(main, _hostFor(this, p));
             return true;
         }
         catch (Exception ex)
@@ -150,8 +145,7 @@ public sealed class PluginManager
         }
     }
 
-    /// switches a plugin off: stops it and removes everything it registered.
-    /// its code stays loaded until the app closes
+    /// switches a plugin off: stops it and removes everything it registered
     public void Disable(PluginEntry p)
     {
         if (p.State != PluginState.On) return;
@@ -190,11 +184,7 @@ public sealed class PluginManager
         Failed?.Invoke(p);
     }
 
-    private static string Message(Exception ex)
-    {
-        while (ex is TargetInvocationException { InnerException: { } inner }) ex = inner;
-        return ex.Message;
-    }
+    private static string Message(Exception ex) => ex.Message;
 
     private static void Unregister(PluginEntry p)
     {
@@ -203,38 +193,5 @@ public sealed class PluginManager
             try { p.Undo[i](); } catch { }
         }
         p.Undo.Clear();
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "a plugin is loaded at run time; the csproj keeps what plugins may use (agent/plugins.md)")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "the plugin's own types are never trimmed")]
-    private static Type LoadEntryType(PluginEntry p)
-    {
-        var path = Path.Combine(p.Folder, p.Manifest!.Assembly);
-        if (!File.Exists(path)) throw new FileNotFoundException($"{p.Manifest.Assembly} is missing from its folder");
-        var asm = new PluginContext(p.Folder, p.Id).LoadFromAssemblyPath(path);
-        var types = asm.GetExportedTypes().Where(t => typeof(IPlugin).IsAssignableFrom(t) && t is { IsClass: true, IsAbstract: false }).ToList();
-        if (types.Count != 1) throw new InvalidOperationException(types.Count == 0 ? "its dll has no public IPlugin class" : "its dll has more than one public IPlugin class");
-        if (types[0].GetConstructor(Type.EmptyTypes) is null) throw new InvalidOperationException($"{types[0].Name} needs a constructor without parameters");
-        return types[0];
-    }
-
-    /// a plugin's own load context: its extra dlls come from its folder. the
-    /// contract, Avalonia and .NET always come from the app, so a plugin's
-    /// controls and the contract's types are the app's own
-    private sealed class PluginContext(string folder, string id) : AssemblyLoadContext($"plugin:{id}")
-    {
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "a plugin's own dlls, loaded at run time")]
-        protected override Assembly? Load(AssemblyName name)
-        {
-            var n = name.Name ?? "";
-            if (Shared(n)) return null;
-            var path = Path.Combine(folder, n + ".dll");
-            return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
-        }
-
-        private static bool Shared(string n) =>
-            n == "DungeonMapper.Plugins" || n == "DungeonMapper" || n.StartsWith("Avalonia", StringComparison.Ordinal)
-            || n.StartsWith("System", StringComparison.Ordinal) || n.StartsWith("Microsoft", StringComparison.Ordinal)
-            || n == "netstandard" || n == "mscorlib" || n.StartsWith("SkiaSharp", StringComparison.Ordinal) || n.StartsWith("HarfBuzzSharp", StringComparison.Ordinal);
     }
 }

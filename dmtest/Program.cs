@@ -10039,67 +10039,138 @@ try { Directory.Delete(imgDir, true); } catch { }
         $"paste: a cut lands once and leaves its source ({h.Doc.Objects.Count} objects, {h.Doc.Labels.Count} labels)");
 }
 
-// --- plugins (agent/plugins.md, build step 1): found, started, switched
-// off and on, refused when broken, stopped when they throw ---
+// --- plugins (agent/plugins.md): Lua addons found, started, switched off
+// and on, refused when broken, stopped when they error or run too long ---
 {
     var sampleDir = Path.Combine(AppContext.BaseDirectory, "testplugins", "sample");
+    var sampleLua = File.ReadAllText(Path.Combine(sampleDir, "sample.lua"));
     var root = Path.Combine(Path.GetTempPath(), "dmtest_plugins_" + Guid.NewGuid().ToString("N")[..8]);
-    void Plugin(string folder, string? json, bool dll = true)
+    void Plugin(string folder, string? json, string? lua = null, string main = "sample.lua")
     {
         var d = Path.Combine(root, folder);
         Directory.CreateDirectory(d);
         if (json is not null) File.WriteAllText(Path.Combine(d, "plugin.json"), json);
-        if (dll) File.Copy(Path.Combine(sampleDir, "SamplePlugin.dll"), Path.Combine(d, "SamplePlugin.dll"));
+        if (lua is not null) File.WriteAllText(Path.Combine(d, main), lua);
     }
-    string Manifest(string id, string contract = "1.0", string asm = "SamplePlugin.dll") =>
-        $$"""{"id":"{{id}}","name":"{{id}} plugin","version":"1.2.3","contract":"{{contract}}","assembly":"{{asm}}"}""";
+    string Manifest(string id, string api = "1.0", string main = "sample.lua") =>
+        "{\"id\":\"" + id + "\",\"name\":\"" + id + " plugin\",\"version\":\"1.2.3\",\"api\":\"" + api + "\",\"main\":\"" + main + "\"}";
+    int oldStart = DungeonMapper.PluginSupport.LuaAddon.StartLimitMs, oldCall = DungeonMapper.PluginSupport.LuaAddon.CallLimitMs;
+    DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = 300;
+    DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = 300;
     try
     {
-        Check(File.Exists(Path.Combine(sampleDir, "SamplePlugin.dll")) && !File.Exists(Path.Combine(sampleDir, "DungeonMapper.Plugins.dll")),
-            "plugins: the sample plugin is built without its own copy of the contract");
-        Plugin("good", Manifest("sample"));
-        Plugin("notaplugin", null);
+        Plugin("good", Manifest("sample"), sampleLua);
+        Plugin("notaplugin", null, sampleLua);
         Plugin("badjson", "{ nope");
-        Plugin("badid", Manifest("Bad Id"));
-        Plugin("newer", Manifest("newer", "1.9"));
-        Plugin("major", Manifest("major", "2.0"));
-        Plugin("nodll", Manifest("nodll"), dll: false);
-        Plugin("zdup", Manifest("sample")); // read after "good" (folders go a to z)
-        Plugin("thrower", Manifest("thrower"));
-        File.WriteAllText(Path.Combine(root, "thrower", "throw-on-start"), "");
+        Plugin("badid", Manifest("Bad Id"), sampleLua);
+        Plugin("badmain", Manifest("badmain", main: "../x.lua"), sampleLua);
+        Plugin("newer", Manifest("newer", "1.9"), sampleLua);
+        Plugin("major", Manifest("major", "2.0"), sampleLua);
+        Plugin("nolua", Manifest("nolua"));
+        Plugin("zdup", Manifest("sample"), sampleLua); // read after "good" (folders go a to z)
+        Plugin("thrower", Manifest("thrower"), "local dm = ...\nlocal x = nil\nx.y = 1");
+        Plugin("syntax", Manifest("syntax"), "local dm = ...\nif then");
+        Plugin("loop", Manifest("loop"), "while true do pcall(function() while true do end end) end");
+        Plugin("sandbox", Manifest("sandbox"),
+            "local dm = ...\ndm.status(tostring(io) .. tostring(os) .. tostring(require) .. tostring(dofile) .. tostring(loadfile) .. tostring(load) .. tostring(debug) .. tostring(package))");
+        Plugin("noevent", Manifest("noevent"), "local dm = ...\ndm.on('nope', function() end)");
+        Plugin("slowevent", Manifest("slowevent"), "local dm = ...\ndm.on('map_changed', function() while true do end end)");
+        Plugin("badevent", Manifest("badevent"), "local dm = ...\ndm.on('map_changed', function()\n  error('it broke')\nend)");
         var said = new List<(string id, string text)>();
-        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => new TestHost(p.Id, said));
+        var hosts = new Dictionary<string, TestHost>();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said));
         var failed = new List<string>();
         m.Failed += p => failed.Add(p.Id);
         var found = m.Discover();
         DungeonMapper.PluginSupport.PluginEntry E(string folder) => m.Plugins.First(p => Path.GetFileName(p.Folder) == folder);
-        Check(found.Count == 8 && !m.Plugins.Any(p => Path.GetFileName(p.Folder) == "notaplugin"), "plugins: every folder with a plugin.json is found, others skipped");
+        string Said(string id) => said.LastOrDefault(x => x.id == id).text ?? "";
+        Check(found.Count == 15 && !m.Plugins.Any(p => Path.GetFileName(p.Folder) == "notaplugin"), $"plugins: every folder with a plugin.json is found, others skipped ({found.Count})");
         Check(E("good").State == DungeonMapper.PluginSupport.PluginState.Off && E("good").Name == "sample plugin", "plugins: found, not started yet");
         Check(E("badjson").State == DungeonMapper.PluginSupport.PluginState.Failed && E("badjson").Error!.Contains("plugin.json"), "plugins: a broken plugin.json is refused");
         Check(E("badid").State == DungeonMapper.PluginSupport.PluginState.Failed, "plugins: an id must be lowercase letters, digits and dashes");
+        Check(E("badmain").State == DungeonMapper.PluginSupport.PluginState.Failed && E("badmain").Error!.Contains(".lua"), "plugins: main must be a .lua file in its own folder");
         Check(E("newer").State == DungeonMapper.PluginSupport.PluginState.Incompatible && E("major").State == DungeonMapper.PluginSupport.PluginState.Incompatible
-            && E("major").Error!.Contains("2.0"), "plugins: built for a newer contract (minor or major) is refused, saying which");
+            && E("major").Error!.Contains("2.0"), "plugins: written for a newer addon API (minor or major) is refused, saying which");
         Check(E("zdup").State == DungeonMapper.PluginSupport.PluginState.Failed && E("zdup").Error!.Contains("sample"), "plugins: a second plugin with the same id is refused");
         Check(DungeonMapper.PluginSupport.PluginManager.Compatible("1.0") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1")
-            && !DungeonMapper.PluginSupport.PluginManager.Compatible("0.9") && !DungeonMapper.PluginSupport.PluginManager.Compatible("x.y"), "plugins: contract versions");
+            && !DungeonMapper.PluginSupport.PluginManager.Compatible("0.9") && !DungeonMapper.PluginSupport.PluginManager.Compatible("x.y"), "plugins: addon API versions");
 
-        Check(m.Enable(E("good")) && E("good").State == DungeonMapper.PluginSupport.PluginState.On, "plugins: a good plugin starts");
-        Check(said.Count == 1 && said[0].id == "sample" && said[0].text.StartsWith("sample started: 1,2,3 123 255,128,0 on "), $"plugins: it talks to the app through the host ({(said.Count > 0 ? said[0].text : "nothing")})");
+        Check(m.Enable(E("good")) && E("good").State == DungeonMapper.PluginSupport.PluginState.On, "plugins: a good addon starts");
+        Check(Said("sample") == "sample started: 1,2,3 123 2 on v9.9.9", $"plugins: its Lua runs, with the string, table and math libraries ({Said("sample")})");
+        hosts["sample"].Raise();
+        hosts["sample"].Raise();
         m.Disable(E("good"));
-        Check(E("good").State == DungeonMapper.PluginSupport.PluginState.Off, "plugins: switched off");
-        Check(m.Enable(E("good")) && said.Count == 2, "plugins: switched on again, it starts again");
-        Check(!m.Enable(E("nodll")) && E("nodll").State == DungeonMapper.PluginSupport.PluginState.Failed && E("nodll").Error!.Contains("missing"), "plugins: a missing dll fails, saying so");
-        Check(!m.Enable(E("thrower")) && E("thrower").State == DungeonMapper.PluginSupport.PluginState.Failed && E("thrower").Error == "sample was told to fail" && failed.Contains("thrower"),
-            "plugins: one that throws on start is marked failed with its message");
+        Check(E("good").State == DungeonMapper.PluginSupport.PluginState.Off && Said("sample") == "sample stopped after 2 map changes",
+            $"plugins: it hears map changes, and its stop handler runs when switched off ({Said("sample")})");
+        hosts["sample"].Raise();
+        Check(Said("sample") == "sample stopped after 2 map changes", "plugins: switched off, it hears nothing more");
+        File.WriteAllText(Path.Combine(root, "good", "sample.lua"), "local dm = ...\ndm.status('changed')");
+        Check(m.Enable(E("good")) && Said("sample") == "changed", "plugins: switched on again, it runs its Lua as it is now");
+        Check(!m.Enable(E("nolua")) && E("nolua").State == DungeonMapper.PluginSupport.PluginState.Failed && E("nolua").Error!.Contains("missing"), "plugins: a missing .lua fails, saying so");
+        Check(!m.Enable(E("thrower")) && E("thrower").State == DungeonMapper.PluginSupport.PluginState.Failed && E("thrower").Error!.StartsWith("sample.lua:3:") && failed.Contains("thrower"),
+            $"plugins: one that errors on start is marked failed with its file and line ({E("thrower").Error})");
+        Check(!m.Enable(E("syntax")) && E("syntax").Error!.Contains("sample.lua"), $"plugins: a syntax error fails, naming the file ({E("syntax").Error})");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Check(!m.Enable(E("loop")) && E("loop").Error!.Contains("longer") && sw.ElapsedMilliseconds < 3000,
+            $"plugins: an endless loop is stopped, even inside pcall ({E("loop").Error}, {sw.ElapsedMilliseconds} ms)");
+        Check(m.Enable(E("sandbox")) && Said("sandbox") == "nilnilnilnilnilnilnilnil", $"plugins: no files, modules, loading code or debug ({Said("sandbox")})");
+        Check(!m.Enable(E("noevent")) && E("noevent").Error!.Contains("map_changed"), $"plugins: an unknown event is an error that lists the real ones ({E("noevent").Error})");
+        Check(m.Enable(E("slowevent")) && !m.Guard(E("slowevent"), hosts["slowevent"].Raise) && E("slowevent").State == DungeonMapper.PluginSupport.PluginState.Failed
+            && E("slowevent").Error!.Contains("longer"), "plugins: a handler that runs too long switches the addon off");
+        Check(m.Enable(E("badevent")) && !m.Guard(E("badevent"), hosts["badevent"].Raise) && E("badevent").Error!.StartsWith("sample.lua:3: it broke"),
+            $"plugins: a handler that errors switches the addon off, with its line ({E("badevent").Error})");
         Check(!m.Enable(E("major")), "plugins: an incompatible one is never started");
         Check(!m.Guard(E("good"), () => throw new Exception("boom")) && E("good").State == DungeonMapper.PluginSupport.PluginState.Failed && E("good").Error == "boom",
             "plugins: a plugin call that throws switches the plugin off");
         Check(m.Discover().Count == 0, "plugins: looking again finds nothing new");
-        Plugin("later", Manifest("later"));
+        Plugin("later", Manifest("later"), sampleLua);
         Check(m.Discover() is { Count: 1 } nw && nw[0].Id == "later", "plugins: looking again finds a plugin added since");
 
+        // the map through Lua: read, edit (as data a map can save), pawns
+        Plugin("mapper", Manifest("mapper"), """
+            local dm = ...
+            dm.on("map_changed", function()
+              local pawns = dm.map.pawns()
+              local before = dm.map.data()
+              local ok = dm.map.edit("count pawns", function(d)
+                d.count = #pawns
+                d.first = pawns[1] and pawns[1].name .. " " .. pawns[1].x .. "," .. pawns[1].y .. " " .. table.concat(pawns[1].statuses, "+")
+                d.list = { 1, 2.5, "three", true }
+                d.nested = { a = { b = { c = "deep" } } }
+                d.byNumber = { [5] = "five", [7] = "seven" }
+                d.gone = nil
+              end)
+              dm.status(tostring(ok) .. " " .. tostring(before.count) .. " " .. dm.map.name() .. " " .. tostring(dm.is_dm()))
+            end)
+            """);
+        Plugin("badsave", Manifest("badsave"), "local dm = ...\ndm.on('map_changed', function() dm.map.edit('x', function(d) d.f = print end) end)");
+        Plugin("cycle", Manifest("cycle"), "local dm = ...\ndm.on('map_changed', function() dm.map.edit('x', function(d) local t = {} t.me = t d.t = t end) end)");
+        Plugin("editerr", Manifest("editerr"), "local dm = ...\ndm.on('map_changed', function() pcall(dm.map.edit, 'x', function(d) d.half = 1 error('stop') end) dm.status('carried on') end)");
+        m.Discover();
+        var mh = (Func<string, TestHost>)(id => { m.Enable(m.Plugins.First(p => p.Id == id)); return hosts[id]; });
+        var mapper = mh("mapper");
+        mapper.Data = System.Text.Json.Nodes.JsonNode.Parse("{\"count\":5,\"gone\":1}")!.AsObject();
+        mapper.PawnList = [new DungeonMapper.PluginSupport.PawnInfo("abc", 2, 3, "gob", "Goblin", "Enemy", false, false, ["prone", "hidden"])];
+        Check(m.Guard(m.Plugins.First(p => p.Id == "mapper"), mapper.Raise) && Said("mapper") == "true 5 test map true", $"plugins: Lua reads the map and its data ({Said("mapper")})");
+        Check(mapper.Steps.SequenceEqual(new[] { "count pawns" }) && mapper.Data["count"]?.ToJsonString() == "1" && mapper.Data["gone"] is null
+               && mapper.Data["list"]!.ToJsonString() == "[1,2.5,\"three\",true]" && mapper.Data["byNumber"]!["5"]!.ToString() == "five"
+               && mapper.Data["nested"]!["a"]!["b"]!["c"]!.ToString() == "deep" && mapper.Data["first"]!.ToString() == "Goblin 2,3 prone+hidden",
+            $"plugins: Lua's edit is one named step, saved as json (arrays, whole numbers, nesting, number keys, nil removes) ({mapper.Data.ToJsonString()})");
+        var bs = mh("badsave");
+        Check(!m.Guard(m.Plugins.First(p => p.Id == "badsave"), bs.Raise) && m.Plugins.First(p => p.Id == "badsave").Error!.Contains("function") && bs.Steps.Count == 0,
+            $"plugins: data that can not be saved (a function) is an error and changes nothing ({m.Plugins.First(p => p.Id == "badsave").Error})");
+        var cy = mh("cycle");
+        Check(!m.Guard(m.Plugins.First(p => p.Id == "cycle"), cy.Raise) && m.Plugins.First(p => p.Id == "cycle").Error!.Contains("deeper") && cy.Steps.Count == 0,
+            $"plugins: a table that holds itself is an error, not a hang ({m.Plugins.First(p => p.Id == "cycle").Error})");
+        var ee = mh("editerr");
+        Check(m.Guard(m.Plugins.First(p => p.Id == "editerr"), ee.Raise) && Said("editerr") == "carried on" && ee.Steps.Count == 0 && ee.Data.Count == 0,
+            "plugins: an edit that errors changes nothing, and pcall can catch it");
+        DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
+        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper" }) Directory.Delete(Path.Combine(root, f), true);
+        File.WriteAllText(Path.Combine(root, "good", "sample.lua"), sampleLua);
+
         // the app: started at startup, settings > plugins, switched off and remembered
-        Directory.Delete(Path.Combine(root, "thrower"), true);
         var w = new DungeonMapper.Views.MainWindow();
         try
         {
@@ -10155,7 +10226,12 @@ try { Directory.Delete(imgDir, true); } catch { }
         catch (Exception ex) { Check(false, $"plugins: window test failed: {(ex.InnerException ?? ex)}"); }
         finally { w2.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; }
     }
-    finally { try { Directory.Delete(root, true); } catch { } }
+    finally
+    {
+        DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
+        try { Directory.Delete(root, true); } catch { }
+    }
 }
 
 // --- plugin data in maps (agent/plugins.md, build step 2a): saved, undone,
@@ -10211,7 +10287,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var wdoc = proj.Maps[0].Doc;
         wdoc.Pawns[K(3, 3)] = new Pawn { Cell = K(3, 3), TemplateId = "gob", Statuses = S("prone") };
         var hosts = (System.Collections.IList)t.GetField("_pluginHosts", flags)!.GetValue(w)!;
-        var host = (DungeonMapper.Plugins.IPluginHost)hosts[0]!;
+        var host = (DungeonMapper.PluginSupport.IPluginHost)hosts[0]!;
         Check(host.IsDm && host.MapName == proj.ActiveName, "plugin host: the DM's app, the open map's name");
         var pi = host.Pawns.Single();
         Check(pi is { Name: "Goblin", Affiliation: "Enemy", X: 3, Y: 3, Hidden: true } && pi.Id == wdoc.Pawns[K(3, 3)].Id && pi.Statuses.SequenceEqual(new[] { "prone" }),
@@ -10247,15 +10323,27 @@ try { Directory.Delete(imgDir, true); } catch { }
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
-/// a plugin host for the plugin tests: keeps what plugins say
-sealed class TestHost(string id, List<(string id, string text)> said) : DungeonMapper.Plugins.IPluginHost
+/// a plugin host for the plugin tests: keeps what addons say, and holds a
+/// map's data and pawns they can read and edit
+sealed class TestHost(string id, List<(string id, string text)> said) : DungeonMapper.PluginSupport.IPluginHost
 {
     public string AppVersion => "v9.9.9";
-    public void Status(string text, DungeonMapper.Plugins.StatusKind kind = DungeonMapper.Plugins.StatusKind.Info) => said.Add((id, text));
+    public void Status(string text, StatusKind kind = StatusKind.Info) => said.Add((id, text));
     public bool IsDm => true;
-    public string MapName => "";
-    public IReadOnlyList<DungeonMapper.Plugins.PawnInfo> Pawns => Array.Empty<DungeonMapper.Plugins.PawnInfo>();
-    public System.Text.Json.Nodes.JsonObject MapData => new();
-    public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
-    public event Action? MapChanged { add { } remove { } }
+    public string MapName => "test map";
+    public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> PawnList = [];
+    public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> Pawns => PawnList;
+    public System.Text.Json.Nodes.JsonObject Data = new();
+    public List<string> Steps = new();
+    public System.Text.Json.Nodes.JsonObject MapData => (System.Text.Json.Nodes.JsonObject)Data.DeepClone();
+    public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change)
+    {
+        var d = (System.Text.Json.Nodes.JsonObject)Data.DeepClone();
+        change(d);
+        Data = d;
+        Steps.Add(stepName);
+        return true;
+    }
+    public event Action? MapChanged;
+    public void Raise() => MapChanged?.Invoke();
 }

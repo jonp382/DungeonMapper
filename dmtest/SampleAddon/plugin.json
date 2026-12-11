@@ -1,0 +1,1 @@
+{ "id": "sample", "name": "sample plugin", "version": "1.2.3", "api": "1.0", "main": "sample.lua", "author": "tests" }

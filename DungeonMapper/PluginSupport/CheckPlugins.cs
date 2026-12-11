@@ -1,16 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using DungeonMapper.Plugins;
+using DungeonMapper.Models;
 
 namespace DungeonMapper.PluginSupport;
 
 /// `DungeonMapper --check-plugins`: finds the plugins next to the program,
 /// starts and stops each one with a host that only prints, says what became
-/// of each and exits (1 when one failed). for checking an install, and for
-/// checking that a trimmed release can still load plugins. no window opens,
-/// so a plugin that builds controls in Start may fail here and still work in
-/// the app
+/// of each and exits (1 when one failed). for checking an addon while
+/// writing it, and that a trimmed release still runs Lua. no window opens:
+/// the map is empty and can not be edited
 public static class CheckPlugins
 {
     private sealed class PrintHost(PluginEntry p) : IPluginHost
@@ -30,7 +29,7 @@ public static class CheckPlugins
     {
         var m = new PluginManager(folder ?? PluginManager.DefaultFolder(), (_, p) => new PrintHost(p));
         m.Discover();
-        Console.WriteLine($"DungeonMapper {Net.NetProtocol.AppVersion}, plugin contract {Contract.Version}, plugins in {m.Folder}");
+        Console.WriteLine($"DungeonMapper {Net.NetProtocol.AppVersion}, addon API {AddonApi.Version}, plugins in {m.Folder}");
         if (m.Plugins.Count == 0) Console.WriteLine("  no plugins found");
         foreach (var p in m.Plugins)
         {

@@ -1,0 +1,55 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Nodes;
+using DungeonMapper.Models;
+
+namespace DungeonMapper.PluginSupport;
+
+/// the addon API's version (agent/plugins.md). an addon names the one it
+/// was written for in its plugin.json ("api": "1.0"). the app runs addons
+/// written for the same major and a minor up to its own: a new minor only
+/// adds things
+public static class AddonApi
+{
+    public const int Major = 1, Minor = 0;
+    public static string Version => $"{Major}.{Minor}";
+}
+
+/// a pawn on the open map as an addon sees it (a copy). Id stays the same
+/// while the pawn is moved, swapped, rotated or undone; a copy gets a new one
+public sealed record PawnInfo(
+    string Id, int X, int Y, string TemplateId, string Name, string Affiliation,
+    bool Hero, bool Hidden, IReadOnlyList<string> Statuses);
+
+/// what the app gives one addon. the Lua side (LuaAddon) is built on it; the
+/// window implements it (MainWindow.Plugins.cs), tests and --check-plugins
+/// have their own
+public interface IPluginHost
+{
+    string AppVersion { get; }
+
+    /// a line in the status bar
+    void Status(string text, StatusKind kind = StatusKind.Info);
+
+    /// false while joined as a player: the open map is the players' copy and
+    /// EditMap does nothing
+    bool IsDm { get; }
+
+    string MapName { get; }
+
+    /// the pawns on the open map (a player: the ones they can see)
+    IReadOnlyList<PawnInfo> Pawns { get; }
+
+    /// a copy of this addon's data in the open map (empty when none). "pawns"
+    /// holds data per pawn id, players only get entries for pawns they see;
+    /// "dm" (in the data or a pawn's entry) never reaches players
+    JsonObject MapData { get; }
+
+    /// changes this addon's data in the open map as one undo step. change
+    /// edits it in place; if it throws nothing changes. false for a player
+    bool EditMap(string stepName, Action<JsonObject> change);
+
+    /// the open map changed (switched, loaded, edited, undone, a new copy from
+    /// the DM). can come more often than the map really changes
+    event Action? MapChanged;
+}

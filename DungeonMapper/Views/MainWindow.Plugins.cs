@@ -12,10 +12,11 @@ using DungeonMapper.PluginSupport;
 
 namespace DungeonMapper.Views;
 
-// plugins (agent/plugins.md): found in plugins/ next to the program at
-// startup and started unless switched off in settings > plugins. switching
-// one on or off there takes effect at once. a plugin that throws is switched
-// off and the status bar names it.
+// plugins (agent/plugins.md): Lua addons, found in plugins/ next to the
+// program at startup and started unless switched off in settings > plugins.
+// switching one on or off there takes effect at once (and on again runs its
+// Lua as it is now). an addon that errors or runs too long is switched off
+// and the status bar names it.
 public partial class MainWindow
 {
     /// tests point this at their own plugins folder; null = plugins/ next to the program
@@ -35,14 +36,14 @@ public partial class MainWindow
     private string _remoteMapName = "map";
 
     /// what a plugin gets from this window
-    private sealed class WindowHost(MainWindow w, PluginEntry p) : DungeonMapper.Plugins.IPluginHost
+    private sealed class WindowHost(MainWindow w, PluginEntry p) : IPluginHost
     {
         public PluginEntry Entry => p;
         public string AppVersion => Net.NetProtocol.AppVersion;
         public bool IsDm => !w.Joined;
         public string MapName => w.Joined ? w._remoteMapName : w._project.ActiveName;
 
-        public IReadOnlyList<DungeonMapper.Plugins.PawnInfo> Pawns
+        public IReadOnlyList<PawnInfo> Pawns
         {
             get
             {
@@ -50,7 +51,7 @@ public partial class MainWindow
                 return w.PanelDoc.Pawns.Values.OrderBy(q => q.Cell.Y).ThenBy(q => q.Cell.X).Select(q =>
                 {
                     var t = lib.Find(q.TemplateId);
-                    return new DungeonMapper.Plugins.PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
+                    return new PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
                         t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList());
                 }).ToList();
             }
@@ -76,17 +77,10 @@ public partial class MainWindow
         public event Action? MapChanged;
         public void RaiseMapChanged() => MapChanged?.Invoke();
 
-        public void Status(string text, DungeonMapper.Plugins.StatusKind kind = DungeonMapper.Plugins.StatusKind.Info)
+        public void Status(string text, StatusKind kind = StatusKind.Info)
         {
-            var k = kind switch
-            {
-                DungeonMapper.Plugins.StatusKind.Success => StatusKind.Success,
-                DungeonMapper.Plugins.StatusKind.Warning => StatusKind.Warning,
-                DungeonMapper.Plugins.StatusKind.Error => StatusKind.Error,
-                _ => StatusKind.Info,
-            };
-            if (Dispatcher.UIThread.CheckAccess()) w.SetStatus(text, k);
-            else Dispatcher.UIThread.Post(() => w.SetStatus(text, k));
+            if (Dispatcher.UIThread.CheckAccess()) w.SetStatus(text, kind);
+            else Dispatcher.UIThread.Post(() => w.SetStatus(text, kind));
         }
     }
 
@@ -172,7 +166,7 @@ public partial class MainWindow
             if (!ok) SetStatus($"could not open a file browser. the plugins folder is {m.Folder}", StatusKind.Warning);
         };
         var lookAgain = new Button { Classes = { "btn" }, Content = "look again", Tag = "plugins-look-again" };
-        ToolTip.SetTip(lookAgain, "finds plugins added to the folder since the app started. a changed plugin needs a restart.");
+        ToolTip.SetTip(lookAgain, "finds plugins added to the folder since the app started. to run a changed plugin, switch it off and on.");
         lookAgain.Click += (_, _) =>
         {
             int before = _pluginManager?.Plugins.Count ?? 0;
@@ -200,9 +194,9 @@ public partial class MainWindow
                         Children =
                         {
                             SettingRow(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { openFolder, lookAgain } }),
-                            // a warning, not a description: it stays on the page
+                            // what a plugin can reach: it stays on the page
                             SettingRow(new TextBlock { Name = "PluginsTrust", Classes = { "hint" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                                Text = "a plugin runs with the same rights as DungeonMapper: only install plugins you trust." }),
+                                Text = "plugins can only use what DungeonMapper gives them: the open map and the app's own menus, never your files or the internet." }),
                         },
                     },
                 },
