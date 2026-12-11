@@ -282,32 +282,49 @@ public partial class MainWindow
             _ => PlayerPawns.CheckDeploy(doc, lib, r.Placements, OnOtherMap),
         };
         if (why is not null) { host.Notice(r, why); return; }
+        // pawns players can not see on the landing cells step aside (user,
+        // Dec 8): refusing the move would show players where they stand
+        var (landings, leaving) = r.Action switch
+        {
+            PawnAction.Move => (new[] { r.To }, new[] { r.From }),
+            PawnAction.Place => (new[] { r.To }, PlayerPawns.HeroCells(doc, lib, new[] { r.TemplateId }).ToArray()),
+            PawnAction.MoveMany => (r.Moves.Select(m => m.to).ToArray(), r.Moves.Select(m => m.from).ToArray()),
+            PawnAction.Status => (Array.Empty<CellKey>(), Array.Empty<CellKey>()),
+            _ => (r.Placements.Select(p => p.cell).ToArray(), PlayerPawns.HeroCells(doc, lib, r.Placements.Select(p => p.id)).ToArray()),
+        };
+        // nowhere for a hidden pawn to go (a packed map): a plain refusal
+        if (PlayerPawns.MakeRoom(doc, landings, leaving) is not { } aside) { host.Notice(r, "pawns can not go there right now"); return; }
+        string done;
         switch (r.Action)
         {
             case PawnAction.Move:
                 string moving = Name(doc.Pawns[r.From].TemplateId);
                 PlayerPawns.ApplyMove(doc, r.From, r.To);
-                SetStatus($"{r.Name} moved {moving} to {r.To.X},{r.To.Y}", StatusKind.Player);
+                done = $"{r.Name} moved {moving} to {r.To.X},{r.To.Y}";
                 break;
             case PawnAction.Place:
                 bool moved = PlayerPawns.ApplyPlace(doc, lib.Find(r.TemplateId)!, r.To);
-                SetStatus($"{r.Name} {(moved ? "moved" : "placed")} {Name(r.TemplateId)} to {r.To.X},{r.To.Y}", StatusKind.Player);
+                done = $"{r.Name} {(moved ? "moved" : "placed")} {Name(r.TemplateId)} to {r.To.X},{r.To.Y}";
                 break;
             case PawnAction.Status:
                 var pawn = doc.Pawns[r.To];
                 pawn.Statuses = r.Statuses.Select(s => s.Clone()).ToList();
-                SetStatus($"{r.Name} set {Name(pawn.TemplateId)} to {StatusNames(pawn)}", StatusKind.Player);
+                done = $"{r.Name} set {Name(pawn.TemplateId)} to {StatusNames(pawn)}";
                 break;
             case PawnAction.MoveMany:
                 PlayerPawns.ApplyMoveMany(doc, r.Moves);
-                SetStatus($"{r.Name} moved {Plural(r.Moves.Count, "pawn")}", StatusKind.Player);
+                done = $"{r.Name} moved {Plural(r.Moves.Count, "pawn")}";
                 break;
             default:
                 var templates = r.Placements.Select(p => lib.Find(p.id)!).Distinct().ToList();
                 PlayerPawns.ApplyDeploy(doc, templates, r.Placements);
-                SetStatus($"{r.Name} deployed {Plural(r.Placements.Count, "pawn")}", StatusKind.Player);
+                done = $"{r.Name} deployed {Plural(r.Placements.Count, "pawn")}";
                 break;
         }
+        // the DM's status line only: players never hear of it
+        if (aside.Count == 1) done += $" · hidden {Name(aside[0].TemplateId)} moved aside to {aside[0].To.X},{aside[0].To.Y}";
+        else if (aside.Count > 1) done += $" · {aside.Count} hidden pawns moved aside";
+        SetStatus(done, StatusKind.Player);
         CommitStep(StatusText.Text ?? $"{r.Name} changed pawns", doc);
         if (doc == _doc)
         {

@@ -31,12 +31,65 @@ public static class PlayerPawns
     // shown ground: where a player may put a pawn, if nothing is on it
     private static bool OpenGround(MapDocument doc, CellKey c) => Shown(doc, c) && Ground(doc, c);
 
-    // where a player may put a pawn: revealed floor with no pawn on it
+    // only pawns players can see block them (user, Dec 8): refusing a move
+    // onto a hidden pawn told players where it stood. the DM's app moves a
+    // hidden pawn aside instead (MakeRoom)
+    private static bool Blocks(MapDocument doc, CellKey c) => doc.Pawns.TryGetValue(c, out var p) && Visible(doc, p);
+
+    // where a player may put a pawn: revealed floor with no pawn they see on it
     private static string? CheckTarget(MapDocument doc, CellKey to)
     {
         if (!OpenGround(doc, to)) return "pawns can only go onto revealed floor";
-        if (doc.Pawns.ContainsKey(to)) return "that cell already has a pawn";
+        if (Blocks(doc, to)) return "that cell already has a pawn";
         return null;
+    }
+
+    /// a hidden pawn moved off a cell a player's pawn lands on
+    public sealed record SteppedAside(string TemplateId, CellKey From, CellKey To);
+
+    /// the cells of this map's copies of the heroes among these templates
+    /// (they come off their cells when placed or deployed)
+    public static IEnumerable<CellKey> HeroCells(MapDocument doc, PawnLibrary lib, IEnumerable<string> templateIds)
+    {
+        var heroes = templateIds.Where(id => lib.Find(id)?.Hero == true).ToHashSet();
+        return doc.Pawns.Where(kv => heroes.Contains(kv.Value.TemplateId)).Select(kv => kv.Key).ToList();
+    }
+
+    // offsets around a cell, nearest first (ties top to bottom, left to right)
+    private const int AsideRadius = 30;
+    private static readonly (int dx, int dy)[] AsideOrder = Enumerable.Range(-AsideRadius, 2 * AsideRadius + 1)
+        .SelectMany(dy => Enumerable.Range(-AsideRadius, 2 * AsideRadius + 1).Select(dx => (dx, dy)))
+        .Where(o => o != (0, 0))
+        .OrderBy(o => o.dx * o.dx + o.dy * o.dy).ThenBy(o => o.dy).ThenBy(o => o.dx).ToArray();
+
+    /// the DM's app, after a check passed and before applying: each pawn
+    /// players can not see on a landing cell moves to the nearest free
+    /// ground (no pawn, not a landing, not a cell a moving pawn leaves),
+    /// keeping everything else about it. players see nothing happen. null
+    /// (and nothing moved) when one has nowhere to go
+    public static List<SteppedAside>? MakeRoom(MapDocument doc, IEnumerable<CellKey> landings, IEnumerable<CellKey> leaving)
+    {
+        var land = landings.ToHashSet();
+        var taken = land.Concat(leaving).ToHashSet();
+        var plan = new List<(Pawn pawn, CellKey from, CellKey to)>();
+        foreach (var c in land.OrderBy(c => c.Y).ThenBy(c => c.X))
+        {
+            if (!doc.Pawns.TryGetValue(c, out var p) || Visible(doc, p)) continue;
+            CellKey? to = null;
+            foreach (var (dx, dy) in AsideOrder)
+            {
+                var n = new CellKey(c.X + dx, c.Y + dy);
+                if (taken.Contains(n) || doc.Pawns.ContainsKey(n) || !Ground(doc, n)) continue;
+                to = n;
+                break;
+            }
+            if (to is not { } dest) return null;
+            taken.Add(dest);
+            plan.Add((p, c, dest));
+        }
+        foreach (var (_, from, _) in plan) doc.Pawns.Remove(from);
+        foreach (var (p, _, to) in plan) { p.Cell = to; doc.Pawns[to] = p; }
+        return plan.Select(x => new SteppedAside(x.pawn.TemplateId, x.from, x.to)).ToList();
     }
 
     /// a hero is one of a kind: placing it moves the copy the players see.
@@ -96,7 +149,7 @@ public static class PlayerPawns
         foreach (var (_, cell) in pawns)
         {
             if (!OpenGround(doc, cell)) return "pawns can only go onto revealed floor";
-            if (doc.Pawns.TryGetValue(cell, out var occ) && !heroes.Contains(occ.TemplateId)) return "a cell already has a pawn";
+            if (doc.Pawns.TryGetValue(cell, out var occ) && Visible(doc, occ) && !heroes.Contains(occ.TemplateId)) return "a cell already has a pawn";
         }
         return null;
     }
@@ -120,7 +173,7 @@ public static class PlayerPawns
         foreach (var (_, to) in moves)
         {
             if (!OpenGround(doc, to)) return "pawns can only go onto revealed floor";
-            if (doc.Pawns.ContainsKey(to) && !leaving.Contains(to)) return "a cell already has a pawn";
+            if (Blocks(doc, to) && !leaving.Contains(to)) return "a cell already has a pawn";
         }
         return null;
     }

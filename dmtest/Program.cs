@@ -9734,5 +9734,100 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { w.Close(); }
 }
 
+// --- hidden pawns step aside (user, Dec 8): a player's pawn landing on a
+// pawn players can not see is not refused (that showed where it stood); the
+// hidden one moves to the nearest free floor on the DM's map ---
+{
+    var lib = new PawnLibrary();
+    lib.Pawns.Add(new PawnTemplate { Id = "ana", Name = "Ana", Affiliation = "Player", Hero = true });
+    lib.Pawns.Add(new PawnTemplate { Id = "bo", Name = "Bo", Affiliation = "Player", Hero = true });
+    lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
+    CellKey K(int x, int y) => new(x, y);
+    MapDocument Room()
+    {
+        var d = new MapDocument();
+        d.AddRoom(0, 0, 5, 5);
+        d.SetRevealed(d.RevealRoomCells(K(1, 1)), true);
+        d.Pawns[K(1, 1)] = new Pawn { Cell = K(1, 1), TemplateId = "ana", DmOnly = false };
+        d.Pawns[K(3, 1)] = new Pawn { Cell = K(3, 1), TemplateId = "gob", DmOnly = true, HasGone = true, Statuses = { new PawnStatusEntry { Name = "x" } } };
+        return d;
+    }
+    var d = Room();
+    Check(PlayerPawns.CheckMove(d, lib, K(1, 1), K(3, 1)) is null, "step aside: a move onto a hidden pawn passes the DM's check");
+    var view = PlayerView.Build(d);
+    Check(PlayerPawns.CheckMove(view, lib, K(1, 1), K(3, 1)) is null, "step aside: and the player's");
+    var gob = d.Pawns[K(3, 1)];
+    var aside = PlayerPawns.MakeRoom(d, new[] { K(3, 1) }, new[] { K(1, 1) });
+    PlayerPawns.ApplyMove(d, K(1, 1), K(3, 1));
+    Check(aside is { Count: 1 } && aside[0].From == K(3, 1) && d.Pawns[K(3, 1)].TemplateId == "ana" && d.Pawns.Count == 2,
+        "step aside: the player's pawn lands, the hidden one is still on the map");
+    var gTo = aside![0].To;
+    Check(Math.Max(Math.Abs(gTo.X - 3), Math.Abs(gTo.Y - 1)) == 1 && d.IsFloorCell(gTo) && gTo != K(1, 1) && ReferenceEquals(d.Pawns[gTo], gob) && gob.Cell == gTo,
+        $"step aside: it moves next door onto floor, never the cell the mover left ({gTo})");
+    Check(gob.DmOnly && gob.HasGone && gob.Statuses.Count == 1, "step aside: still hidden, its status and turn kept");
+    Check(PlayerView.Build(d).Pawns.Count == 1, "step aside: players still see only their pawn");
+
+    // a visible pawn still blocks
+    d = Room();
+    d.Pawns[K(3, 1)].DmOnly = false;
+    Check(PlayerPawns.CheckMove(d, lib, K(1, 1), K(3, 1)) == "that cell already has a pawn", "step aside: a pawn players see still blocks");
+
+    // a group move: the hidden pawn never takes a cell the group leaves or lands on
+    d = Room();
+    d.AddRoom(0, 0, 5, 5);
+    d.Pawns[K(2, 1)] = new Pawn { Cell = K(2, 1), TemplateId = "bo", DmOnly = false };
+    var moves = new List<(CellKey, CellKey)> { (K(1, 1), K(2, 1)), (K(2, 1), K(3, 1)) };
+    Check(PlayerPawns.CheckMoveMany(d, lib, moves) is null, "step aside: a group move onto a hidden pawn passes");
+    aside = PlayerPawns.MakeRoom(d, moves.Select(m => m.Item2), moves.Select(m => m.Item1));
+    PlayerPawns.ApplyMoveMany(d, moves);
+    Check(aside is { Count: 1 } && d.Pawns.Count == 3 && d.Pawns[K(2, 1)].TemplateId == "ana" && d.Pawns[K(3, 1)].TemplateId == "bo"
+        && aside[0].To != K(1, 1) && d.Pawns[aside[0].To].TemplateId == "gob", $"step aside: group move ({aside?[0].To})");
+
+    // a deploy onto it
+    d = Room();
+    var place = new List<(string, CellKey)> { ("ana", K(3, 1)), ("bo", K(4, 1)) };
+    Check(PlayerPawns.CheckDeploy(d, lib, place, _ => false) is null, "step aside: a deploy onto a hidden pawn passes");
+    aside = PlayerPawns.MakeRoom(d, place.Select(p => p.Item2), PlayerPawns.HeroCells(d, lib, place.Select(p => p.Item1)));
+    PlayerPawns.ApplyDeploy(d, place.Select(p => lib.Find(p.Item1)!).Distinct(), place);
+    Check(aside is { Count: 1 } && d.Pawns.Count == 3 && d.Pawns.Values.Count(p => p.TemplateId == "gob") == 1 && d.Pawns.Values.Count(p => p.TemplateId == "ana") == 1,
+        "step aside: deploy keeps the hidden pawn and moves the hero");
+
+    // nowhere to go: nothing moves
+    var tiny = new MapDocument();
+    tiny.AddRoom(0, 0, 0, 0);
+    tiny.SetRevealed(new[] { K(0, 0) }, true);
+    tiny.Pawns[K(0, 0)] = new Pawn { Cell = K(0, 0), TemplateId = "gob", DmOnly = true };
+    Check(PlayerPawns.MakeRoom(tiny, new[] { K(0, 0) }, Array.Empty<CellKey>()) is null && tiny.Pawns.ContainsKey(K(0, 0)), "step aside: no room leaves the map as it was");
+
+    // picture maps: anywhere over the picture is ground
+    var pd = new MapDocument { Backdrop = new MapBackdrop { Hash = "x", Width = 500, Height = 500, CellPx = 100 } };
+    pd.PictureReveal.Add(RevealOp.Rect(RevealMode.Reveal, new Pt(0, 0), new Pt(500, 500)));
+    pd.Pawns[K(2, 2)] = new Pawn { Cell = K(2, 2), TemplateId = "gob", DmOnly = true };
+    var paside = PlayerPawns.MakeRoom(pd, new[] { K(2, 2) }, Array.Empty<CellKey>());
+    Check(paside is { Count: 1 } && pd.Pawns.ContainsKey(paside[0].To) && !pd.Pawns.ContainsKey(K(2, 2)), "step aside: works on picture maps");
+
+    // the DM's app: the request handler moves it aside, one undo step, says so on the DM's status line
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        var wlib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        foreach (var p in lib.Pawns) wlib.Pawns.Add(p);
+        var wd = Room();
+        proj.Maps[0].Doc.ApplyFrom(wd);
+        var host = new DungeonMapper.Net.SessionHost { SessionName = "t", Code = "" };
+        t.GetMethod("OnPawnRequest", flags)!.Invoke(w, new object[] { host, new DungeonMapper.Net.PawnRequest { Name = "Ana", Action = DungeonMapper.Net.PawnAction.Move, From = K(1, 1), To = K(3, 1) } });
+        var real = ((MapProject)t.GetField("_project", flags)!.GetValue(w)!).Maps[0].Doc;
+        var status = ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text ?? "";
+        Check(real.Pawns.TryGetValue(K(3, 1), out var landed) && landed.TemplateId == "ana" && real.Pawns.Values.Count(p => p.TemplateId == "gob" && p.DmOnly) == 1,
+            "step aside: a player's move through the DM's app lands and keeps the hidden pawn");
+        Check(status.Contains("hidden Goblin moved aside to"), $"step aside: the DM's status line says so ({status})");
+    }
+    catch (Exception ex) { Check(false, $"step aside: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
