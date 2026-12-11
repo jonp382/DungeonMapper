@@ -29,11 +29,12 @@ public partial class MainWindow
         var cell = pawn.Cell;
         var items = PanelPresets.PawnStatuses.Where(s => s.Name != CampaignPresets.NoStatus && pawn.HasStatus(s.Name))
             .Select(s => (s.Name, (Control?)new Ellipse { Width = 9, Height = 9, Fill = Rgb((s.R, s.G, s.B)) },
-                (int?)pawn.Statuses.First(e => e.Name == s.Name).Turns));
+                // turns left only while an addon counts them (the combat addon)
+                TimedStatuses ? (int?)pawn.Statuses.First(e => e.Name == s.Name).Turns : null));
         ToolPanel.AddRemovableList("statuses", items,
             name => Avalonia.Threading.Dispatcher.UIThread.Post(() => RemovePawnStatus(cell, name)),
-            v => v >= 1 && v <= TurnTracker.MaxTurns ? null : $"1 to {TurnTracker.MaxTurns} turns",
-            (name, v) => SetPawnStatusTurns(cell, name, v),
+            TimedStatuses ? v => v >= 1 && v <= TurnTracker.MaxTurns ? null : $"1 to {TurnTracker.MaxTurns} turns" : null,
+            TimedStatuses ? (name, v) => SetPawnStatusTurns(cell, name, v) : null,
             "turns left", "no statuses");
         ToolPanel.AddButton("add status", () => ShowAddStatus(cell));
     }
@@ -113,7 +114,7 @@ public partial class MainWindow
         dock.Children.Add(foot);
 
         var top = new StackPanel { Spacing = 6, Margin = new(0, 0, 0, 8) };
-        top.Children.Add(new TextBlock { Text = "click a status to add it. it starts with its default turns, which you can change in the pawn's view.", Classes = { "hint" }, TextWrapping = TextWrapping.Wrap });
+        top.Children.Add(new TextBlock { Text = TimedStatuses ? "click a status to add it. it starts with its default turns, which you can change in the pawn's view." : "click a status to add it.", Classes = { "hint" }, TextWrapping = TextWrapping.Wrap });
         var search = SearchBox("search statuses", "");
         top.Children.Add(search);
         DockPanel.SetDock(top, Dock.Top);

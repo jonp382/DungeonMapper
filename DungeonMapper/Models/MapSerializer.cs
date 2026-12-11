@@ -39,7 +39,6 @@ public sealed class MapFileDto
     // none, which loads as nothing revealed
     [JsonPropertyName("revealed")] public List<string> Revealed { get; set; } = new();
     // turn tracking: the combat's turn, 0 (absent) = no combat
-    [JsonPropertyName("combat_turn")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int CombatTurn { get; set; }
     // plugins' data, by plugin id (MapDocument.PluginData). absent = none
     [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
     // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
@@ -274,8 +273,6 @@ public sealed class PawnDto
     [JsonPropertyName("id")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Id { get; set; }
     [JsonPropertyName("cell")] public string Cell { get; set; } = "";
     [JsonPropertyName("template_id")] public string TemplateId { get; set; } = "";
-    // combat tracker tick, written only when set (additive)
-    [JsonPropertyName("gone")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Gone { get; set; }
     // legacy fields (pre-hard-reference map files); ignored on load
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("class")] public string Class { get; set; } = "";
@@ -535,7 +532,6 @@ public static class MapSerializer
         TemplateId = p.TemplateId,
         Statuses = p.Statuses.Count == 0 ? null : StatusesToDto(p.Statuses),
         DmOnly = p.DmOnly,
-        Gone = p.HasGone,
     };
 
     public static List<PawnStatusDto> StatusesToDto(IEnumerable<PawnStatusEntry> list) =>
@@ -559,7 +555,7 @@ public static class MapSerializer
             if (!TryParseCell(d.Cell, out var c)) continue;
             var statuses = d.Statuses is not null ? StatusesFromDto(d.Statuses)
                 : StatusesFromDto(string.IsNullOrEmpty(d.Status) ? null : new[] { new PawnStatusDto { Name = d.Status } });
-            var p = new Pawn { Cell = c, TemplateId = d.TemplateId, Statuses = statuses, DmOnly = d.DmOnly, HasGone = d.Gone };
+            var p = new Pawn { Cell = c, TemplateId = d.TemplateId, Statuses = statuses, DmOnly = d.DmOnly };
             // no id (an older file) or one already used on this map: a new one
             if (!string.IsNullOrWhiteSpace(d.Id) && d.Id.Length <= 64) p.Id = d.Id;
             if (!seen.Add(p.Id)) { p.Id = Pawn.NewId(); seen.Add(p.Id); }
@@ -922,7 +918,6 @@ public static class MapSerializer
             });
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
-        dto.CombatTurn = doc.CombatTurn;
         if (doc.PluginData.Count > 0)
             dto.Plugins = doc.PluginData.ToDictionary(kv => kv.Key, kv => (System.Text.Json.Nodes.JsonObject)kv.Value.DeepClone());
         if (doc.PictureRegions.Count > 0)
@@ -988,7 +983,6 @@ public static class MapSerializer
             }
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
-        doc.CombatTurn = Math.Max(0, dto.CombatTurn);
         foreach (var (id, data) in dto.Plugins ?? new())
             if (data is not null && PluginSupport.PluginManager.ValidId(id)) doc.PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
         foreach (var rd in dto.PictureRegions ?? new())

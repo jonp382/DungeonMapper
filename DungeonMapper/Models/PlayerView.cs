@@ -46,7 +46,6 @@ public static class PlayerView
             // shown picture cells so the player pawn rules work on it
             foreach (var c in PictureShownCells(doc, b)) { shown.Add(c); v.Revealed.Add(c); }
         }
-        v.CombatTurn = doc.CombatTurn; // players see the turn number
 
         foreach (var c in doc.Cells) if (shown.Contains(c)) v.Cells.Add(c);
         foreach (var fr in doc.FloodRegions) ClipFlood(fr, shown, v);

@@ -192,7 +192,6 @@ public partial class MainWindow
     // shows something else (a door, stair or label config view).
     private void RefreshToolInfo()
     {
-        RefreshCombatUi(); // the turn follows the map too (undo, switch, load)
         NotifyPluginsMapChanged(); // and plugins hear of it
         RefreshMeasureInfo(); // kept measurements and caught pawns follow the map
         RefreshGridPanel(); // undo, map switch and load change the numbers

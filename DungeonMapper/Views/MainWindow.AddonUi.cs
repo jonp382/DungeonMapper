@@ -457,6 +457,13 @@ public partial class MainWindow
         return row;
     }
 
+    private static bool IsInside(Visual v, Visual target)
+    {
+        for (Visual? x = v; x is not null; x = Avalonia.VisualTree.VisualExtensions.GetVisualParent(x))
+            if (ReferenceEquals(x, target)) return true;
+        return false;
+    }
+
     // ---------- settings ----------
 
     private JsonObject AddonSettingValues(PluginEntry p)

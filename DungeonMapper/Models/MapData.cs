@@ -237,7 +237,7 @@ public sealed class Pawn
     /// kept, its id too; the statuses are a deep copy
     public Pawn MovedTo(CellKey cell) => new()
     {
-        Id = Id, Cell = cell, TemplateId = TemplateId, Statuses = CloneStatuses(), DmOnly = DmOnly, HasGone = HasGone,
+        Id = Id, Cell = cell, TemplateId = TemplateId, Statuses = CloneStatuses(), DmOnly = DmOnly,
     };
     public CellKey Cell { get; set; }
     public string TemplateId { get; set; } = "";
@@ -250,10 +250,6 @@ public sealed class Pawn
     /// hidden from players even on revealed cells (multiplayer). new items
     /// start hidden, files from before the flag load as visible
     public bool DmOnly { get; set; } = true;
-    /// ticked in the combat tracker: has gone this round. saved with the map
-    /// and part of undo; pass turn clears it. a move or swap carries it along
-    /// (a move makes a new Pawn: MovedTo)
-    public bool HasGone { get; set; }
 }
 
 /// one status on a pawn: the status preset's name and the turns it has left
@@ -285,9 +281,6 @@ public sealed partial class MapDocument
     // multiplayer: cells the DM has revealed to players. a mask over cell
     // coordinates, independent of the floor (copy, move and erase leave it)
     public HashSet<CellKey> Revealed { get; } = new();
-    /// turn tracking (Models/TurnTracker.cs): the turn of the combat on this
-    /// map, 0 = no combat. saved and undone with the map
-    public int CombatTurn { get; set; }
 
     /// plugins' data in this map, by plugin id (agent/plugins.md). the core
     /// never reads inside it: saved, undone and copied whole, kept when the
@@ -1890,7 +1883,6 @@ public sealed partial class MapDocument
         foreach (var im in other.Images) Images.Add(im.Copy());
         Revealed.Clear();
         foreach (var c in other.Revealed) Revealed.Add(c);
-        CombatTurn = other.CombatTurn;
         PluginData.Clear();
         foreach (var (id, data) in other.PluginData) PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
         Backdrop = other.Backdrop?.Copy();

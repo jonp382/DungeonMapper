@@ -163,10 +163,6 @@ public sealed class AppSettings
     public const int MinToolbarHeight = 24, MaxToolbarHeight = 120;
     // during combat, a glow behind each pawn not ticked as gone this round
     // (user, Dec 5). DM only
-    [JsonPropertyName("show_not_gone")] public bool ShowNotGone { get; set; } = true;
-    [JsonPropertyName("not_gone_r")] public int NotGoneR { get; set; } = 255;
-    [JsonPropertyName("not_gone_g")] public int NotGoneG { get; set; } = 176;
-    [JsonPropertyName("not_gone_b")] public int NotGoneB { get; set; } = 32;
     // the toolbar's map building tools folded away (during play)
     [JsonPropertyName("build_tools_folded")] public bool BuildToolsFolded { get; set; }
     // opacity of the major and minor lines drawn inside floored regions, in
@@ -327,8 +323,6 @@ public sealed class AppSettings
     public const string FormationHotkey = "Formation";
     // not a tool: ping the cell under the cursor (multiplayer). backslash by default
     public const string PingHotkey = "Ping";
-    // not a tool: pass turn (turn tracking). unset by default
-    public const string PassTurnHotkey = "PassTurn";
 
     /// keys a hotkey may use besides the letters a to z, with how they show
     /// (one name per key: some Avalonia keys have alias names)
@@ -395,7 +389,6 @@ public sealed class AppSettings
             [FitHotkey] = "Z",
             [FormationHotkey] = "I",
             [PingHotkey] = "OemPipe",
-            [PassTurnHotkey] = "",
         };
         return s;
     }

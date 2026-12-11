@@ -606,6 +606,12 @@ public sealed class LuaAddon
                 if (v.TryGetValue<bool>(out var b)) return b;
                 if (v.TryGetValue<string>(out var s)) return s;
                 if (v.TryGetValue<double>(out var d)) return d;
+                // numbers made in this run keep their .NET type (a Lua 20 is a long)
+                if (v.TryGetValue<long>(out var l)) return (double)l;
+                if (v.TryGetValue<int>(out var n32)) return (double)n32;
+                if (v.TryGetValue<decimal>(out var m)) return (double)m;
+                if (v.TryGetValue<float>(out var f)) return (double)f;
+                if (v.GetValueKind() == System.Text.Json.JsonValueKind.Number && double.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pd)) return pd;
                 return v.ToJsonString();
         }
         return LuaValue.Nil;

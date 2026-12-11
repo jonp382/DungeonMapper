@@ -361,7 +361,7 @@ public partial class MainWindow
         if (key == "hotkeys") return true;
         if (_addonSettings.Values.FirstOrDefault(a => a.Page == page) is { } addon) return addon.Spec.Items.Any(i => i.Kind != "section");
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
-        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetShowNotGone) || In(SetLabelText) || In(PictureToolRows);
+        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetLabelText) || In(PictureToolRows);
     }
 
     // ---- demo map (step 5) ----
@@ -402,6 +402,7 @@ public partial class MainWindow
             c.Library = lib;
             c.Document = doc;
             c.TimerZoom = SettingsDemo.TimerZoom;
+            c.TimedStatuses = true; // the demo shows the timer settings, combat addon or not
             c.CursorCell = SettingsDemo.HoverCell;
         }
         // the grid tool section's painted picture, below the rooms (DM's demo only)

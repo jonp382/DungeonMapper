@@ -1387,32 +1387,6 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     win.Close();
 }
 
-// --- not gone yet glow (user, Dec 5): during combat a glow behind each pawn
-// not ticked as gone; a setting; DM only ---
-{
-    var a = new AppSettings();
-    Check(a.ShowNotGone && (a.NotGoneR, a.NotGoneG, a.NotGoneB) == (255, 176, 32) && a.ExportJson().Contains("\"show_not_gone\""),
-        "not gone: on by default in amber, exported with the settings");
-    var h = new CanvasHarness();
-    h.Doc.AddRoom(0, 0, 9, 5);
-    h.Doc.Pawns[new CellKey(2, 2)] = new Pawn { Cell = new CellKey(2, 2), TemplateId = "nobody", DmOnly = false };
-    h.Doc.Pawns[new CellKey(6, 2)] = new Pawn { Cell = new CellKey(6, 2), TemplateId = "nobody", HasGone = true, DmOnly = false };
-    foreach (var c in h.Doc.Cells) h.Doc.Revealed.Add(c); // players can see the room and its pawns
-    // screen = (world + 1) * 40: just outside each pawn's edge, below it
-    (byte r, byte g, byte b, byte a) Below(int cx) => h.PixelAt(h.Render(), (cx + 1) * 40 + 20, (2 + 1) * 40 + 20 + 19);
-    bool Amber((byte r, byte g, byte b, byte a) p) => p.r > 150 && p.g > 90 && p.b < 120 && p.r > p.b + 80;
-    var noCombatA = Below(2);
-    TurnTracker.Start(h.Doc);
-    var waiting = Below(2); var gone = Below(6);
-    Check(!Amber(noCombatA) && Amber(waiting) && !Amber(gone), $"not gone: in combat a pawn not ticked glows, a ticked one does not, none outside combat ({noCombatA} {waiting} {gone})");
-    h.Canvas.Settings.ShowNotGone = false;
-    Check(!Amber(Below(2)), "not gone: the glow can be turned off");
-    h.Canvas.Settings.ShowNotGone = true;
-    h.Canvas.PlayerPreview = true;
-    Check(h.Canvas.Document.Pawns.ContainsKey(new CellKey(2, 2)) && !Amber(Below(2)), "not gone: players never see it (player view preview, the pawn itself showing)");
-    h.Canvas.PlayerPreview = false;
-}
-
 // --- toolbar size (user, Dec 5): button size scales the buttons and icons,
 // the bar is at least the height setting and grows to fit ---
 {
@@ -6133,112 +6107,47 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(m3.r > 180 && m3.b > 150, "multi status: three still start at the top, the first going clockwise");
 }
 
-// --- turn tracking ---
+// --- status turns (the core keeps the countdown; the combat addon decides when) ---
 {
     PawnStatusEntry E(string n, int turns) => new() { Name = n, Turns = turns };
-    var td = new MapDocument();
     var a = new Pawn { Cell = new CellKey(1, 1), TemplateId = "a", Statuses = new() { E("fear", 2), E("paralyzed", -1), E("hasted", 1) } };
-    td.Pawns[a.Cell] = a;
-    Check(TurnTracker.Pass(td).Count == 0 && a.Statuses.Count == 3, "turns: passing outside combat does nothing");
-    TurnTracker.Start(td);
-    Check(td.CombatTurn == 1 && TurnTracker.InCombat(td), "turns: combat starts at turn 1");
-    var gone = TurnTracker.Pass(td);
-    Check(td.CombatTurn == 2 && gone.Count == 1 && gone[0].Name == "hasted" && gone[0].Cell == a.Cell, "turns: a pass counts down and a status at 0 wears off");
+    var gone = TurnTracker.Tick(new[] { a });
+    Check(gone.Count == 1 && gone[0].Name == "hasted" && gone[0].Cell == a.Cell, "turns: a tick counts down and a status at 0 wears off");
     Check(a.Statuses.Single(x => x.Name == "fear").Turns == 1 && a.Statuses.Single(x => x.Name == "paralyzed").Turns == -1, "turns: timed ones count down, permanent ones stay");
+    var td = new MapDocument();
+    td.Pawns[a.Cell] = a;
     var before = MapSerializer.FromJson(MapSerializer.ToJson(td));
-    a.Statuses.Single(x => x.Name == "fear").Turns = 3;
-    var ended = TurnTracker.End(td);
-    Check(ended.Count == 1 && ended[0].Name == "fear" && St(a) == "paralyzed" && td.CombatTurn == 0, "turns: end combat removes timed statuses, keeps permanent, resets the turn");
-    Check(before.CombatTurn == 2 && St(before.Pawns[a.Cell]) == "fear,paralyzed", "turns: the turn and turns left are saved with the map");
-    Check(TurnTracker.Diff(before, td).Select(g => g.Name).SequenceEqual(new[] { "fear" }), "turns: players see what wore off by comparing the maps they are sent");
-    Check(TurnTracker.Diff(before, before).Count == 0, "turns: no text when the turn did not move");
-    Check(TurnTracker.CleanTurns(0) == -1 && TurnTracker.CleanTurns(-7) == -1 && TurnTracker.CleanTurns(5000) == TurnTracker.MaxTurns && TurnTracker.CleanTurns(4) == 4, "turns: bad durations are cleaned");
-    var pv = PlayerView.Build(before);
-    Check(pv.CombatTurn == 2, "turns: players are sent the turn");
-
-    // canvas floating text
+    Check(St(before.Pawns[a.Cell]) == "fear,paralyzed" && before.Pawns[a.Cell].Statuses.First(x => x.Name == "fear").Turns == 1, "turns: turns left are saved with the map");
+    var ended = TurnTracker.ClearTimed(new[] { a });
+    Check(ended.Count == 1 && ended[0].Name == "fear" && St(a) == "paralyzed", "turns: clearing removes timed statuses, keeps permanent ones");
+    Check(TurnTracker.Diff(before, td).Select(g => g.Name).SequenceEqual(new[] { "fear" }), "turns: players see what wore off (a status with 1 turn left gone) by comparing the maps they are sent");
+    Check(TurnTracker.Diff(before, before).Count == 0, "turns: nothing gone, no text");
+    var moved = MapSerializer.FromJson(MapSerializer.ToJson(before));
+    var mp = moved.Pawns[a.Cell];
+    moved.Pawns.Remove(a.Cell);
+    var mp2 = mp.MovedTo(new CellKey(3, 3));
+    mp2.Statuses.RemoveAll(x => x.Name == "fear");
+    moved.Pawns[mp2.Cell] = mp2;
+    Check(TurnTracker.Diff(before, moved) is [{ Name: "fear" } g1] && g1.Cell == new CellKey(3, 3), "turns: found by pawn id, shown where the pawn is now");
+    Check(TurnTracker.CleanTurns(0) == -1 && TurnTracker.CleanTurns(-7) == -1 && TurnTracker.CleanTurns(5000) == TurnTracker.MaxTurns && TurnTracker.CleanTurns(4) == 4, "turns: clean turns");
     var h = new CanvasHarness();
     h.Canvas.ShowWoreOff(new[] { new TurnTracker.WoreOff(new CellKey(1, 1), "fear"), new TurnTracker.WoreOff(new CellKey(1, 1), "hasted") });
     Check(h.Canvas.FloatingCount == 2 && h.Canvas.FloatingTexts.Contains("fear wore off!"), "turns: floating text over the pawn for each status");
     h.Render();
-
-    // window: buttons, pass, undo, end, hero elsewhere, hotkey
-    _ = new CanvasHarness();
-    string step = "construct";
-    try
-    {
-        var t = typeof(DungeonMapper.Views.MainWindow);
-        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
-        object? CallOn(object w, string name, params object?[] args) =>
-            t.GetMethods(flags).First(m => m.Name == name && m.GetParameters().Length == args.Length).Invoke(w, args);
-        var w = new DungeonMapper.Views.MainWindow(); w.Show();
-        var wlib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
-        var pre = (CampaignPresets)t.GetProperty("ActivePresets", flags)!.GetValue(w)!;
-        wlib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Gob" });
-        wlib.Pawns.Add(new PawnTemplate { Id = "hero", Name = "Ana", Hero = true });
-        var canvas = (MapCanvas)FieldOf(w, "Canvas")!;
-        var hdoc = canvas.Document;
-        var gp = new Pawn { Cell = new CellKey(2, 1), TemplateId = "gob", Statuses = new() { E("fear", 1), E("paralyzed", -1) } };
-        hdoc.Pawns[gp.Cell] = gp;
-        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", hdoc });
-        Avalonia.Controls.Control C(string n) => (Avalonia.Controls.Control)FieldOf(w, n)!;
-        Check(C("BtnStartCombat").IsVisible && !C("BtnPassTurn").IsVisible && !C("TurnLabel").IsVisible, "turns window: start combat shows outside combat");
-
-        step = "start";
-        CallOn(w, "StartCombat");
-        Check(hdoc.CombatTurn == 1 && C("BtnPassTurn").IsVisible && C("BtnEndCombat").IsVisible && !C("BtnStartCombat").IsVisible
-            && ((Avalonia.Controls.TextBlock)C("TurnLabel")).Text == "turn 1", "turns window: start combat shows pass turn, the turn and end combat");
-
-        step = "pass";
-        CallOn(w, "PassTurn");
-        Check(hdoc.CombatTurn == 2 && St(hdoc.Pawns[gp.Cell]) == "paralyzed" && canvas.FloatingTexts.Contains("fear wore off!"), "turns window: pass turn wears off fear with floating text");
-        CallOn(w, "DoUndo");
-        Check(hdoc.CombatTurn == 1 && St(hdoc.Pawns[gp.Cell]) == "fear,paralyzed" && ((Avalonia.Controls.TextBlock)C("TurnLabel")).Text == "turn 1", "turns window: undo brings the turn and the status back");
-
-        step = "pawn view turns";
-        CallOn(w, "ShowPawnInfo", hdoc.Pawns[gp.Cell]);
-        var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
-        panel.UpdateLayout();
-        var box = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.TextBox>().First(b => (b.Tag as string) == "fear");
-        Check(box.Text == "1", "turns window: a ticked status shows its turns left");
-        box.Text = "0";
-        box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
-        Check(hdoc.Pawns[gp.Cell].Statuses.First(x => x.Name == "fear").Turns == 1, "turns window: 0 turns is refused");
-        box.Text = "4";
-        box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
-        Check(hdoc.Pawns[gp.Cell].Statuses.First(x => x.Name == "fear").Turns == 4, "turns window: a new number of turns is kept");
-        var fearPreset = pre.PawnStatuses.First(x => x.Name == "fear");
-        fearPreset.DefaultTurns = 3;
-        CallOn(w, "RemovePawnStatus", gp.Cell, "fear");
-        CallOn(w, "AddPawnStatus", gp.Cell, "fear");
-        Check(hdoc.Pawns[gp.Cell].Statuses.First(x => x.Name == "fear").Turns == 3, "turns window: adding a status fills in its default turns");
-
-        step = "hero elsewhere";
-        var other = new MapEntry { Name = "other", Doc = new MapDocument() };
-        var proj = (MapProject)FieldOf(w, "_project")!;
-        proj.Maps.Add(other);
-        other.Doc.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "hero", Statuses = new() { E("fear", 2) } };
-        other.Doc.Pawns[new CellKey(1, 0)] = new Pawn { Cell = new CellKey(1, 0), TemplateId = "gob", Statuses = new() { E("fear", 2) } };
-        CallOn(w, "PassTurn");
-        Check(other.Doc.Pawns[new CellKey(0, 0)].Statuses[0].Turns == 1 && other.Doc.Pawns[new CellKey(1, 0)].Statuses[0].Turns == 2, "turns window: a hero on another map counts down, other pawns there do not");
-
-        step = "end";
-        CallOn(w, "EndCombat");
-        Check(hdoc.CombatTurn == 0 && St(hdoc.Pawns[gp.Cell]) == "paralyzed" && other.Doc.Pawns[new CellKey(0, 0)].Statuses.Count == 0
-            && C("BtnStartCombat").IsVisible && !C("TurnLabel").IsVisible, "turns window: end combat clears timed statuses (heroes elsewhere too) and hides the counter");
-        w.Close();
-    }
-    catch (Exception ex)
-    {
-        Check(false, $"turns window: test failed at {step}: {(ex.InnerException ?? ex)}");
-    }
+    Check(!new DungeonMapper.Controls.MapCanvas().TimedStatuses, "turns: without an addon counting them, statuses show no turns");
 }
 
-// --- turn tracking: players (two windows) ---
+// --- combat addon (addons/combat, step 4): initiative, turns, the strip,
+// players ending their heroes' turn (two windows) ---
 {
     _ = new CanvasHarness();
     string step = "construct";
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_combat_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "combat"));
+    foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "combat")))
+        File.Copy(f, Path.Combine(root, "combat", Path.GetFileName(f)));
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    DungeonMapper.Views.MainWindow? dm = null, pl = null;
     try
     {
         bool WaitFor(Func<bool> cond, int ms = 4000)
@@ -6252,49 +6161,114 @@ try { Directory.Delete(imgDir, true); } catch { }
             }
             return cond();
         }
+        void Pump() { for (int i = 0; i < 3; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
         var t = typeof(DungeonMapper.Views.MainWindow);
         var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         object? CallOn(object w, string name, params object?[] args) =>
             t.GetMethods(flags).First(m => m.Name == name && m.GetParameters().Length == args.Length).Invoke(w, args);
         object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
-        var dm = new DungeonMapper.Views.MainWindow(); dm.Show();
-        var pl = new DungeonMapper.Views.MainWindow(); pl.Show();
+        IEnumerable<T2> All<T2>(Avalonia.Controls.Control c) => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(c).OfType<T2>();
+        void Click(Avalonia.Controls.Button b) { b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent)); Pump(); }
+        dm = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 }; dm.Show();
+        pl = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 }; pl.Show();
+        Pump();
         var dmCanvas = (MapCanvas)FieldOf(dm, "Canvas")!;
         var plCanvas = (MapCanvas)FieldOf(pl, "Canvas")!;
+        Check(dmCanvas.TimedStatuses, "combat: with the combat addon on, statuses count turns");
         var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(dm)!;
-        lib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Ana", Affiliation = "Player" });
+        lib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Ana", Affiliation = "Player", Hero = true });
+        lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Gob", Affiliation = "Enemy" });
+        lib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc", Affiliation = "Enemy" });
         var dmDoc = dmCanvas.Document;
-        AddRoom(dmDoc, 0, 0, 5, 5);
+        AddRoom(dmDoc, 0, 0, 8, 5);
         dmDoc.SetRevealed(dmDoc.RevealRoomCells(new CellKey(1, 1)), true);
-        dmDoc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "pc", DmOnly = false, Statuses = new() { new PawnStatusEntry { Name = "fear", Turns = 1 } } };
-        t.GetMethod("CommitStep", flags)!.Invoke(dm, new object?[] { "test", dmDoc });
+        Pawn Put(string tid, int x, int y, bool hidden = false, params (string n, int t)[] st)
+        {
+            var p = new Pawn { Cell = new CellKey(x, y), TemplateId = tid, DmOnly = hidden, Statuses = st.Select(q => new PawnStatusEntry { Name = q.n, Turns = q.t }).ToList() };
+            dmDoc.Pawns[p.Cell] = p;
+            return p;
+        }
+        var ana = Put("pc", 1, 1, false, ("bless", 2));
+        var gob1 = Put("gob", 3, 1, false, ("fear", 1));
+        var gob2 = Put("gob", 4, 1);
+        var orc = Put("orc", 5, 1);
+        var ghost = Put("orc", 6, 3, hidden: true);
+        dmDoc.PluginData["combat"] = System.Text.Json.Nodes.JsonNode.Parse("{\"pawns\":{\"" + ana.Id + "\":{\"init\":20},\"" + gob1.Id + "\":{\"init\":15},\"" + gob2.Id + "\":{\"init\":15},\"" + orc.Id + "\":{\"init\":10},\"" + ghost.Id + "\":{\"init\":30}}}")!.AsObject();
+        t.GetMethod("CommitStep", flags, new[] { typeof(string), typeof(MapDocument) })!.Invoke(dm, new object?[] { "setup", dmDoc });
+        Pump();
+
+        step = "start";
+        var bar = (Avalonia.Controls.StackPanel)FieldOf(dm, "PluginBar")!;
+        Click(bar.Children.OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "combat"));
+        var panels = (Avalonia.Controls.Panel)FieldOf(dm, "AddonPanels")!;
+        var panel = panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-combat-combat");
+        Check(panel.IsVisible && All<Avalonia.Controls.TextBox>(panel).Count() == 4, "combat: the combat panel lists the pawns in combat with their initiative (not the hidden one)");
+        Click(All<Avalonia.Controls.Button>(panel).First(b => b.Content as string == "start combat"));
+        var dmStrips = (Avalonia.Controls.StackPanel)FieldOf(dm, "AddonStrips")!;
+        List<(string name, bool active)> Order(Avalonia.Controls.StackPanel strips) =>
+            All<Avalonia.Controls.Border>(strips).Where(b => b.Tag as string == "portrait")
+                .Select(b => (All<Avalonia.Controls.TextBlock>(b).First().Text ?? "", b.Classes.Contains("selected"))).ToList();
+        Pump();
+        var order = Order(dmStrips);
+        Check(order.Select(o => o.name).SequenceEqual(new[] { "Ana", "Gob", "Gob", "Orc" }) && order[0].active && !order[1].active,
+            $"combat: the strip shows the order, highest first, Ana's turn ({string.Join(", ", order)})");
+        Check(dmCanvas.PawnMarks.Keys.SequenceEqual(new[] { ana.Id }), "combat: whose turn it is glows");
+        Avalonia.Controls.Button StripButton(Avalonia.Controls.StackPanel strips, string label) => All<Avalonia.Controls.Button>(strips).First(b => b.Content as string == label);
+
+        step = "next";
+        Click(StripButton(dmStrips, "next turn"));
+        var d1 = dmCanvas.Document;
+        Check(d1.Pawns[ana.Cell].Statuses[0].Turns == 1 && d1.Pawns[gob1.Cell].Statuses[0].Turns == 1, "combat: the turn that ends ticks only its own pawns' statuses");
+        order = Order(dmStrips);
+        Check(order[1].active && order[2].active && !order[0].active && dmCanvas.PawnMarks.Count == 2, "combat: same initiative and side share a turn (both goblins)");
+        Click(StripButton(dmStrips, "next turn"));
+        Check(dmCanvas.Document.Pawns[gob1.Cell].Statuses.Count == 0 && dmCanvas.FloatingTexts.Contains("fear wore off!"), "combat: the goblins' turn ends: fear wears off");
+        Click(StripButton(dmStrips, "next turn"));
+        var round = All<Avalonia.Controls.TextBlock>(dmStrips).First().Text;
+        Check(round == "round 2" && Order(dmStrips)[0].active, $"combat: after the last turn a new round starts at the top ({round})");
+        CallOn(dm, "DoUndo");
+        Pump();
+        Check(All<Avalonia.Controls.TextBlock>(dmStrips).First().Text == "round 1" && Order(dmStrips)[3].active, "combat: undo takes the turn back");
+        CallOn(dm, "DoRedo");
+        Pump();
+
+        step = "players";
         t.GetField("_hostPort", flags)!.SetValue(dm, 0);
-        Check(CallOn(dm, "StartHosting") is null, "turns players: hosting starts");
+        Check(CallOn(dm, "StartHosting") is null, "combat: hosting starts");
         var host = (DungeonMapper.Net.SessionHost)FieldOf(dm, "_host")!;
         var client = Task.Run(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", host.Port, "", "Dee")).GetAwaiter().GetResult();
         CallOn(pl, "EnterPlayerMode", client);
-        Avalonia.Controls.Control C(string n) => (Avalonia.Controls.Control)FieldOf(pl, n)!;
-        Check(WaitFor(() => plCanvas.RemoteDocument?.Pawns.Count == 1) && !C("BtnStartCombat").IsVisible && !C("TurnLabel").IsVisible, "turns players: no combat, no buttons");
-
-        step = "start";
-        CallOn(dm, "StartCombat");
         CallOn(dm, "PublishNow");
-        Check(WaitFor(() => C("TurnLabel").IsVisible) && ((Avalonia.Controls.TextBlock)C("TurnLabel")).Text == "turn 1"
-            && !C("BtnPassTurn").IsVisible && !C("BtnEndCombat").IsVisible, "turns players: players see the turn number only");
-
-        step = "pass";
-        CallOn(dm, "PassTurn");
+        var plStrips = (Avalonia.Controls.StackPanel)FieldOf(pl, "AddonStrips")!;
+        Check(WaitFor(() => Order(plStrips).Count == 4) && Order(plStrips)[0].active, "combat: players see the order (never the hidden pawn)");
+        Check(All<Avalonia.Controls.Button>(plStrips).Any(b => b.Content as string == "end turn") && !All<Avalonia.Controls.Button>(plStrips).Any(b => b.Content as string == "next turn"),
+            "combat: on a hero's turn players get end turn, not the DM's buttons");
+        Click(StripButton(plStrips, "end turn"));
+        Check(WaitFor(() => dmCanvas.Document.Pawns[ana.Cell].Statuses.Count == 0), "combat: a player's end turn reaches the DM: Ana's turn ends, bless wears off");
+        var undoHead = ((Avalonia.Controls.MenuItem)FieldOf(dm, "MenuUndo")!).Header as string ?? "";
+        Check(undoHead.Contains("Dee ends the turn"), $"combat: the DM can undo it ({undoHead})");
         CallOn(dm, "PublishNow");
-        Check(WaitFor(() => ((Avalonia.Controls.TextBlock)C("TurnLabel")).Text == "turn 2") && plCanvas.FloatingTexts.Contains("fear wore off!"),
-            "turns players: a status wearing off shows its text for players too");
+        Check(WaitFor(() => Order(plStrips).Count == 4 && Order(plStrips)[1].active) && plCanvas.FloatingTexts.Contains("bless wore off!"),
+            "combat: players see the next turn and what wore off");
+        Check(!All<Avalonia.Controls.Button>(plStrips).Any(b => b.Content as string == "end turn"), "combat: not a hero's turn: no end turn for players");
 
+        step = "end";
+        Click(StripButton(dmStrips, "end combat"));
+        CallOn(dm, "PublishNow");
+        Check(!dmStrips.Children.OfType<Avalonia.Controls.Border>().Any(b => b.IsVisible) && dmCanvas.PawnMarks.Count == 0, "combat: end combat hides the strip and the glow");
+        Check(WaitFor(() => !plStrips.Children.OfType<Avalonia.Controls.Border>().Any(b => b.IsVisible)), "combat: for players too");
         CallOn(pl, "LeavePlayerMode", "test");
         CallOn(dm, "StopHosting");
-        dm.Close(); pl.Close();
     }
     catch (Exception ex)
     {
-        Check(false, $"turns players: test failed at {step}: {(ex.InnerException ?? ex)}");
+        Check(false, $"combat: test failed at {step}: {(ex.InnerException ?? ex)}");
+    }
+    finally
+    {
+        dm?.Close(); pl?.Close();
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
+        try { Directory.Delete(root, true); } catch { }
     }
 }
 
@@ -6308,6 +6282,7 @@ try { Directory.Delete(imgDir, true); } catch { }
     var h = new CanvasHarness();
     var pre = CampaignPresets.Default();
     pre.PawnStatuses.Add(new PawnStatus("hasted", 40, 220, 60, 3));
+    h.Canvas.TimedStatuses = true; // the combat addon would say so
     h.Canvas.Presets = pre;
     h.Canvas.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
     h.Doc.AddRoom(0, 0, 4, 4);
@@ -7113,6 +7088,8 @@ try { Directory.Delete(imgDir, true); } catch { }
     {
         var wlib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
         wlib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Gob" });
+        // status turns show only while an addon counts them (the combat addon)
+        CallOn(w, "SetAddonTimedStatuses", new DungeonMapper.PluginSupport.PluginEntry { Folder = "combat" }, true);
         var canvas = (MapCanvas)FieldOf(w, "Canvas")!;
         var pdoc = canvas.Document;
         var cell = new CellKey(1, 1);
@@ -8041,94 +8018,6 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(cv.KeptMeasures.Count == 1 && cv.KeptMeasures[0].Kind == MapCanvas.MeasureKind.Radius, "keep measure: one can be removed");
     cv.ClearKept();
     Check(cv.KeptMeasures.Count == 0, "keep measure: clear kept removes the rest");
-}
-
-// --- combat tracker ---
-{
-    // "has gone" rides along when a pawn moves (a move makes a new Pawn), and is saved
-    using var hh = new CanvasHarness();
-    hh.Canvas.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
-    hh.Doc.AddRoom(0, 0, 9, 9);
-    hh.Doc.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "a", HasGone = true };
-    hh.Canvas.Mode = ToolMode.Select;
-    hh.Drag(1, 1, 4, 1);
-    Check(hh.Doc.Pawns.TryGetValue(new CellKey(4, 1), out var movedP) && movedP.HasGone, "combat tracker: a dragged pawn stays gone");
-    hh.Doc.Pawns[new CellKey(5, 1)] = new Pawn { Cell = new CellKey(5, 1), TemplateId = "a", HasGone = true };
-    PlayerPawns.ApplyMove(hh.Doc, new CellKey(5, 1), new CellKey(6, 2));
-    Check(hh.Doc.Pawns[new CellKey(6, 2)].HasGone, "combat tracker: a player's move keeps it");
-    var saved = MapSerializer.FromJson(MapSerializer.ToJson(hh.Doc));
-    Check(saved.Pawns[new CellKey(6, 2)].HasGone && saved.Pawns[new CellKey(4, 1)].HasGone, "combat tracker: gone is saved with the map");
-    var fresh = new MapDocument(); fresh.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "a" };
-    Check(!MapSerializer.ToJson(fresh).Contains("\"gone\""), "combat tracker: gone is only written when set");
-
-    var t = typeof(DungeonMapper.Views.MainWindow);
-    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-    object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
-    object? CallOn(object w, string name, params object?[] args) =>
-        t.GetMethods(flags).First(m => m.Name == name && m.GetParameters().Length == args.Length).Invoke(w, args);
-    var w = new DungeonMapper.Views.MainWindow(); w.Show();
-    try
-    {
-        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
-        var canvas = (MapCanvas)FieldOf(w, "Canvas")!;
-        var tracker = (Avalonia.Controls.Border)FieldOf(w, "CombatTracker")!;
-        var tl = (CampaignHistory)FieldOf(w, "_timeline")!;
-        var md = canvas.Document;
-        lib.Pawns.Add(new PawnTemplate { Id = "hero", Name = "Hero", Affiliation = "Player" });
-        lib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc", Affiliation = "Enemy" });
-        md.AddRoom(0, 0, 9, 9);
-        md.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "hero", Statuses = new() { new PawnStatusEntry { Name = "blessed", Turns = 3 } } };
-        md.Pawns[new CellKey(5, 5)] = new Pawn { Cell = new CellKey(5, 5), TemplateId = "orc" };
-        CallOn(w, "CommitStep", "setup", null);
-        Check(!tracker.IsVisible, "combat tracker: hidden out of combat");
-        CallOn(w, "StartCombat");
-        tracker.UpdateLayout();
-        List<string> Texts() { tracker.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? "").ToList(); }
-        List<Avalonia.Controls.CheckBox> Boxes() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.CheckBox>().ToList();
-        Check(tracker.IsVisible && Texts().Contains("turn 1") && Texts().Contains("0 of 2 gone"), "combat tracker: start combat shows it with the turn and nobody gone");
-        var names = Texts();
-        Check(names.IndexOf("Hero") >= 0 && names.IndexOf("Orc") > names.IndexOf("Hero") && names.Contains("3"),
-            "combat tracker: one row per pawn, grouped by affiliation (Player before Enemy), status turns shown");
-        Boxes()[0].IsChecked = true;
-        Check(Texts().Contains("1 of 2 gone") && md.Pawns[new CellKey(1, 1)].HasGone, "combat tracker: ticking a box marks the pawn as gone");
-        Check(tl.UndoStep!.Name == "Hero has gone", $"combat tracker: a tick is a named undo step ({tl.UndoStep.Name})");
-        // a status added in the pawn's view shows in the tracker straight away
-        int dots = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.Shapes.Ellipse>().Count();
-        var orcP = md.Pawns[new CellKey(5, 5)];
-        CallOn(w, "SetPawnStatuses", orcP, new List<PawnStatusEntry> { new() { Name = "blessed", Turns = 7 } });
-        tracker.UpdateLayout();
-        Check(Texts().Contains("7") && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.Shapes.Ellipse>().Count() > dots,
-            "combat tracker: a new status shows at once");
-        CallOn(w, "SetPawnStatuses", orcP, new List<PawnStatusEntry>());
-        Check(!Texts().Contains("7"), "combat tracker: a removed status goes at once");
-        // only the open map's pawns
-        var otherMap = new MapEntry { Name = "Elsewhere" };
-        otherMap.Doc.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "orc" };
-        ((MapProject)FieldOf(w, "_project")!).Maps.Add(otherMap);
-        CallOn(w, "RefreshCombatTracker");
-        Check(Texts().Contains("1 of 2 gone"), "combat tracker: pawns on other maps are not listed");
-        ((MapProject)FieldOf(w, "_project")!).Maps.Remove(otherMap);
-        CallOn(w, "PassTurn");
-        Check(Texts().Contains("turn 2") && Texts().Contains("0 of 2 gone") && Boxes().All(b => b.IsChecked != true), "combat tracker: pass turn unticks everyone");
-        CallOn(w, "DoUndo");
-        Check(Texts().Contains("turn 1") && Texts().Contains("1 of 2 gone"), "combat tracker: undoing pass turn brings the ticks back");
-        CallOn(w, "DoUndo"); CallOn(w, "DoUndo"); CallOn(w, "DoUndo");
-        Check(Texts().Contains("0 of 2 gone"), "combat tracker: undoing the tick unticks it");
-        CallOn(w, "DoRedo"); CallOn(w, "DoRedo"); CallOn(w, "DoRedo"); CallOn(w, "DoRedo");
-        Check(Texts().Contains("turn 2") && Texts().Contains("0 of 2 gone"), "combat tracker: redo goes forward again");
-        // its own pass turn and end combat buttons, folded away with the list
-        List<Avalonia.Controls.Button> TrackerButtons() { tracker.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tracker).OfType<Avalonia.Controls.Button>().ToList(); }
-        Avalonia.Controls.Button Btn(string label) => TrackerButtons().First(b => (b.Content as string) == label);
-        Btn("pass turn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-        Check(Texts().Contains("turn 3"), "combat tracker: its pass turn button passes the turn");
-        Btn("▾").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-        Check(!TrackerButtons().Any(b => (b.Content as string) is "pass turn" or "end combat"), "combat tracker: folding hides its buttons");
-        Btn("▸").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-        Btn("end combat").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-        Check(!tracker.IsVisible && md.Pawns.Values.All(p => !p.HasGone), "combat tracker: its end combat button ends it, hides it and clears the ticks");
-    }
-    catch (Exception ex) { Check(false, $"combat tracker: window test failed: {(ex.InnerException ?? ex)}"); }
-    w.Close();
 }
 
 // --- pawn tool: heroes first ---
@@ -9737,7 +9626,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         T F<T>(string n) => (T)t.GetField(n, flags)!.GetValue(w)!;
         var btn = F<Avalonia.Controls.Button>("BtnHideUi");
         var parts = new Avalonia.Controls.Control[] { F<Avalonia.Controls.Control>("TopChrome"), F<Avalonia.Controls.Control>("MapStrip"),
-            F<Avalonia.Controls.Control>("ToolPanel"), F<Avalonia.Controls.Control>("CombatTrackerHost") };
+            F<Avalonia.Controls.Control>("ToolPanel"), F<Avalonia.Controls.Control>("AddonStripsHost") };
         Check(!btn.IsVisible && parts.All(p => p.IsVisible), "hide ui: no button and everything shows outside a session");
         t.GetMethod("RefreshHideUi", flags)!.Invoke(w, new object[] { true });
         Check(btn.IsVisible && (string?)btn.Content == "hide ui" && Avalonia.Controls.ToolTip.GetTip(btn) is not null, "hide ui: the button shows in a session");
@@ -9769,7 +9658,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         d.AddRoom(0, 0, 5, 5);
         d.SetRevealed(d.RevealRoomCells(K(1, 1)), true);
         d.Pawns[K(1, 1)] = new Pawn { Cell = K(1, 1), TemplateId = "ana", DmOnly = false };
-        d.Pawns[K(3, 1)] = new Pawn { Cell = K(3, 1), TemplateId = "gob", DmOnly = true, HasGone = true, Statuses = { new PawnStatusEntry { Name = "x" } } };
+        d.Pawns[K(3, 1)] = new Pawn { Cell = K(3, 1), TemplateId = "gob", DmOnly = true, Statuses = { new PawnStatusEntry { Name = "x" } } };
         return d;
     }
     var d = Room();
@@ -9784,7 +9673,7 @@ try { Directory.Delete(imgDir, true); } catch { }
     var gTo = aside![0].To;
     Check(Math.Max(Math.Abs(gTo.X - 3), Math.Abs(gTo.Y - 1)) == 1 && d.IsFloorCell(gTo) && gTo != K(1, 1) && ReferenceEquals(d.Pawns[gTo], gob) && gob.Cell == gTo,
         $"step aside: it moves next door onto floor, never the cell the mover left ({gTo})");
-    Check(gob.DmOnly && gob.HasGone && gob.Statuses.Count == 1, "step aside: still hidden, its status and turn kept");
+    Check(gob.DmOnly && gob.Statuses.Count == 1, "step aside: still hidden, its status kept");
     Check(PlayerView.Build(d).Pawns.Count == 1, "step aside: players still see only their pawn");
 
     // a visible pawn still blocks
@@ -10679,6 +10568,9 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(m.Enable(E("hooks")), $"combat hooks: an addon using them starts ({E("hooks").Error})");
         var h = hosts["hooks"];
         Check(h.Timed, "combat hooks: it says it counts status turns");
+        Check(DungeonMapper.PluginSupport.LuaAddon.ToLua(System.Text.Json.Nodes.JsonValue.Create(20L)).Type == Lua.LuaValueType.Number
+            && DungeonMapper.PluginSupport.LuaAddon.ToLua(System.Text.Json.Nodes.JsonValue.Create(3)).Read<double>() == 3,
+            "addon data: a whole number saved this run reads back as a number, not a string");
         Check(h.Strips["order"] is [{ Kind: "portrait", PawnId: "p1", Text: "Gob", Sub: "17", Active: true }, { Kind: "button" }] && h.StripShown("order"), "combat hooks: a strip of portraits and buttons, shown");
         Check(h.Marks.TryGetValue("p1", out var mk) && mk == "#ff8800", "combat hooks: a glow on a pawn");
         h.Keys["next"].press();

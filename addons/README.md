@@ -48,7 +48,10 @@ local dm = ...
 | `dm.map.pawns()` | a list of `{ id, x, y, template, name, side, hero, hidden, statuses }` |
 | `dm.map.find_pawn(id)` | centers the map on it |
 | `dm.map.data()` | a copy of this addon's data in the open map |
-| `dm.map.edit(step, fn(data))` | changes it as one undo step named `step`; false for players |
+| `dm.map.edit(step, fn(data, map))` | changes it as one undo step named `step`; false for players. `map` changes pawns in the same step (below) |
+| `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
+| `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()` |
+| `dm.statuses.timed(on)` | says this addon counts status turns down. Statuses show turns left and timers only while some addon says so |
 
 ### Map data
 
@@ -61,6 +64,22 @@ removed:
 
 Data must be saveable: tables, strings, numbers and booleans. Functions and
 tables that hold themselves can't be saved.
+
+### Status turns
+
+Inside `dm.map.edit`, the second argument changes pawns' statuses in the same
+undo step:
+
+```lua
+dm.map.edit("next turn", function(d, map)
+  local gone = map.tick({ id1, id2 })   -- timed statuses count down one; at 0 they wear off
+  map.clear_timed(all_ids)              -- timed statuses removed (end of combat)
+  -- both return what wore off: { { pawn = id, status = "fear" }, ... }
+end)
+```
+
+"Wore off" text shows over the pawns, for players too. If the function errors,
+the statuses are put back with the rest.
 
 ### Players to the DM
 
@@ -91,6 +110,9 @@ b.set { label = "round 2", active = true }   b.remove()
 local p = dm.panel { id = "turns", title = "turns", width = 260 }
 p.set { ...pieces... }   p.show()   p.hide()   p.toggle()   p.shown()   p.title("t")   p.remove()
 
+local s = dm.strip { id = "order" }      -- a row under the toolbar, centered, not movable
+s.set { ...pieces... }   s.show()   s.hide()   s.shown()   s.remove()
+
 dm.settings.category { title = "my addon",
   { kind = "section", label = "looks" },
   { kind = "toggle", key = "glow", label = "glow", hint = "tooltip", default = true },
@@ -107,7 +129,7 @@ dm.pawn_menu.section { title = "my addon", build = function(pawn) return { ...pi
 Bar buttons sit next to the map list. The ones that don't fit go behind ».
 Settings categories appear under plugins in settings.
 
-Pieces, for `panel.set` and pawn menu sections:
+Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 
 | kind | fields |
 |---|---|
@@ -121,6 +143,10 @@ Pieces, for `panel.set` and pawn menu sections:
 | `choice` | `label`, `options`, `value`, `on_change(option)` |
 | `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
+| `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
 
-Every piece can also have a `tip`. Handle methods work with `.` or `:`.
+Every piece can also have a `tip`.
+
+`addons/combat` is a whole addon built on this: initiative, turns, a strip,
+players ending their turn. `addons/ui-demo` shows every piece. Handle methods work with `.` or `:`.
 Everything an addon adds goes away when it is switched off.

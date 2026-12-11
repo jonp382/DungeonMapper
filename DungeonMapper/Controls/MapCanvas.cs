@@ -782,29 +782,6 @@ public sealed partial class MapCanvas : Control
         }
     }
 
-    // ---- not gone yet (user, Dec 5) ----
-    // during combat, a soft glow behind every pawn not ticked as gone in the
-    // combat tracker this round. DM only: never in the player view preview or
-    // a joined session (players' copies carry no ticks)
-    private (int r, int g, int b, IBrush brush)? _notGoneBrush;
-
-    private IBrush? NotGoneGlowBrush()
-    {
-        if (!Settings.ShowNotGone || !TurnTracker.InCombat(Document) || _preview is not null || _remote is not null) return null;
-        var (r, g, b) = (Settings.NotGoneR, Settings.NotGoneG, Settings.NotGoneB);
-        if (_notGoneBrush is { } c && c.r == r && c.g == g && c.b == b) return c.brush;
-        IBrush brush = new RadialGradientBrush
-        {
-            GradientStops =
-            {
-                new GradientStop(Color.FromArgb(230, (byte)r, (byte)g, (byte)b), 0.62),
-                new GradientStop(Color.FromArgb(0, (byte)r, (byte)g, (byte)b), 1),
-            },
-        };
-        _notGoneBrush = (r, g, b, brush);
-        return brush;
-    }
-
     /// addons' glows behind pawns (pawn id -> color), this app only (MainWindow.AddonUi.cs)
     public Dictionary<string, Color> PawnMarks { get; } = new();
     private readonly Dictionary<Color, IBrush> _markBrushes = new();
@@ -819,7 +796,7 @@ public sealed partial class MapCanvas : Control
         return _markBrushes[c] = b;
     }
 
-    private void DrawNotGoneGlow(DrawingContext ctx, CellKey c, IBrush brush)
+    private void DrawMarkGlow(DrawingContext ctx, CellKey c, IBrush brush)
     {
         double gr = _scale * 0.66;
         ctx.DrawEllipse(brush, null, WorldToScreen(c.X + 0.5, c.Y + 0.5), gr, gr);
@@ -1383,15 +1360,13 @@ public sealed partial class MapCanvas : Control
         // a pawn that moved slides from where it was (MapCanvas.Slide)
         var slideNow = DateTime.Now;
         UpdateSlides(slideNow);
-        // during combat, a glow behind each pawn not ticked as gone yet
-        var notGone = NotGoneGlowBrush();
         foreach (var (c, p) in Document.Pawns)
         {
             if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
             using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
             {
-                if (notGone is not null && !p.HasGone) DrawNotGoneGlow(ctx, c, notGone);
-                else if (_preview is null && PawnMarks.Count > 0 && PawnMarks.TryGetValue(p.Id, out var mark)) DrawNotGoneGlow(ctx, c, MarkBrush(mark));
+                // an addon's glow (the combat addon: whose turn it is)
+                if (_preview is null && PawnMarks.Count > 0 && PawnMarks.TryGetValue(p.Id, out var mark)) DrawMarkGlow(ctx, c, MarkBrush(mark));
                 DrawPawnGlyph(ctx, c, p.TemplateId, p.Statuses);
             }
         }

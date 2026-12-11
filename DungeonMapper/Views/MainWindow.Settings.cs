@@ -41,8 +41,6 @@ public partial class MainWindow
                 (s, c) => (s.MajorGridR, s.MajorGridG, s.MajorGridB) = c),
             new(SetMinorColor, ResetMinorColor, s => (s.MinorGridR, s.MinorGridG, s.MinorGridB),
                 (s, c) => (s.MinorGridR, s.MinorGridG, s.MinorGridB) = c),
-            new(SetNotGoneColor, ResetNotGoneColor, s => (s.NotGoneR, s.NotGoneG, s.NotGoneB),
-                (s, c) => (s.NotGoneR, s.NotGoneG, s.NotGoneB) = c),
             new(SetDotColor, ResetDotColor, s => (s.GridDotR, s.GridDotG, s.GridDotB),
                 (s, c) => (s.GridDotR, s.GridDotG, s.GridDotB) = c),
             new(SetBackgroundColor, ResetBackgroundColor, s => (s.BackgroundR, s.BackgroundG, s.BackgroundB),
@@ -182,13 +180,6 @@ public partial class MainWindow
                 RefreshSettingResets();
             };
 
-        SetShowNotGone.IsCheckedChanged += (_, _) =>
-        {
-            if (_settingsLoading) return;
-            _settings.ShowNotGone = SetShowNotGone.IsChecked == true;
-            SettingChanged();
-            RefreshSettings();
-        };
         SetShowMinor.IsCheckedChanged += (_, _) =>
         {
             if (_settingsLoading) return;
@@ -287,7 +278,7 @@ public partial class MainWindow
         {
             // minor color is greyed out while minor lines are hidden
             // and the not gone color while the glow is off
-            bool enabled = (c.Host != SetMinorColor || _settings.ShowMinorGrid) && (c.Host != SetNotGoneColor || _settings.ShowNotGone);
+            bool enabled = (c.Host != SetMinorColor || _settings.ShowMinorGrid);
             var b = ColorButton(c.Get(_settings), v =>
             {
                 c.Set(_settings, v);
@@ -300,7 +291,6 @@ public partial class MainWindow
             c.Host.Content = b;
         }
         SetShowMinor.IsChecked = _settings.ShowMinorGrid;
-        SetShowNotGone.IsChecked = _settings.ShowNotGone;
         SetStatusTimersHover.IsChecked = _settings.StatusTimersOnHover;
         SetCpuRenderer.IsChecked = _settings.CpuRenderer;
         SetCheckUpdates.IsChecked = _settings.CheckUpdatesOnStart;
@@ -448,7 +438,6 @@ public partial class MainWindow
         foreach (var c in _colorSettings) if (on(c.Host)) c.Set(_settings, c.Get(SettingDefaults));
         foreach (var n in _numberSettings) if (on(n.Box)) n.Set(_settings, n.Get(SettingDefaults));
         if (on(SetShowMinor)) _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
-        if (on(SetShowNotGone)) _settings.ShowNotGone = SettingDefaults.ShowNotGone;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
         ResetAddonSettings(on);

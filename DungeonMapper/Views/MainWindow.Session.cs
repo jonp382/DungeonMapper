@@ -601,7 +601,6 @@ public partial class MainWindow
         // statuses that wore off between two maps the DM sent show their text
         if (Canvas.RemoteDocument is { } before) Canvas.ShowWoreOff(TurnTracker.Diff(before, pkg.Map));
         Canvas.RemoteDocument = pkg.Map;
-        RefreshCombatUi();
         NotifyPluginsMapChanged();
         // the armed pawn and the panels follow the new library and map
         if (Canvas.ArmedPawn is { } armed)

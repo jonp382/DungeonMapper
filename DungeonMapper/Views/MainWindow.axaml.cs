@@ -250,7 +250,6 @@ public partial class MainWindow : Window
         InitSight();
         InitReveal();
         InitSession();
-        InitCombat();
         InitDoorPresets();
         InitHotkeys();
         InitMaps();
@@ -429,7 +428,6 @@ public partial class MainWindow : Window
             if (Enum.TryParse<Key>(_settings.ToolHotkeys.GetValueOrDefault(AppSettings.FitHotkey, ""), out var fit) && fit == e.Key)
             { Canvas.AutoFit(animate: true); e.Handled = true; return; }
             if (IsPingKey(e.Key)) { DoPing(); e.Handled = true; return; }
-            if (!Canvas.HotkeysDisabled && !Joined && TurnTracker.InCombat(_doc) && IsPassTurnKey(e.Key)) { PassTurn(); e.Handled = true; return; }
             if (!Canvas.HotkeysDisabled && AddonHotkeyPressed(e.Key)) { e.Handled = true; return; }
             if (!Canvas.HotkeysDisabled
                 && Enum.TryParse<Key>(_settings.ToolHotkeys.GetValueOrDefault(AppSettings.FormationHotkey, ""), out var form) && form == e.Key)

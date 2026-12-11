@@ -4,11 +4,9 @@ using System.Linq;
 
 namespace DungeonMapper.Models;
 
-/// Turn tracking (Agent.md "Pawn Status and Turn Tracking Design"). Each
-/// status on a pawn has turns left (-1 = permanent). A map's combat starts at
-/// turn 1; passing a turn counts every timed status down by one and removes
-/// the ones that reach 0; ending combat removes every timed status. The
-/// caller commits one undo step and shows the "wore off" text.
+/// Status turns. Each status on a pawn has turns left (-1 = permanent). The
+/// combat addon (addons/combat) counts them down on each pawn's turn through
+/// an addon map edit (IPawnEdits); the ones that reach 0 wear off.
 public static class TurnTracker
 {
     public const int MaxTurns = 999;
@@ -19,10 +17,6 @@ public static class TurnTracker
 
     /// one status that wore off: where the pawn stands and which status
     public readonly record struct WoreOff(CellKey Cell, string Name);
-
-    public static bool InCombat(MapDocument doc) => doc.CombatTurn > 0;
-
-    public static void Start(MapDocument doc) => doc.CombatTurn = 1;
 
     /// counts down the timed statuses of these pawns by one turn; the ones
     /// reaching 0 are removed and returned
@@ -50,35 +44,18 @@ public static class TurnTracker
         return gone;
     }
 
-    /// the next turn on this map: its pawns tick, the counter goes up
-    public static List<WoreOff> Pass(MapDocument doc)
-    {
-        if (!InCombat(doc)) return new();
-        var gone = Tick(doc.Pawns.Values);
-        doc.CombatTurn++;
-        return gone;
-    }
-
-    /// ends this map's combat: timed statuses go, the counter resets
-    public static List<WoreOff> End(MapDocument doc)
-    {
-        var gone = ClearTimed(doc.Pawns.Values);
-        doc.CombatTurn = 0;
-        return gone;
-    }
-
-    /// what disappeared between two copies of a map the players were sent
-    /// (their app shows the "wore off" text): timed statuses of pawns on the
-    /// same cell that are gone, when the turn moved on or combat ended
+    /// what wore off between two copies of a map the players were sent
+    /// (their app shows the "wore off" text): a status with 1 turn left that
+    /// is gone from a pawn still there (same pawn id)
     public static List<WoreOff> Diff(MapDocument before, MapDocument after)
     {
         var gone = new List<WoreOff>();
-        if (before.CombatTurn == 0 || after.CombatTurn == before.CombatTurn) return gone;
-        foreach (var (c, p) in before.Pawns)
+        var now = after.Pawns.Values.ToDictionary(p => p.Id);
+        foreach (var p in before.Pawns.Values)
         {
-            if (!after.Pawns.TryGetValue(c, out var q) || q.TemplateId != p.TemplateId) continue;
-            foreach (var s in p.Statuses.Where(s => s.Turns > 0))
-                if (!q.HasStatus(s.Name)) gone.Add(new WoreOff(c, s.Name));
+            if (!now.TryGetValue(p.Id, out var q)) continue;
+            foreach (var s in p.Statuses.Where(s => s.Turns == 1))
+                if (!q.HasStatus(s.Name)) gone.Add(new WoreOff(q.Cell, s.Name));
         }
         return gone;
     }
