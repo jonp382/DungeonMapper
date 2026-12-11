@@ -21,7 +21,7 @@ public static class CheckPlugins
         public string MapName => "";
         public IReadOnlyList<PawnInfo> Pawns => Array.Empty<PawnInfo>();
         public System.Text.Json.Nodes.JsonObject MapData => new();
-        public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
+        public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject, IPawnEdits> change) => false;
         public event Action? MapChanged { add { } remove { } }
         public bool FindPawn(string pawnId) => false;
         public string PlayerName => "";
@@ -43,6 +43,13 @@ public static class CheckPlugins
         }
         public System.Text.Json.Nodes.JsonNode? GetSetting(string key) => _category?.Items.FirstOrDefault(i => i.Key == key)?.Default?.DeepClone();
         public event Action<string, System.Text.Json.Nodes.JsonNode?>? SettingChanged { add { } remove { } }
+        public void SetStrip(string key, List<UiNode>? content) { if (content is not null && _strips.Add(key)) Console.WriteLine($"  {p.Id} adds a strip under the toolbar"); }
+        private readonly HashSet<string> _strips = new();
+        public void ShowStrip(string key, bool shown) { }
+        public bool StripShown(string key) => false;
+        public void SetPawnMarks(IReadOnlyDictionary<string, string> marks) { }
+        public bool SetHotkey(string id, string? key, Action? onPress) => key is null || Enum.TryParse<Avalonia.Input.Key>(key, true, out _);
+        public void SetTimedStatuses(bool on) { if (on) Console.WriteLine($"  {p.Id} counts status turns"); }
         public void SetPawnSection(PawnSectionSpec? spec) { if (spec is not null) Console.WriteLine($"  {p.Id} adds a pawn menu section: {spec.Title}"); }
     }
 

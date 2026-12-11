@@ -805,6 +805,20 @@ public sealed partial class MapCanvas : Control
         return brush;
     }
 
+    /// addons' glows behind pawns (pawn id -> color), this app only (MainWindow.AddonUi.cs)
+    public Dictionary<string, Color> PawnMarks { get; } = new();
+    private readonly Dictionary<Color, IBrush> _markBrushes = new();
+
+    private IBrush MarkBrush(Color c)
+    {
+        if (_markBrushes.TryGetValue(c, out var b)) return b;
+        b = new RadialGradientBrush
+        {
+            GradientStops = { new GradientStop(Color.FromArgb(230, c.R, c.G, c.B), 0.62), new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1) },
+        };
+        return _markBrushes[c] = b;
+    }
+
     private void DrawNotGoneGlow(DrawingContext ctx, CellKey c, IBrush brush)
     {
         double gr = _scale * 0.66;
@@ -1377,6 +1391,7 @@ public sealed partial class MapCanvas : Control
             using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
             {
                 if (notGone is not null && !p.HasGone) DrawNotGoneGlow(ctx, c, notGone);
+                else if (_preview is null && PawnMarks.Count > 0 && PawnMarks.TryGetValue(p.Id, out var mark)) DrawNotGoneGlow(ctx, c, MarkBrush(mark));
                 DrawPawnGlyph(ctx, c, p.TemplateId, p.Statuses);
             }
         }

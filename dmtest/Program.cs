@@ -10295,7 +10295,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(host.MapData.Count == 0, "plugin host: no data yet");
         int changed = 0;
         host.MapChanged += () => changed++;
-        Check(host.EditMap("Goblin has gone", data => data["pawns"] = new JsonObject { [pi.Id] = new JsonObject { ["gone"] = true } }), "plugin host: the DM edits");
+        Check(host.EditMap("Goblin has gone", (data, _) => data["pawns"] = new JsonObject { [pi.Id] = new JsonObject { ["gone"] = true } }), "plugin host: the DM edits");
         Check(wdoc.PluginData.TryGetValue("sample", out var sd) && (bool)sd["pawns"]![pi.Id]!["gone"]!, "plugin host: the edit is in the map under the plugin's id");
         var edited = host.MapData;
         edited["junk"] = 1;
@@ -10307,12 +10307,12 @@ try { Directory.Delete(imgDir, true); } catch { }
         t.GetMethod("DoUndo", flags)!.Invoke(w, null);
         Pump();
         Check(!proj.Maps[0].Doc.PluginData.ContainsKey("sample") && host.MapData.Count == 0 && changed >= 2, "plugin host: undo takes it back, and it hears of it");
-        try { host.EditMap("bad", data => { data["x"] = 1; throw new InvalidOperationException("no"); }); } catch (InvalidOperationException) { }
+        try { host.EditMap("bad", (data, _) => { data["x"] = 1; throw new InvalidOperationException("no"); }); } catch (InvalidOperationException) { }
         Check(!proj.Maps[0].Doc.PluginData.ContainsKey("sample"), "plugin host: an edit that throws changes nothing");
         var pm = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
         pm.Disable(pm.Plugins[0]);
         int before = changed;
-        host.EditMap("after", data => data["x"] = 1);
+        host.EditMap("after", (data, _) => data["x"] = 1);
         Pump();
         Check(changed == before && hosts.Count == 0, "plugin host: switched off, it hears nothing more");
     }
@@ -10641,6 +10641,130 @@ try { Directory.Delete(imgDir, true); } catch { }
     client.Dispose();
 }
 
+
+// --- combat hooks (agent/plugins.md, step 4a): status ticks in a map edit,
+// the strip under the toolbar, pawn glows, hotkeys, timed statuses ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_hooks_" + Guid.NewGuid().ToString("N")[..8]);
+    void Addon(string id, string lua)
+    {
+        var d = Path.Combine(root, id);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "plugin.json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"}");
+        File.WriteAllText(Path.Combine(d, "a.lua"), lua);
+    }
+    try
+    {
+        Addon("hooks", """
+            local dm = ...
+            dm.statuses.timed(true)
+            local s = dm.strip { id = "order" }
+            s.set { { kind = "portrait", pawn = "p1", text = "Gob", sub = "17", active = true }, { kind = "button", label = "next", on_click = function() dm.status("next") end } }
+            s.show()
+            dm.map.mark { p1 = "#f80" }
+            dm.hotkey { id = "next", key = "N", on_press = function() dm.status("pressed") end }
+            dm.map.edit("tick", function(d, map)
+              local gone = map.tick({ "p1", "p2" })
+              map.clear_timed({ "p3" })
+              d.gone = #gone .. " " .. gone[1].pawn .. " " .. gone[1].status
+            end)
+            """);
+        Addon("badkey", "local dm = ...\ndm.hotkey { key = 'NotAKey', on_press = function() end }");
+        Addon("badmark", "local dm = ...\ndm.map.mark { p1 = 'orange' }");
+        var said = new List<(string id, string text)>();
+        var hosts = new Dictionary<string, TestHost>();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said));
+        m.Discover();
+        DungeonMapper.PluginSupport.PluginEntry E(string id) => m.Plugins.First(p => p.Id == id);
+        Check(m.Enable(E("hooks")), $"combat hooks: an addon using them starts ({E("hooks").Error})");
+        var h = hosts["hooks"];
+        Check(h.Timed, "combat hooks: it says it counts status turns");
+        Check(h.Strips["order"] is [{ Kind: "portrait", PawnId: "p1", Text: "Gob", Sub: "17", Active: true }, { Kind: "button" }] && h.StripShown("order"), "combat hooks: a strip of portraits and buttons, shown");
+        Check(h.Marks.TryGetValue("p1", out var mk) && mk == "#ff8800", "combat hooks: a glow on a pawn");
+        h.Keys["next"].press();
+        Check(said.Last().text == "pressed", "combat hooks: a hotkey runs its function");
+        Check(h.Ticks.Ticked.SequenceEqual(new[] { "p1", "p2" }) && h.Ticks.Cleared.SequenceEqual(new[] { "p3" }) && h.Data["gone"]!.ToString() == "2 p1 prone",
+            "combat hooks: the edit ticks and clears pawns' statuses and hears what wore off");
+        Check(!m.Enable(E("badkey")) && E("badkey").Error!.Contains("not a key name"), $"combat hooks: a bad key name says so ({E("badkey").Error})");
+        Check(!m.Enable(E("badmark")) && E("badmark").Error!.Contains("not a color"), $"combat hooks: a bad color says so ({E("badmark").Error})");
+        m.Disable(E("hooks"));
+        Directory.Delete(Path.Combine(root, "badkey"), true);
+        Directory.Delete(Path.Combine(root, "badmark"), true);
+
+        // in the app
+        Addon("hooks", """
+            local dm = ...
+            local s = dm.strip { id = "order" }
+            local function draw()
+              local items = {}
+              for _, p in ipairs(dm.map.pawns()) do items[#items + 1] = { kind = "portrait", pawn = p.id, text = p.name, active = true } end
+              s.set(items)
+            end
+            s.show()
+            dm.on("map_changed", draw)
+            draw()
+            dm.hotkey { id = "tick", key = "F9", on_press = function()
+              local ids, marks = {}, {}
+              for _, p in ipairs(dm.map.pawns()) do ids[#ids + 1] = p.id; marks[p.id] = "#00ff00" end
+              dm.map.mark(marks)
+              dm.map.edit("tick all", function(d, map) d.n = (d.n or 0) + 1; map.tick(ids) end)
+            end }
+            dm.hotkey { id = "fail", key = "F10", on_press = function()
+              local ids = {}
+              for _, p in ipairs(dm.map.pawns()) do ids[#ids + 1] = p.id end
+              dm.map.edit("half", function(d, map) map.tick(ids); error("stop") end)
+            end }
+            """);
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+        var w = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 };
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        try
+        {
+            w.Show();
+            void Pump() { for (int i = 0; i < 3; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); } }
+            T F<T>(string name) => (T)t.GetField(name, flags)!.GetValue(w)!;
+            IEnumerable<T2> All<T2>(Avalonia.Controls.Control c) => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(c).OfType<T2>();
+            var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+            var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+            lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
+            var hdoc = proj.Maps[0].Doc;
+            var gob = new Pawn { Cell = new CellKey(2, 2), TemplateId = "gob", Statuses = new() { new PawnStatusEntry { Name = "prone", Turns = 1 }, new PawnStatusEntry { Name = "blind", Turns = 3 } } };
+            hdoc.Pawns[gob.Cell] = gob;
+            t.GetMethod("CommitStep", flags, new[] { typeof(string), typeof(MapDocument) })!.Invoke(w, new object?[] { "add goblin", hdoc });
+            Pump();
+            var strips = F<Avalonia.Controls.StackPanel>("AddonStrips");
+            var frame = strips.Children.OfType<Avalonia.Controls.Border>().Single();
+            Check(frame.IsVisible && All<Avalonia.Controls.Border>(frame).Any(b => b.Tag as string == "portrait" && b.Classes.Contains("selected")) && All<Avalonia.Controls.TextBlock>(frame).Any(b => b.Text == "Goblin"),
+                "combat hooks: the strip shows under the toolbar with a portrait per pawn");
+            void Key(Avalonia.Input.Key k) { w.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = k }); Pump(); }
+            Key(Avalonia.Input.Key.F9);
+            var canvas = F<DungeonMapper.Controls.MapCanvas>("Canvas");
+            var p = hdoc.Pawns[gob.Cell];
+            Check(p.Statuses.Count == 1 && p.Statuses[0] is { Name: "blind", Turns: 2 } && hdoc.PluginData["hooks"]["n"]!.ToJsonString() == "1",
+                "combat hooks: its hotkey's edit ticked the pawn's statuses (prone wore off) with its data");
+            Check(canvas.PawnMarks.TryGetValue(p.Id, out var col) && col == Avalonia.Media.Colors.Lime, "combat hooks: and marked the pawn");
+            var undoHead = ((Avalonia.Controls.MenuItem)t.GetField("MenuUndo", flags)!.GetValue(w)!).Header as string ?? "";
+            Check(undoHead.Contains("tick all"), "combat hooks: one undo step");
+            t.GetMethod("DoUndo", flags)!.Invoke(w, null);
+            Pump();
+            var back = proj.Maps[0].Doc.Pawns[gob.Cell];
+            Check(back.Statuses.Count == 2 && back.Statuses.First(s2 => s2.Name == "blind").Turns == 3 && !proj.Maps[0].Doc.PluginData.ContainsKey("hooks"),
+                "combat hooks: undo brings the statuses and the data back");
+            Key(Avalonia.Input.Key.F10);
+            var pm = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+            var after = proj.Maps[0].Doc.Pawns[gob.Cell];
+            Check(after.Statuses.Count == 2 && after.Statuses.First(s2 => s2.Name == "blind").Turns == 3 && pm.Plugins[0].State == DungeonMapper.PluginSupport.PluginState.Failed,
+                "combat hooks: an edit that fails after ticking puts the statuses back (and the addon goes off)");
+            Pump();
+            Check(strips.Children.Count == 0 && canvas.PawnMarks.Count == 0, "combat hooks: its strip and marks go with it");
+        }
+        catch (Exception ex) { Check(false, $"combat hooks: window test failed: {(ex.InnerException ?? ex)}"); }
+        finally { w.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; }
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
@@ -10657,10 +10781,10 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public System.Text.Json.Nodes.JsonObject Data = new();
     public List<string> Steps = new();
     public System.Text.Json.Nodes.JsonObject MapData => (System.Text.Json.Nodes.JsonObject)Data.DeepClone();
-    public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change)
+    public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject, DungeonMapper.PluginSupport.IPawnEdits> change)
     {
         var d = (System.Text.Json.Nodes.JsonObject)Data.DeepClone();
-        change(d);
+        change(d, Ticks);
         Data = d;
         Steps.Add(stepName);
         return true;
@@ -10688,4 +10812,29 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public event Action<string, System.Text.Json.Nodes.JsonNode?>? SettingChanged;
     public void ChangeSetting(string key, System.Text.Json.Nodes.JsonNode v) { SettingValues[key] = v; SettingChanged?.Invoke(key, v); }
     public void SetPawnSection(DungeonMapper.PluginSupport.PawnSectionSpec? spec) => PawnSection = spec;
+    public TestPawnEdits Ticks = new();
+    public Dictionary<string, List<DungeonMapper.PluginSupport.UiNode>> Strips = new();
+    public void SetStrip(string key, List<DungeonMapper.PluginSupport.UiNode>? content) { if (content is null) Strips.Remove(key); else Strips[key] = content; }
+    public void ShowStrip(string key, bool shown) => ShowPanel("strip:" + key, shown);
+    public bool StripShown(string key) => PanelShown("strip:" + key);
+    public IReadOnlyDictionary<string, string> Marks = new Dictionary<string, string>();
+    public void SetPawnMarks(IReadOnlyDictionary<string, string> marks) => Marks = marks;
+    public Dictionary<string, (string key, Action press)> Keys = new();
+    public bool SetHotkey(string id, string? key, Action? onPress)
+    {
+        if (key is null || onPress is null) { Keys.Remove(id); return true; }
+        if (!Enum.TryParse<Avalonia.Input.Key>(key, true, out _)) return false;
+        Keys[id] = (key, onPress);
+        return true;
+    }
+    public bool Timed;
+    public void SetTimedStatuses(bool on) => Timed = on;
+}
+
+/// the pawn side of a test map edit: what was ticked or cleared
+sealed class TestPawnEdits : DungeonMapper.PluginSupport.IPawnEdits
+{
+    public List<string> Ticked = new(), Cleared = new();
+    public List<(string pawn, string status)> Tick(IEnumerable<string> pawnIds) { Ticked.AddRange(pawnIds); return pawnIds.Select(i => (i, "prone")).ToList(); }
+    public List<(string pawn, string status)> ClearTimed(IEnumerable<string> pawnIds) { Cleared.AddRange(pawnIds); return new(); }
 }

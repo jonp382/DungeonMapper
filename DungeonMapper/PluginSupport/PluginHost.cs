@@ -21,6 +21,18 @@ public sealed record PawnInfo(
     string Id, int X, int Y, string TemplateId, string Name, string Affiliation,
     bool Hero, bool Hidden, IReadOnlyList<string> Statuses);
 
+/// the pawn side of an addon's map edit: status turns, as part of the edit's
+/// undo step (the combat addon ticks them on each pawn's turn)
+public interface IPawnEdits
+{
+    /// counts the timed statuses of these pawns (by id) down by one; the ones
+    /// reaching 0 wear off (floating text). returns (pawn id, status) gone
+    List<(string pawn, string status)> Tick(IEnumerable<string> pawnIds);
+
+    /// removes the timed statuses of these pawns (combat over)
+    List<(string pawn, string status)> ClearTimed(IEnumerable<string> pawnIds);
+}
+
 /// what the app gives one addon. the Lua side (LuaAddon) is built on it; the
 /// window implements it (MainWindow.Plugins.cs), tests and --check-plugins
 /// have their own
@@ -46,8 +58,9 @@ public interface IPluginHost
     JsonObject MapData { get; }
 
     /// changes this addon's data in the open map as one undo step. change
-    /// edits it in place; if it throws nothing changes. false for a player
-    bool EditMap(string stepName, Action<JsonObject> change);
+    /// edits it in place, and may count down pawns' statuses through the
+    /// IPawnEdits (same step); if it throws nothing changes. false for a player
+    bool EditMap(string stepName, Action<JsonObject, IPawnEdits> change);
 
     /// the open map changed (switched, loaded, edited, undone, a new copy from
     /// the DM). can come more often than the map really changes
@@ -90,4 +103,21 @@ public interface IPluginHost
 
     /// the addon's section in the pawn menu (null removes it)
     void SetPawnSection(PawnSectionSpec? spec);
+
+    /// a strip anchored under the toolbar (an initiative order). null removes
+    void SetStrip(string key, List<UiNode>? content);
+    void ShowStrip(string key, bool shown);
+    bool StripShown(string key);
+
+    /// glows behind pawns on this app's map (pawn id -> "#rrggbb"); replaces
+    /// what this addon marked before. never saved or sent
+    void SetPawnMarks(IReadOnlyDictionary<string, string> marks);
+
+    /// a key (Avalonia key name: "N", "Space", "F5") pressed over the map runs
+    /// it; null removes. false when it is not a key name
+    bool SetHotkey(string id, string? key, Action? onPress);
+
+    /// this addon counts status turns down: the app shows turns on statuses
+    /// and their timers while one addon does
+    void SetTimedStatuses(bool on);
 }

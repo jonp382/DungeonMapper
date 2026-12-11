@@ -95,6 +95,10 @@ public partial class MainWindow
     /// everything an addon added goes (switched off, failed)
     private void RemoveAddonUi(PluginEntry p)
     {
+        foreach (var x in _addonStrips.Where(x => x.Entry == p).ToList()) SetAddonStrip(p, x.Key, null);
+        SetAddonMarks(p, new Dictionary<string, string>());
+        _addonHotkeys.RemoveAll(h => h.Entry == p);
+        SetAddonTimedStatuses(p, false);
         foreach (var b in _addonBar.Where(b => b.Entry == p).ToList()) SetAddonBarButton(p, b.Key, null);
         foreach (var x in _addonPanels.Where(x => x.Entry == p).ToList()) SetAddonPanel(p, x.Key, null);
         SetAddonSettings(p, null);
@@ -609,6 +613,158 @@ public partial class MainWindow
                 if (_settings.PluginSettings.TryGetValue(s.Entry.Id, out var v) && v.ContainsKey(item.Key))
                     SetAddonSetting(s.Entry, item.Key, null, item);
         }
+    }
+
+    // ---------- strips under the toolbar ----------
+
+    private sealed class AddonStrip(PluginEntry entry, string key)
+    {
+        public PluginEntry Entry = entry;
+        public string Key = key;
+        public List<UiNode> Content = new();
+        public bool Shown, Dirty;
+        public readonly Border Frame = new()
+        {
+            Classes = { "addon-panel" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false,
+            Padding = new Thickness(8, 6),
+        };
+    }
+
+    private readonly List<AddonStrip> _addonStrips = new();
+
+    private AddonStrip? FindAddonStrip(PluginEntry p, string key) => _addonStrips.FirstOrDefault(x => x.Entry == p && x.Key == key);
+
+    private void SetAddonStrip(PluginEntry p, string key, List<UiNode>? content)
+    {
+        var strip = FindAddonStrip(p, key);
+        if (content is null)
+        {
+            if (strip is null) return;
+            _addonStrips.Remove(strip);
+            AddonStrips.Children.Remove(strip.Frame);
+            return;
+        }
+        if (strip is null)
+        {
+            strip = new AddonStrip(p, key) { Frame = { Tag = $"strip-{p.Id}-{key}" } };
+            _addonStrips.Add(strip);
+            AddonStrips.Children.Add(strip.Frame);
+        }
+        strip.Content = content;
+        QueueAddonStrip(strip);
+    }
+
+    private void ShowAddonStrip(PluginEntry p, string key, bool shown)
+    {
+        if (FindAddonStrip(p, key) is not { } strip) return;
+        strip.Shown = shown;
+        strip.Frame.IsVisible = shown;
+        QueueAddonStrip(strip);
+    }
+
+    private void QueueAddonStrip(AddonStrip strip)
+    {
+        if (strip.Dirty) return;
+        strip.Dirty = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            strip.Dirty = false;
+            if (!_addonStrips.Contains(strip)) return;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            foreach (var n in strip.Content)
+            {
+                var c = n.Kind == "portrait" ? AddonPortrait(strip.Entry, n) : RenderAddonNode(strip.Entry, n);
+                c.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(c);
+            }
+            strip.Frame.Child = new ScrollViewer
+            {
+                Content = row,
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            };
+        });
+    }
+
+    // one turn in a strip: the pawn's picture, its name and a line under it.
+    // the current one is highlighted, a done one greyed. a click runs
+    // on_click, or finds the pawn
+    private Control AddonPortrait(PluginEntry p, UiNode it)
+    {
+        var sp = new StackPanel { Spacing = 2, Width = 64 };
+        Pawn? pawn = it.PawnId is { } id ? PanelDoc.Pawns.Values.FirstOrDefault(q => q.Id == id) : null;
+        if (pawn is not null && PanelLibrary.Find(pawn.TemplateId) is { } t)
+        {
+            var icon = PawnIcon(t, 36, statuses: pawn.Statuses);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            sp.Children.Add(icon);
+        }
+        sp.Children.Add(new TextBlock { Text = it.Text, Classes = { "body" }, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center });
+        if (!string.IsNullOrEmpty(it.Sub)) sp.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center });
+        var card = new Border { Child = sp, Classes = { "row" }, Padding = new Thickness(4), Background = Brushes.Transparent, Tag = "portrait" };
+        if (it.Active) card.Classes.Add("selected");
+        if (it.Dim) card.Opacity = 0.5;
+        ToolTip.SetTip(card, !string.IsNullOrWhiteSpace(it.Tip) ? it.Tip : pawn is not null ? $"{it.Text}: click to find it on the map" : it.Text);
+        if (it.OnClick is not null || pawn is not null)
+        {
+            card.Cursor = new Cursor(StandardCursorType.Hand);
+            card.PointerPressed += (_, _) =>
+            {
+                if (it.OnClick is not null) AddonCall(p, it.OnClick);
+                else if (pawn is not null) Canvas.CenterOn(pawn.Cell);
+                FocusCanvas();
+            };
+        }
+        return card;
+    }
+
+    // ---------- pawn marks, hotkeys, timed statuses ----------
+
+    private readonly Dictionary<PluginEntry, Dictionary<string, string>> _addonMarks = new();
+
+    private void SetAddonMarks(PluginEntry p, IReadOnlyDictionary<string, string> marks)
+    {
+        if (marks.Count == 0) _addonMarks.Remove(p); else _addonMarks[p] = marks.ToDictionary(k => k.Key, k => k.Value);
+        Canvas.PawnMarks.Clear();
+        foreach (var m in _addonMarks.Values)
+            foreach (var (id, hex) in m)
+                if (Color.TryParse(hex, out var c)) Canvas.PawnMarks[id] = c;
+        Canvas.Refresh();
+    }
+
+    private sealed record AddonHotkey(PluginEntry Entry, string Id, Key Key, Action OnPress);
+    private readonly List<AddonHotkey> _addonHotkeys = new();
+
+    private bool SetAddonHotkey(PluginEntry p, string id, string? key, Action? onPress)
+    {
+        _addonHotkeys.RemoveAll(h => h.Entry == p && h.Id == id);
+        if (key is null || onPress is null) return true;
+        if (!Enum.TryParse<Key>(key, true, out var k) || k == Key.None) return false;
+        _addonHotkeys.Add(new AddonHotkey(p, id, k, onPress));
+        return true;
+    }
+
+    /// a key over the map: an addon's hotkey (after the app's own fixed keys)
+    private bool AddonHotkeyPressed(Key k)
+    {
+        if (_addonHotkeys.FirstOrDefault(h => h.Key == k) is not { } h) return false;
+        AddonCall(h.Entry, h.OnPress);
+        return true;
+    }
+
+    private readonly HashSet<PluginEntry> _timedStatusAddons = new();
+
+    /// an addon counts status turns: the turns on statuses and their timers show
+    internal bool TimedStatuses => _timedStatusAddons.Count > 0;
+
+    private void SetAddonTimedStatuses(PluginEntry p, bool on)
+    {
+        bool before = TimedStatuses;
+        if (on) _timedStatusAddons.Add(p); else _timedStatusAddons.Remove(p);
+        if (before == TimedStatuses) return;
+        Canvas.TimedStatuses = TimedStatuses;
+        Canvas.Refresh();
+        ReopenConfigView();
     }
 
     // ---------- pawn menu ----------

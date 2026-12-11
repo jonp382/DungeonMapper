@@ -195,6 +195,10 @@
                         Background="{DynamicResource Ui.Bg.Panel}" BorderBrush="{DynamicResource Ui.Line}" BorderThickness="1" CornerRadius="6"
                         BoxShadow="0 4 14 0 #80000000" />
             </ThemeVariantScope>
+            <!-- addon strips (MainWindow.AddonUi.cs): anchored under the toolbar, centered (an initiative order) -->
+            <ThemeVariantScope x:Name="AddonStripsHost" RequestedThemeVariant="Dark" HorizontalAlignment="Center" VerticalAlignment="Top">
+                <StackPanel x:Name="AddonStrips" Spacing="4" Margin="0,6,0,0" />
+            </ThemeVariantScope>
             <!-- addon panels (MainWindow.AddonUi.cs): float over the map, dragged by their title -->
             <ThemeVariantScope x:Name="AddonPanelsHost" RequestedThemeVariant="Dark">
                 <Panel x:Name="AddonPanels" />

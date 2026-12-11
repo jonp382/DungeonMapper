@@ -60,19 +60,36 @@ public partial class MainWindow
         public JsonObject MapData =>
             w.PanelDoc.PluginData.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
 
-        public bool EditMap(string stepName, Action<JsonObject> change)
+        public bool EditMap(string stepName, Action<JsonObject, IPawnEdits> change)
         {
             if (w.Joined) return false;
             var doc = w._doc;
             // edited on a copy: a change that throws leaves the map as it was
             var data = doc.PluginData.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
-            change(data);
+            var pawns = new WindowPawnEdits(doc);
+            try { change(data, pawns); }
+            catch { pawns.Restore(); throw; }
             if (data.Count == 0) doc.PluginData.Remove(p.Id);
             else doc.PluginData[p.Id] = data;
             w.CommitStep(string.IsNullOrWhiteSpace(stepName) ? $"{p.Name} change" : stepName, doc);
+            if (pawns.Touched)
+            {
+                w.Canvas.Refresh();
+                w.Canvas.ShowWoreOff(pawns.Gone);
+                w.PawnViewsChanged();
+                w.ReopenConfigView();
+                w.RefreshMaps();
+            }
             w.NotifyPluginsMapChanged();
             return true;
         }
+
+        public void SetStrip(string key, List<UiNode>? content) => w.SetAddonStrip(p, key, content);
+        public void ShowStrip(string key, bool shown) => w.ShowAddonStrip(p, key, shown);
+        public bool StripShown(string key) => w.FindAddonStrip(p, key)?.Shown == true;
+        public void SetPawnMarks(IReadOnlyDictionary<string, string> marks) => w.SetAddonMarks(p, marks);
+        public bool SetHotkey(string id, string? key, Action? onPress) => w.SetAddonHotkey(p, id, key, onPress);
+        public void SetTimedStatuses(bool on) => w.SetAddonTimedStatuses(p, on);
 
         public event Action? MapChanged;
         public void RaiseMapChanged() => MapChanged?.Invoke();
@@ -109,6 +126,40 @@ public partial class MainWindow
         {
             if (Dispatcher.UIThread.CheckAccess()) w.SetStatus(text, kind);
             else Dispatcher.UIThread.Post(() => w.SetStatus(text, kind));
+        }
+    }
+
+    /// an addon's status ticks inside its map edit: what it touched can be put
+    /// back if the edit fails, and what wore off shows as floating text
+    private sealed class WindowPawnEdits(MapDocument doc) : IPawnEdits
+    {
+        private readonly List<(Pawn pawn, List<PawnStatusEntry> statuses)> _before = new();
+        public readonly List<TurnTracker.WoreOff> Gone = new();
+        public bool Touched => _before.Count > 0;
+
+        private List<Pawn> Find(IEnumerable<string> ids)
+        {
+            var set = ids.ToHashSet();
+            var list = doc.Pawns.Values.Where(q => set.Contains(q.Id)).ToList();
+            foreach (var q in list)
+                if (!_before.Any(b => ReferenceEquals(b.pawn, q)))
+                    _before.Add((q, q.Statuses.Select(e => new PawnStatusEntry { Name = e.Name, Turns = e.Turns }).ToList()));
+            return list;
+        }
+
+        private List<(string, string)> Report(List<Pawn> pawns, List<TurnTracker.WoreOff> gone)
+        {
+            Gone.AddRange(gone);
+            return gone.Select(g => (pawns.First(q => q.Cell == g.Cell).Id, g.Name)).ToList();
+        }
+
+        public List<(string pawn, string status)> Tick(IEnumerable<string> pawnIds) { var ps = Find(pawnIds); return Report(ps, TurnTracker.Tick(ps)); }
+        public List<(string pawn, string status)> ClearTimed(IEnumerable<string> pawnIds) { var ps = Find(pawnIds); return Report(ps, TurnTracker.ClearTimed(ps)); }
+
+        public void Restore()
+        {
+            foreach (var (q, st) in _before) q.Statuses = st;
+            Gone.Clear();
         }
     }
 

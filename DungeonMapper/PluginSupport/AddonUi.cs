@@ -14,7 +14,7 @@ namespace DungeonMapper.PluginSupport;
 /// UiNode.Kinds; each kind reads only the fields it needs
 public sealed class UiNode
 {
-    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider"];
+    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait"];
 
     public string Kind { get; init; } = "text";
     /// text, section title, list item text
@@ -27,7 +27,7 @@ public sealed class UiNode
     /// a button's or a field's label
     public string? Label { get; init; }
     public string? Placeholder { get; init; }
-    /// a list item for a pawn: its icon, and a click finds it on the map
+    /// a list item or portrait for a pawn: its icon, and a click finds it on the map
     public string? PawnId { get; init; }
     public bool Enabled { get; init; } = true;
     /// a list item: the current one (highlighted)

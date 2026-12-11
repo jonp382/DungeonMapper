@@ -36,7 +36,11 @@ public sealed partial class MapCanvas
     public double TimerZoom { get; set; } = TimerMinScale;
 
     /// zoomed in close enough for timers (both modes)
-    public bool TimersShown => _scale >= TimerZoom;
+    public bool TimersShown => TimedStatuses && _scale >= TimerZoom;
+
+    /// status turns count down (an addon does it, MainWindow.AddonUi.cs):
+    /// without one statuses have no timers
+    public bool TimedStatuses { get; set; } = true;
 
     /// whether pawn p at cell c shows its timers: every pawn, or with the
     /// hover setting only the one under the cursor (any tool)

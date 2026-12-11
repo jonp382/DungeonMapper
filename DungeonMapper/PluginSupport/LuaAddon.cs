@@ -229,10 +229,10 @@ public sealed class LuaAddon
             LuaFunction fn;
             try { step = Text(ctx, 0, "dm.map.edit's step name"); fn = Func(ctx, 1, "dm.map.edit's change"); }
             catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
-            bool done = _host.EditMap(step, data =>
+            bool done = _host.EditMap(step, (data, pawns) =>
             {
                 var table = ToLua(data).Read<LuaTable>();
-                ctx.State.CallAsync(fn, [table], ct).GetAwaiter().GetResult();
+                ctx.State.CallAsync(fn, [table, PawnEditsTable(pawns)], ct).GetAwaiter().GetResult();
                 JsonObject back;
                 try { back = FromLua(table, 0, "the map data") as JsonObject ?? new JsonObject(); }
                 catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
@@ -244,6 +244,29 @@ public sealed class LuaAddon
         dm["map"] = map;
         BuildUiApi(dm);
         return dm;
+    }
+
+    // the second argument of dm.map.edit's change: map.tick(ids),
+    // map.clear_timed(ids), each returning { { pawn = id, status = name } }
+    private static LuaTable PawnEditsTable(IPawnEdits edits)
+    {
+        static List<string> Ids(LuaFunctionExecutionContext ctx, LuaTable self)
+        {
+            var t = TableArg(ctx, Self(ctx, self), "a list of pawn ids");
+            var ids = new List<string>();
+            for (int i = 1; i <= t.ArrayLength; i++) ids.Add(t[i].Type == LuaValueType.String ? t[i].Read<string>() : throw new DataError("pawn ids must be strings"));
+            return ids;
+        }
+        static LuaTable Gone(List<(string pawn, string status)> gone)
+        {
+            var list = new LuaTable();
+            for (int i = 0; i < gone.Count; i++) { var g = new LuaTable(); g["pawn"] = gone[i].pawn; g["status"] = gone[i].status; list[i + 1] = g; }
+            return list;
+        }
+        var m = new LuaTable();
+        m["tick"] = Fn("tick", ctx => ctx.Return(Gone(edits.Tick(Ids(ctx, m)))));
+        m["clear_timed"] = Fn("clear_timed", ctx => ctx.Return(Gone(edits.ClearTimed(Ids(ctx, m)))));
+        return m;
     }
 
     private static LuaTable PawnToLua(PawnInfo p)
@@ -329,6 +352,55 @@ public sealed class LuaAddon
         });
         settings["get"] = Fn("get", ctx => ctx.Return(ToLua(_host.GetSetting(Text(ctx, 0, "dm.settings.get's key")))));
         dm["settings"] = settings;
+
+        dm["strip"] = Fn("strip", ctx =>
+        {
+            var spec = Arg(ctx, 0).TryRead<LuaTable>(out var st) ? st : new LuaTable();
+            string key = OptText(spec, "id") ?? $"strip{++_nextKey}";
+            _host.SetStrip(key, new List<UiNode>());
+            var h = new LuaTable();
+            h["set"] = Fn("set", c => { _host.SetStrip(key, Nodes(TableArg(c, Self(c, h), "strip.set's content"), "strip.set")); return 0; });
+            h["show"] = Fn("show", c => { _host.ShowStrip(key, true); return 0; });
+            h["hide"] = Fn("hide", c => { _host.ShowStrip(key, false); return 0; });
+            h["shown"] = Fn("shown", c => c.Return(_host.StripShown(key)));
+            h["remove"] = Fn("remove", c => { _host.SetStrip(key, null); return 0; });
+            return ctx.Return(h);
+        });
+
+        dm["map"].Read<LuaTable>()["mark"] = Fn("mark", ctx =>
+        {
+            var marks = new Dictionary<string, string>();
+            if (Arg(ctx, 0).TryRead<LuaTable>(out var t))
+                foreach (var kv in t)
+                {
+                    if (kv.Key.Type != LuaValueType.String || kv.Value.Type != LuaValueType.String) throw new DataError("dm.map.mark takes { [pawn id] = \"#rrggbb\" }");
+                    marks[kv.Key.Read<string>()] = ColorText(kv.Value.Read<string>()) ?? throw new DataError($"dm.map.mark: \"{kv.Value.Read<string>()}\" is not a color like \"#ffb020\"");
+                }
+            _host.SetPawnMarks(marks);
+            return 0;
+        });
+
+        dm["hotkey"] = Fn("hotkey", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.hotkey's description");
+            string id = OptText(spec, "id") ?? $"key{++_nextKey}";
+            var press = OptFunc(spec, "on_press") ?? throw new DataError("a hotkey needs on_press");
+            string? key = OptText(spec, "key");
+            if (!_host.SetHotkey(id, key, () => Call(press))) throw new DataError($"\"{key}\" is not a key name (like \"N\", \"Space\" or \"F5\")");
+            var h = new LuaTable();
+            h["set"] = Fn("set", c =>
+            {
+                var k = Arg(c, Self(c, h));
+                string? nk = k.Type == LuaValueType.String ? k.Read<string>() : null;
+                return c.Return(_host.SetHotkey(id, nk, () => Call(press)));
+            });
+            h["remove"] = Fn("remove", c => { _host.SetHotkey(id, null, null); return 0; });
+            return ctx.Return(h);
+        });
+
+        var statuses = new LuaTable();
+        statuses["timed"] = Fn("timed", ctx => { _host.SetTimedStatuses(Arg(ctx, 0).Type != LuaValueType.Boolean || Arg(ctx, 0).Read<bool>()); return 0; });
+        dm["statuses"] = statuses;
 
         var pawnMenu = new LuaTable();
         pawnMenu["section"] = Fn("section", ctx =>
@@ -445,6 +517,11 @@ public sealed class LuaAddon
                 },
                 "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t) },
                 "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t) },
+                "portrait" => new UiNode
+                {
+                    Kind = kind, Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),
+                    Active = OptBool(t, "active"), Dim = OptBool(t, "dim"), OnClick = Click(t, "on_click"),
+                },
                 "list" => new UiNode
                 {
                     Kind = kind, Empty = OptText(t, "empty"),
