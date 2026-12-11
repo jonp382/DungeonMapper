@@ -150,24 +150,16 @@ public sealed partial class MapCanvas
         return new Rect(p.X, p.Y, w * _scale, h * _scale);
     }
 
-    /// move arrows over the edge, resize arrows over a handle
-    private void UpdateBoxCursor(Point screen)
+    /// move arrows over the open item's edge, resize arrows over a handle
+    private StandardCursorType? BoxCursor(Point screen) => (HoverBox() is { } b ? BoxHit(b, screen) : null) switch
     {
-        var hit = HoverBox() is { } b ? BoxHit(b, screen) : null;
-        StandardCursorType? want = hit switch
-        {
-            null => null,
-            (0, 0) => StandardCursorType.SizeAll,
-            (-1, -1) => StandardCursorType.TopLeftCorner,
-            (1, 1) => StandardCursorType.BottomRightCorner,
-            (1, -1) => StandardCursorType.TopRightCorner,
-            (-1, 1) => StandardCursorType.BottomLeftCorner,
-            (_, 0) => StandardCursorType.SizeWestEast,
-            _ => StandardCursorType.SizeNorthSouth,
-        };
-        if (want == _boxCursor) return;
-        _boxCursor = want;
-        Cursor = want is { } c ? new Cursor(c) : null;
-    }
-    private StandardCursorType? _boxCursor;
+        null => null,
+        (0, 0) => StandardCursorType.SizeAll,
+        (-1, -1) => StandardCursorType.TopLeftCorner,
+        (1, 1) => StandardCursorType.BottomRightCorner,
+        (1, -1) => StandardCursorType.TopRightCorner,
+        (-1, 1) => StandardCursorType.BottomLeftCorner,
+        (_, 0) => StandardCursorType.SizeWestEast,
+        _ => StandardCursorType.SizeNorthSouth,
+    };
 }

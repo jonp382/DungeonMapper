@@ -27,15 +27,23 @@ public sealed partial class MapCanvas
     private bool InSelection(CellKey c) =>
         SelectionRect is var (x0, y0, x1, y1) && c.X >= x0 && c.X <= x1 && c.Y >= y0 && c.Y <= y1;
 
-    /// a press inside the selected region: picks its contents up
-    private bool BeginDragMove(PointerPressedEventArgs e, CellKey cell)
+    /// what a drag inside the selection picks up (the move cursor asks too):
+    /// the pawn tool only ever moves pawns; a joined player only their own
+    private MapDocument.RegionSnapshot SelectionContents(int x0, int y0, int x1, int y1)
     {
-        if (_moveArmed || !InSelection(cell) || SelectionRect is not var (x0, y0, x1, y1)) return false;
-        // the pawn tool only ever moves pawns; a joined player only their own
         bool pawnsOnly = Mode == ToolMode.Pawn || SelectPawnsOnly;
         var snap = Document.CaptureRegion(x0, y0, x1, y1);
         if (_remote is not null) snap.Pawns.RemoveAll(p => !PlayerPawns.Controlled(Library.Find(p.TemplateId)));
         if (pawnsOnly) snap = PawnsOnlySnapshot(snap, out _);
+        return snap;
+    }
+
+    /// a press inside the selected region: picks its contents up
+    private bool BeginDragMove(PointerPressedEventArgs e, CellKey cell)
+    {
+        if (_moveArmed || !InSelection(cell) || SelectionRect is not var (x0, y0, x1, y1)) return false;
+        bool pawnsOnly = Mode == ToolMode.Pawn || SelectPawnsOnly;
+        var snap = SelectionContents(x0, y0, x1, y1);
         if (snap.Empty)
         {
             Status(pawnsOnly ? "no pawns in the selection" : "nothing to move in the selection", StatusKind.Warning);

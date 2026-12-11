@@ -9829,5 +9829,82 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { w.Close(); }
 }
 
+// --- the pointer shows what a press does (user, Dec 11): the four-arrow
+// move cursor over what a press drags, a hand over what a click opens ---
+{
+    var h = new CanvasHarness();
+    var c = h.Canvas;
+    const Avalonia.Input.StandardCursorType move = Avalonia.Input.StandardCursorType.SizeAll, hand = Avalonia.Input.StandardCursorType.Hand;
+    CellKey K(int x, int y) => new(x, y);
+    var lib = new PawnLibrary();
+    lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
+    c.Library = lib;
+    h.Doc.AddRoom(0, 0, 8, 8);
+    h.Doc.Pawns[K(2, 2)] = new Pawn { Cell = K(2, 2), TemplateId = "gob" };
+    h.Doc.Stairs[K(5, 5)] = new Stair { Direction = StairDirection.Up };
+    h.Doc.Objects.Add(new MapObject { TypeId = "x", X = 6, Y = 2, W = 1, H = 1 });
+    h.Doc.Labels.Add(new MapLabel { Cell = K(6, 6), Text = "x" });
+
+    c.Mode = ToolMode.Select;
+    h.MoveTo(2, 2);
+    Check(c.HoverCursor == move, "cursor: select tool, move over a pawn");
+    h.MoveTo(1, 1);
+    Check(c.HoverCursor is null, "cursor: select tool, the arrow over plain floor");
+    h.MoveTo(6, 2);
+    Check(c.HoverCursor == move, "cursor: select tool, move over an object");
+    h.MoveTo(6, 6);
+    Check(c.HoverCursor == move, "cursor: select tool, move over a label");
+    h.MoveTo(5, 5);
+    Check(c.HoverCursor == hand, "cursor: select tool, a hand over stairs (a click opens them)");
+    Avalonia.Headless.HeadlessWindowExtensions.MouseMove(h.Window, h.ScreenOf(2, 2), Avalonia.Input.RawInputModifiers.Shift);
+    Check(c.HoverCursor is null, "cursor: shift (a box) drops the move cursor");
+    c.RefreshCursor(false);
+    Check(c.HoverCursor == move, "cursor: letting go of shift brings it back");
+    c.RefreshCursor(true);
+    Check(c.HoverCursor is null, "cursor: pressing shift without moving drops it");
+    c.RefreshCursor(false);
+
+    c.Mode = ToolMode.Pawn;
+    c.RefreshCursor(false);
+    Check(c.HoverCursor == move, "cursor: switching tools updates it (pawn tool over a pawn)");
+    h.MoveTo(1, 1);
+    Check(c.HoverCursor is null, "cursor: pawn tool, the arrow over an empty cell");
+    h.DragMods(0, 0, 1, 1, Avalonia.Input.RawInputModifiers.Shift);
+    h.MoveTo(1, 1);
+    Check(c.HoverCursor is null, "cursor: pawn tool, a box with no pawns does not drag");
+    // the box shrinks to its pawns (2,2 and 3,3): 3,2 is an empty cell inside it
+    h.Doc.Pawns[K(3, 3)] = new Pawn { Cell = K(3, 3), TemplateId = "gob" };
+    h.DragMods(1, 1, 4, 4, Avalonia.Input.RawInputModifiers.Shift);
+    h.MoveTo(3, 2);
+    Check(c.HasSelection && c.HoverCursor == move, "cursor: pawn tool, move inside a box of pawns");
+    c.ClearSelection();
+    h.Doc.Pawns.Remove(K(3, 3));
+
+    c.Mode = ToolMode.Object;
+    h.MoveTo(6, 2);
+    Check(c.HoverCursor == move, "cursor: object tool, move over an object");
+    h.MoveTo(1, 1);
+    Check(c.HoverCursor is null, "cursor: object tool, the arrow elsewhere");
+    c.Mode = ToolMode.Room;
+    h.MoveTo(2, 2);
+    Check(c.HoverCursor is null, "cursor: drawing tools never show it");
+    c.Mode = ToolMode.Sight;
+    h.MoveTo(2, 2);
+    Check(c.HoverCursor == move, "cursor: sight tool, move over a pawn");
+
+    c.Mode = ToolMode.Select;
+    h.Press(2, 2);
+    h.MoveTo(4, 4);
+    Check(c.HoverCursor == move, "cursor: a drag keeps the move cursor");
+    h.Release(4, 4);
+    Check(h.Doc.Pawns.ContainsKey(K(4, 4)), "cursor: (the pawn moved)");
+
+    c.PlayerPreview = true;
+    h.MoveTo(1, 1);
+    h.MoveTo(4, 4);
+    Check(c.HoverCursor is null, "cursor: the player view preview never shows it");
+    c.PlayerPreview = false;
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

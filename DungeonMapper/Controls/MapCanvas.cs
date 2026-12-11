@@ -2117,15 +2117,7 @@ public sealed partial class MapCanvas : Control
             PawnConfigRequested?.Invoke(clicked);
             return;
         }
-        var edge = HitEdge(world);
-        var vt = HitVertex(world);
-        VertexDoor? vd = null;
-        if (vt is not null && (edge is null || MidDist(world, edge.Value) >= vt.Value.dist - 1e-9))
-            vd = Document.GetVertexDoor(new VertexDoorKey(vt.Value.x, vt.Value.y, true))
-              ?? Document.GetVertexDoor(new VertexDoorKey(vt.Value.x, vt.Value.y, false));
-        var door = edge is not null ? Document.GetDoor(edge.Value) : null;
-        if (vd is not null) DoorConfigRequested?.Invoke(vd);
-        else if (door is not null) DoorConfigRequested?.Invoke(door);
+        if (SelectDoorAt(world) is { } door) DoorConfigRequested?.Invoke(door);
         else if (Document.Stairs.TryGetValue(cell, out var s)) StairConfigRequested?.Invoke(s);
         else
         {
@@ -2154,6 +2146,20 @@ public sealed partial class MapCanvas : Control
             }
             else NothingClicked?.Invoke();
         }
+    }
+
+    /// the door a select tool click opens: vertex or edge, whichever is nearer
+    /// (angled doors open from the door tool)
+    private IDoorConfig? SelectDoorAt(Point world)
+    {
+        var edge = HitEdge(world);
+        var vt = HitVertex(world);
+        VertexDoor? vd = null;
+        if (vt is not null && (edge is null || MidDist(world, edge.Value) >= vt.Value.dist - 1e-9))
+            vd = Document.GetVertexDoor(new VertexDoorKey(vt.Value.x, vt.Value.y, true))
+              ?? Document.GetVertexDoor(new VertexDoorKey(vt.Value.x, vt.Value.y, false));
+        if (vd is not null) return vd;
+        return edge is not null ? Document.GetDoor(edge.Value) : null;
     }
 
     /// a right click without a drag (world point and its cell): the window
@@ -2499,7 +2505,7 @@ public sealed partial class MapCanvas : Control
         CursorCell = new CellKey((int)Math.Floor(world.X), (int)Math.Floor(world.Y));
         HoverTimers(hoverBefore);
         SelectRegionHover(world);
-        if (!_objResizing && !_imgResizing && !_labelResizing) UpdateBoxCursor(e.GetPosition(this));
+        UpdateCursor(e.GetPosition(this), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (FormationMoved(world)) return;
         if (ObjectMoved(world)) return;
         if (ImageMoved(world)) return;

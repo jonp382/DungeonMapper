@@ -327,11 +327,19 @@ public partial class MainWindow : Window
         MarkSaved(); // the empty starting campaign has nothing to save
     }
 
+    // shift up: a press drags again (the map's move cursor comes back)
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        if (e.Key is Key.LeftShift or Key.RightShift) Canvas.RefreshCursor(false);
+        base.OnKeyUp(e);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         // typing in a field (label text, rename, settings, dropdowns) must not
         // trigger tool hotkeys
         if (IsTyping()) { base.OnKeyDown(e); return; }
+        if (e.Key is Key.LeftShift or Key.RightShift) Canvas.RefreshCursor(true);
         if (Canvas.PlayerPreview && PreviewKey(e)) { e.Handled = true; return; }
         if (_client is not null && PlayerKey(e)) { e.Handled = true; return; }
 
@@ -619,6 +627,7 @@ public partial class MainWindow : Window
         Canvas.CancelFormation();
         Canvas.CancelAreaPick();
         Canvas.Mode = mode;
+        Canvas.RefreshCursor(false);
         foreach (var m in Enum.GetValues<ToolMode>())
             ToolButton(m).Classes.Set("active", m == mode);
         // re-selecting a tool resets the armed pawn template: the user expects
