@@ -22,6 +22,10 @@ public static class CheckPlugins
         public IReadOnlyList<PawnInfo> Pawns => Array.Empty<PawnInfo>();
         public System.Text.Json.Nodes.JsonObject MapData => new();
         public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject, IPawnEdits> change) => false;
+        public System.Text.Json.Nodes.JsonObject CampaignData => new();
+        public bool EditCampaign(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
+        public IReadOnlyList<PawnTypeInfo> PawnTypes => Array.Empty<PawnTypeInfo>();
+        public void PickTextFile(string title, IReadOnlyList<string> extensions, Action<string?, string?> done) { }
         public event Action? MapChanged { add { } remove { } }
         public bool FindPawn(string pawnId) => false;
         public string PlayerName => "";

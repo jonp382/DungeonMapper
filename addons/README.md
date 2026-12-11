@@ -49,6 +49,12 @@ local dm = ...
 | `dm.map.find_pawn(id)` | centers the map on it |
 | `dm.map.data()` | a copy of this addon's data in the open map |
 | `dm.map.edit(step, fn(data, map))` | changes it as one undo step named `step`; false for players. `map` changes pawns in the same step (below) |
+| `dm.campaign.data()` | a copy of this addon's data for the whole campaign (below) |
+| `dm.campaign.edit(step, fn(data))` | changes it as one undo step; false for players |
+| `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero }` (players: the ones they were sent) |
+| `dm.json.decode(text)` | json text to Lua tables (lists start at 1; a json null leaves a hole). Not json: `nil, why` |
+| `dm.json.encode(value)` | a table to json text |
+| `dm.files.open_text { title, extensions = { "json" }, on_open = fn(text, name) }` | asks the user for a text file (2 MB at most). The addon gets its text and name, never the path. Nothing happens if they cancel |
 | `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
 | `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()` |
 | `dm.statuses.timed(on)` | says this addon counts status turns down. Statuses show turns left and timers only while some addon says so |
@@ -64,6 +70,25 @@ removed:
 
 Data must be saveable: tables, strings, numbers and booleans. Functions and
 tables that hold themselves can't be saved.
+
+### Campaign data
+
+Map data stays with its map. Campaign data is for what follows characters from
+map to map: it is saved in the campaign file and undone like anything else.
+Keep each character under `characters`, by pawn type id (a placed pawn's
+`template`):
+
+```lua
+dm.campaign.edit("Ana's sheet", function(d)
+  d.characters = d.characters or {}
+  d.characters[pawn.template] = { hp = 20 }
+  d.dm = { ... }                     -- never sent to players
+end)
+```
+
+Players get only the characters of **Player** pawn types (never another side),
+without any `dm` part, and everything else in the data except `dm`.
+`map_changed` also fires when campaign data changes.
 
 ### Status turns
 

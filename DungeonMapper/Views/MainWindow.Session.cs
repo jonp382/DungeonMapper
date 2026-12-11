@@ -222,7 +222,7 @@ public partial class MainWindow
         var shown = ShownMap();
         var pkg = shown is null
             ? new PlayerPackage()
-            : PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets);
+            : PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets, _project.PluginData);
         if (shown?.Doc.Backdrop is { } b && pkg.Map.Backdrop is { } pb)
         {
             // a picture map: the masked tiles. built off the ui thread; while a
@@ -601,6 +601,7 @@ public partial class MainWindow
         // statuses that wore off between two maps the DM sent show their text
         if (Canvas.RemoteDocument is { } before) Canvas.ShowWoreOff(TurnTracker.Diff(before, pkg.Map));
         Canvas.RemoteDocument = pkg.Map;
+        _remoteCampaign = pkg.Campaign;
         NotifyPluginsMapChanged();
         // the armed pawn and the panels follow the new library and map
         if (Canvas.ArmedPawn is { } armed)
@@ -717,6 +718,7 @@ public partial class MainWindow
         _client = null;
         c?.Dispose();
         Canvas.RemoteDocument = null;
+        _remoteCampaign = new();
         SyncCampaign();
         Canvas.InvalidateImageCache();
         SetEditingUi(true);

@@ -15,6 +15,9 @@ public static class AddonApi
     public static string Version => $"{Major}.{Minor}";
 }
 
+/// a pawn type of the campaign (the pawn library) as an addon sees it
+public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero);
+
 /// a pawn on the open map as an addon sees it (a copy). Id stays the same
 /// while the pawn is moved, swapped, rotated or undone; a copy gets a new one
 public sealed record PawnInfo(
@@ -61,6 +64,24 @@ public interface IPluginHost
     /// edits it in place, and may count down pawns' statuses through the
     /// IPawnEdits (same step); if it throws nothing changes. false for a player
     bool EditMap(string stepName, Action<JsonObject, IPawnEdits> change);
+
+    /// a copy of this addon's data for the whole campaign (empty when none),
+    /// saved in the campaign file. "characters" holds data per pawn type id;
+    /// players only get the Player types' entries, and never "dm" (in the
+    /// data or a character's entry)
+    JsonObject CampaignData { get; }
+
+    /// changes this addon's campaign data as one undo step, like EditMap.
+    /// false for a player
+    bool EditCampaign(string stepName, Action<JsonObject> change);
+
+    /// the campaign's pawn types (a player: the ones they were sent)
+    IReadOnlyList<PawnTypeInfo> PawnTypes { get; }
+
+    /// asks the user for a text file (an open dialog with title and
+    /// extensions like "json"); done gets its text and file name, or nulls
+    /// when cancelled. the addon never sees the path
+    void PickTextFile(string title, IReadOnlyList<string> extensions, Action<string?, string?> done);
 
     /// the open map changed (switched, loaded, edited, undone, a new copy from
     /// the DM). can come more often than the map really changes

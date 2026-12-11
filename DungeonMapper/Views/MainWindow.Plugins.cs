@@ -34,6 +34,8 @@ public partial class MainWindow
     private bool _pluginMapChangePosted;
     // the map the DM sent last (joined), for MapName
     private string _remoteMapName = "map";
+    // the addons' campaign data the DM sent last (joined): the Player characters only
+    private Dictionary<string, JsonObject> _remoteCampaign = new();
 
     /// what a plugin gets from this window
     private sealed class WindowHost(MainWindow w, PluginEntry p) : IPluginHost
@@ -83,6 +85,35 @@ public partial class MainWindow
             w.NotifyPluginsMapChanged();
             return true;
         }
+
+        public JsonObject CampaignData
+        {
+            get
+            {
+                var all = w.Joined ? w._remoteCampaign : w._project.PluginData;
+                return all.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
+            }
+        }
+
+        public bool EditCampaign(string stepName, Action<JsonObject> change)
+        {
+            if (w.Joined) return false;
+            var all = w._project.PluginData;
+            // edited on a copy: a change that throws leaves the data as it was
+            var data = all.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
+            change(data);
+            if (data.Count == 0) all.Remove(p.Id);
+            else all[p.Id] = data;
+            w.CommitCampaignStep(string.IsNullOrWhiteSpace(stepName) ? $"{p.Name} change" : stepName);
+            w.NotifyPluginsMapChanged();
+            return true;
+        }
+
+        public IReadOnlyList<PawnTypeInfo> PawnTypes =>
+            w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero)).ToList();
+
+        public void PickTextFile(string title, IReadOnlyList<string> extensions, Action<string?, string?> done) =>
+            w.PickAddonTextFile(p, title, extensions, done);
 
         public void SetStrip(string key, List<UiNode>? content) => w.SetAddonStrip(p, key, content);
         public void ShowStrip(string key, bool shown) => w.ShowAddonStrip(p, key, shown);

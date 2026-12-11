@@ -12,6 +12,8 @@ public sealed class PlayerPackage
     public PawnLibrary Library { get; init; } = new();
     public ObjectLibrary Objects { get; init; } = new();
     public CampaignPresets Presets { get; init; } = new();
+    /// addons' campaign data, filtered for players (PlayerView.CampaignData)
+    public Dictionary<string, System.Text.Json.Nodes.JsonObject> Campaign { get; init; } = new();
 }
 
 /// Builds the players' copy of a map (multiplayer, see Agent.md "Multiplayer
@@ -122,7 +124,33 @@ public static class PlayerView
         }
     }
 
-    public static PlayerPackage Package(MapDocument doc, PawnLibrary library, ObjectLibrary objects, CampaignPresets presets)
+    /// addons' campaign data as players may see it (agent/plugins.md
+    /// "Campaign data"): each section without its "dm" part, and "characters"
+    /// holding only Player pawn types (never another affiliation, user), each
+    /// without its own "dm" part
+    public static Dictionary<string, System.Text.Json.Nodes.JsonObject> CampaignData(
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject> data, PawnLibrary library)
+    {
+        var players = library.Pawns.Where(PlayerPawns.Controlled).Select(t => t.Id).ToHashSet();
+        var result = new Dictionary<string, System.Text.Json.Nodes.JsonObject>();
+        foreach (var (id, section) in data)
+        {
+            var copy = (System.Text.Json.Nodes.JsonObject)section.DeepClone();
+            copy.Remove("dm");
+            if (copy["characters"] is System.Text.Json.Nodes.JsonObject chars)
+                foreach (var (tid, entry) in chars.ToList())
+                {
+                    if (!players.Contains(tid)) chars.Remove(tid);
+                    else if (entry is System.Text.Json.Nodes.JsonObject e) e.Remove("dm");
+                }
+            else copy.Remove("characters");
+            result[id] = copy;
+        }
+        return result;
+    }
+
+    public static PlayerPackage Package(MapDocument doc, PawnLibrary library, ObjectLibrary objects, CampaignPresets presets,
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject>? campaign = null)
     {
         var map = Build(doc);
 
@@ -153,7 +181,8 @@ public static class PlayerView
             PawnStatuses = presets.PawnStatuses.ToList(),
             AffiliationColors = presets.AffiliationColors.ToList(),
         };
-        return new PlayerPackage { Map = map, Library = lib, Objects = objs, Presets = pre };
+        return new PlayerPackage { Map = map, Library = lib, Objects = objs, Presets = pre,
+            Campaign = campaign is null ? new() : CampaignData(campaign, library) };
     }
 
     // a template copy through the wire format, without the DM's favorite mark

@@ -9,6 +9,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DungeonMapper.Models;
 using DungeonMapper.PluginSupport;
@@ -83,6 +84,31 @@ public partial class MainWindow
         PluginBar.SizeChanged += (_, e) => { if (e.WidthChanged) QueuePluginBarLayout(); };
         PluginBarMore.Click += (_, _) => ShowPluginBarMore();
         ToolTip.SetTip(PluginBarMore, "more plugin buttons");
+    }
+
+    /// an addon asks for a text file: an open dialog, then its text (2 MB at
+    /// most) and name go to the addon, guarded. cancelled: nothing happens
+    private async void PickAddonTextFile(PluginEntry p, string title, IReadOnlyList<string> extensions, Action<string?, string?> done)
+    {
+        try
+        {
+            var types = extensions.Count == 0 ? null : new[] { new FilePickerFileType(string.Join(", ", extensions)) { Patterns = extensions.Select(e => "*." + e).ToList() } };
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"{p.Name}: {title}", AllowMultiple = false, FileTypeFilter = types });
+            if (files.Count == 0 || p.State != PluginState.On) return;
+            var f = files[0];
+            string text;
+            await using (var s = await f.OpenReadAsync())
+            {
+                if (s.CanSeek && s.Length > LuaAddon.MaxTextFile) { SetStatus($"{f.Name} is too big for {p.Name} (2 MB at most)", StatusKind.Warning); return; }
+                using var r = new System.IO.StreamReader(s);
+                var buf = new char[LuaAddon.MaxTextFile + 1];
+                int n = await r.ReadBlockAsync(buf, 0, buf.Length);
+                if (n > LuaAddon.MaxTextFile) { SetStatus($"{f.Name} is too big for {p.Name} (2 MB at most)", StatusKind.Warning); return; }
+                text = new string(buf, 0, n);
+            }
+            AddonCall(p, () => done(text, f.Name));
+        }
+        catch (Exception ex) { SetStatus($"could not open the file: {ex.Message}", StatusKind.Error); }
     }
 
     /// runs an addon's callback; a failure switches the addon off

@@ -51,6 +51,10 @@ public static class CampaignParts
         parts[CampaignHistory.PresetsPart] = JsonSerializer.Serialize(
             new PresetsWire { DoorTypes = presets.DoorTypes, PawnStatuses = presets.PawnStatuses, AffiliationColors = presets.AffiliationColors },
             DmJsonCompact.Default.PresetsWire);
+        // addons' campaign data, in id order so equal data is equal text
+        var plugins = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (id, data) in project.PluginData.OrderBy(kv => kv.Key, System.StringComparer.Ordinal)) plugins[id] = data.DeepClone();
+        parts[CampaignHistory.PluginsPart] = plugins.ToJsonString();
         return parts;
     }
 
@@ -113,6 +117,13 @@ public static class CampaignParts
             presets.DoorTypes.Clear(); presets.DoorTypes.AddRange(w.DoorTypes);
             presets.PawnStatuses.Clear(); presets.PawnStatuses.AddRange(w.PawnStatuses);
             presets.AffiliationColors.Clear(); presets.AffiliationColors.AddRange(w.AffiliationColors);
+        }
+        if (changed.Contains(CampaignHistory.PluginsPart) && parts.TryGetValue(CampaignHistory.PluginsPart, out var plj))
+        {
+            project.PluginData.Clear();
+            if (System.Text.Json.Nodes.JsonNode.Parse(plj) is System.Text.Json.Nodes.JsonObject all)
+                foreach (var (id, data) in all)
+                    if (data is System.Text.Json.Nodes.JsonObject o) project.PluginData[id] = (System.Text.Json.Nodes.JsonObject)o.DeepClone();
         }
     }
 }

@@ -167,6 +167,9 @@ public sealed class LuaAddon
         throw new DataError($"{what} must be a function");
     }
 
+    /// the most text an addon reads from a file or decodes as json
+    public const int MaxTextFile = 2 * 1024 * 1024;
+
     private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action"];
 
     private LuaTable BuildApi()
@@ -242,6 +245,73 @@ public sealed class LuaAddon
             return new(ctx.Return(done));
         });
         dm["map"] = map;
+
+        // the whole campaign: data that follows characters across maps
+        var camp = new LuaTable();
+        camp["data"] = Fn("data", ctx => ctx.Return(ToLua(_host.CampaignData)));
+        camp["edit"] = new LuaFunction("edit", (ctx, ct) =>
+        {
+            string step;
+            LuaFunction fn;
+            try { step = Text(ctx, 0, "dm.campaign.edit's step name"); fn = Func(ctx, 1, "dm.campaign.edit's change"); }
+            catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
+            bool done = _host.EditCampaign(step, data =>
+            {
+                var table = ToLua(data).Read<LuaTable>();
+                ctx.State.CallAsync(fn, [table], ct).GetAwaiter().GetResult();
+                JsonObject back;
+                try { back = FromLua(table, 0, "the campaign data") as JsonObject ?? new JsonObject(); }
+                catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
+                data.Clear();
+                foreach (var (k, v) in back.ToList()) { back.Remove(k); data[k] = v; }
+            });
+            return new(ctx.Return(done));
+        });
+        camp["pawn_types"] = Fn("pawn_types", ctx =>
+        {
+            var list = new LuaTable();
+            int i = 1;
+            foreach (var t in _host.PawnTypes)
+            {
+                var e = new LuaTable();
+                e["id"] = t.Id; e["name"] = t.Name; e["side"] = t.Affiliation; e["hero"] = t.Hero;
+                list[i++] = e;
+            }
+            return ctx.Return(list);
+        });
+        dm["campaign"] = camp;
+
+        // json text in and out (a character exported from another app)
+        var json = new LuaTable();
+        json["decode"] = Fn("decode", ctx =>
+        {
+            var text = Text(ctx, 0, "dm.json.decode's text");
+            if (text.Length > MaxTextFile) return ctx.Return(LuaValue.Nil, "the text is too big (2 MB at most)");
+            try
+            {
+                var node = JsonNode.Parse(text, documentOptions: new System.Text.Json.JsonDocumentOptions { MaxDepth = 64 });
+                return ctx.Return(ToLua(node));
+            }
+            catch (System.Text.Json.JsonException e) { return ctx.Return(LuaValue.Nil, "not json: " + e.Message); }
+        });
+        json["encode"] = Fn("encode", ctx => ctx.Return((FromLua(Arg(ctx, 0), 0, "dm.json.encode's value") ?? JsonValue.Create("")!).ToJsonString()));
+        dm["json"] = json;
+
+        // a text file the user picks (the addon never sees the path)
+        var files = new LuaTable();
+        files["open_text"] = Fn("open_text", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.files.open_text's description");
+            var title = OptText(spec, "title") ?? "open a file";
+            var exts = OptList(spec, "extensions");
+            if (exts.Any(e => e.Length == 0 || e.Length > 10 || !e.All(char.IsLetterOrDigit)))
+                throw new DataError("extensions are like \"json\" or \"txt\"");
+            var open = OptFunc(spec, "on_open") ?? throw new DataError("dm.files.open_text needs on_open(text, name)");
+            _host.PickTextFile(title, exts, (text, name) => { if (text is not null) Call(open, text, name ?? ""); });
+            return 0;
+        });
+        dm["files"] = files;
+
         BuildUiApi(dm);
         return dm;
     }

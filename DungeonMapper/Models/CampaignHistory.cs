@@ -19,13 +19,14 @@ public sealed class UndoStep
 /// campaign-wide undo and redo: one timeline for every map, the pawn library,
 /// formations, object types and pictures, presets and the map list (see
 /// Agent.md "Campaign Undo Design"). a state is a set of named parts, each a
-/// json string ("maps", "map:<id>", "library", "objects", "presets"). a commit
+/// json string ("maps", "map:<id>", "library", "objects", "presets", "plugins"). a commit
 /// compares the new parts with the current step's and only records a step when
 /// something changed. old steps are dropped when the stored text goes over the
 /// memory budget, the current step always stays.
 public sealed class CampaignHistory
 {
-    public const string MapListPart = "maps", LibraryPart = "library", ObjectsPart = "objects", PresetsPart = "presets";
+    public const string MapListPart = "maps", LibraryPart = "library", ObjectsPart = "objects", PresetsPart = "presets",
+        PluginsPart = "plugins";
     public const string MapPrefix = "map:";
     public static string MapPart(int id) => MapPrefix + id;
     public static bool IsMapPart(string key, out int id)

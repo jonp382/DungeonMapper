@@ -38,7 +38,6 @@ public sealed class MapFileDto
     // multiplayer: cells the DM has revealed to players. older files have
     // none, which loads as nothing revealed
     [JsonPropertyName("revealed")] public List<string> Revealed { get; set; } = new();
-    // turn tracking: the combat's turn, 0 (absent) = no combat
     // plugins' data, by plugin id (MapDocument.PluginData). absent = none
     [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
     // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
@@ -97,6 +96,8 @@ public sealed class PackageWire
     // "tiles" messages before the state), and the tile size in picture pixels
     [JsonPropertyName("tiles")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<TileWire>? Tiles { get; set; }
     [JsonPropertyName("tile_size")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int TileSize { get; set; }
+    // addons' campaign data as players may see it (PlayerView.CampaignData)
+    [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
 }
 
 public sealed class TileWire
@@ -317,6 +318,8 @@ public sealed class ProjectFileDto
     [JsonPropertyName("affiliation_colors")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<AffiliationColor>? AffiliationColors { get; set; }
+    // addons' campaign data, by addon id (MapProject.PluginData). absent = none
+    [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
 }
 
 /// Wire format for one exported map: the map, its name and the pawn
@@ -361,6 +364,8 @@ public sealed class ImportedMaps
     public Dictionary<string, string> ObjectPictures { get; set; } = new();
     // the presets the file carries, each list null when it has none
     public PresetsWire Presets { get; set; } = new();
+    // a campaign's addon data (MapProject.PluginData), checked ids only
+    public Dictionary<string, System.Text.Json.Nodes.JsonObject> Plugins { get; } = new();
 }
 
 public sealed class NamedMapDto
@@ -621,6 +626,9 @@ public static class MapSerializer
             var w = presets.ToWire();
             dto.DoorTypes = w.DoorTypes; dto.PawnStatuses = w.PawnStatuses; dto.AffiliationColors = w.AffiliationColors;
         }
+        if (project.PluginData.Count > 0)
+            dto.Plugins = project.PluginData.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .ToDictionary(kv => kv.Key, kv => (System.Text.Json.Nodes.JsonObject)kv.Value.DeepClone());
         return JsonSerializer.Serialize(dto, DmJson.Default.ProjectFileDto);
     }
 
@@ -716,6 +724,8 @@ public static class MapSerializer
                 result.Formations = (pdto?.Formations ?? new()).Where(f => f is not null).Select(f => f.Tidy()).ToList();
                 result.Presets = CampaignPresets.ReadWire(json);
                 result.Presets.Kind = null;
+                foreach (var (id, data) in pdto?.Plugins ?? new())
+                    if (data is not null && PluginSupport.PluginManager.ValidId(id)) result.Plugins[id] = data;
                 break;
             }
             case SaveFileKind.Map:
@@ -815,6 +825,7 @@ public static class MapSerializer
         ObjectPictures = new Dictionary<string, string>(p.Objects.Pictures),
         Presets = p.Presets.ToWire(),
         Formations = p.Library.Formations.Count > 0 ? p.Library.Formations : null,
+        Plugins = p.Campaign.Count > 0 ? p.Campaign : null,
     };
 
     /// a received player package. pictures are added by the caller from its
@@ -836,7 +847,10 @@ public static class MapSerializer
                 .Select(t => new TileRef(t.Tx, t.Ty, t.Key)).ToList();
             b.TileSize = w.TileSize is >= 16 and <= 4096 ? w.TileSize : PlayerTiles.DefaultTileSize;
         }
-        return new PlayerPackage { Map = map, Library = lib, Objects = objs, Presets = presets };
+        var pkg = new PlayerPackage { Map = map, Library = lib, Objects = objs, Presets = presets };
+        foreach (var (id, data) in w.Plugins ?? new())
+            if (data is not null && PluginSupport.PluginManager.ValidId(id)) pkg.Campaign[id] = data;
+        return pkg;
     }
 
     public static string ObjectTypesToJson(ObjectLibrary lib)

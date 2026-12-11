@@ -142,6 +142,7 @@ public partial class MainWindow
         if (keys.Contains(CampaignHistory.LibraryPart)) names.Add("pawn library");
         if (keys.Contains(CampaignHistory.ObjectsPart)) names.Add("object types");
         if (keys.Contains(CampaignHistory.PresetsPart)) names.Add("presets");
+        if (keys.Contains(CampaignHistory.PluginsPart)) names.Add("addon data");
         var maps = keys.Select(k => CampaignHistory.IsMapPart(k, out int id) ? _project.Maps.FirstOrDefault(m => m.Id == id)?.Name : null)
             .Where(n => n is not null).ToList();
         if (maps.Count == 1) names.Add(maps[0]!);

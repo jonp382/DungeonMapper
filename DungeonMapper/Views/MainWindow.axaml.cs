@@ -844,6 +844,18 @@ public partial class MainWindow : Window
                     if (idMap.TryGetValue(m.TemplateId, out var nid)) m.TemplateId = nid;
                 ActiveLibrary.Formations.Add(f);
             }
+            // addons' campaign data, its characters re-pointed like pawns
+            foreach (var (id, data) in imported.Plugins)
+            {
+                if (data["characters"] is System.Text.Json.Nodes.JsonObject chars)
+                    foreach (var (tid, entry) in chars.ToList())
+                        if (idMap.TryGetValue(tid, out var nid) && nid != tid && entry is not null)
+                        {
+                            chars.Remove(tid);
+                            chars[nid] = entry;
+                        }
+                project.PluginData[id] = data;
+            }
             MergeObjects(imported, _project.Maps);
             ActiveLibrary.AdoptLegacyStatuses(_project.Maps.Select(m => m.Doc));
             SyncCampaign();

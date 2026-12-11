@@ -23,6 +23,11 @@ public sealed class MapProject
 {
     public List<MapEntry> Maps { get; set; } = new();
     public int ActiveIndex { get; set; } = 0;
+    /// addons' data for the whole campaign, by addon id (agent/plugins.md
+    /// "Campaign data"): saved in the campaign file, a part of the undo
+    /// timeline. "characters" holds an entry per pawn type id; players get
+    /// the Player ones only, and nothing under "dm" (PlayerView.CampaignData)
+    public Dictionary<string, System.Text.Json.Nodes.JsonObject> PluginData { get; } = new();
 
     public MapProject()
     {

@@ -10658,6 +10658,179 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { try { Directory.Delete(root, true); } catch { } }
 }
 
+
+// --- campaign data for addons (agent/plugins.md "Campaign data"): saved in
+// the campaign file, one undo part, players get the Player characters only ---
+{
+    System.Text.Json.Nodes.JsonObject J(string json) => System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+    var lib = new PawnLibrary();
+    lib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Ana", Affiliation = "Player" });
+    lib.Pawns.Add(new PawnTemplate { Id = "npc", Name = "Bo", Affiliation = "Neutral", Hero = true });
+    lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Gob", Affiliation = "Enemy" });
+    var proj = new MapProject();
+    proj.PluginData["chars"] = J("""{"shared":1,"dm":{"secret":2},"characters":{"pc":{"hp":20,"dm":{"note":"x"}},"npc":{"hp":9},"gob":{"hp":6}}}""");
+    var pjson = MapSerializer.ProjectToJson(proj, lib);
+    Check(pjson.Contains("\"plugins\"") && !MapSerializer.ProjectToJson(new MapProject(), lib).Contains("\"plugins\""), "campaign data: saved in the campaign file, nothing when there is none");
+    var imp = MapSerializer.ImportFromJson(pjson, "x");
+    Check(imp.Plugins.TryGetValue("chars", out var back) && back.ToJsonString() == proj.PluginData["chars"].ToJsonString(), "campaign data: read back from the file");
+    var bad = pjson.Replace("\"chars\"", "\"Not An Id!\"");
+    Check(MapSerializer.ImportFromJson(bad, "x").Plugins.Count == 0, "campaign data: a section that is not an addon id is dropped");
+    var keyBefore = MapSerializer.ProjectContentKey(proj, lib);
+    proj.PluginData["chars"]["shared"] = 5;
+    Check(MapSerializer.ProjectContentKey(proj, lib) != keyBefore, "campaign data: a change counts as unsaved");
+    proj.PluginData["chars"]["shared"] = 1;
+
+    var seen = DungeonMapper.Models.PlayerView.CampaignData(proj.PluginData, lib)["chars"];
+    Check(seen["dm"] is null && seen["shared"]!.ToJsonString() == "1", "campaign data: players never get the dm part");
+    var chars = seen["characters"]!.AsObject();
+    Check(chars.Count == 1 && chars["pc"] is { } pcEntry && pcEntry["hp"]!.ToJsonString() == "20" && pcEntry["dm"] is null,
+        "campaign data: players get Player characters only (not a Neutral hero, not an Enemy), without their dm parts");
+    Check(proj.PluginData["chars"]["dm"] is not null, "campaign data: the DM's own copy is untouched");
+
+    var pkg = DungeonMapper.Models.PlayerView.Package(new MapDocument(), lib, new ObjectLibrary(), CampaignPresets.Default(), proj.PluginData);
+    var pw = MapSerializer.PackageToWire(pkg);
+    var wire = string.Join("", pw.Plugins!.Select(kv => kv.Key + kv.Value.ToJsonString()));
+    var pkg2 = MapSerializer.PackageFromWire(pw);
+    Check(pkg2.Campaign["chars"]["characters"]!.AsObject().Count == 1 && !wire.Contains("secret") && !wire.Contains("\"gob\""),
+        "campaign data: it goes to players filtered, and nothing else of it is on the wire");
+
+    var objs = new ObjectLibrary();
+    var pre = CampaignPresets.Default();
+    var parts = CampaignParts.Capture(proj, lib, objs, pre);
+    proj.PluginData["chars"]["shared"] = 7;
+    proj.PluginData["other"] = J("""{"a":1}""");
+    var parts2 = CampaignParts.Capture(proj, lib, objs, pre);
+    Check(parts2[CampaignHistory.PluginsPart] != parts[CampaignHistory.PluginsPart] && parts2[CampaignHistory.LibraryPart] == parts[CampaignHistory.LibraryPart],
+        "campaign data: its own undo part");
+    CampaignParts.Restore(parts, new HashSet<string> { CampaignHistory.PluginsPart }, proj, lib, objs, pre);
+    Check(proj.PluginData.Count == 1 && proj.PluginData["chars"]["shared"]!.ToJsonString() == "1", "campaign data: undo puts it back");
+}
+
+// --- campaign data in an addon: dm.campaign, dm.json, dm.files ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_camp_" + Guid.NewGuid().ToString("N")[..8]);
+    void Addon(string id, string lua)
+    {
+        var d = Path.Combine(root, id);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "plugin.json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"}");
+        File.WriteAllText(Path.Combine(d, "a.lua"), lua);
+    }
+    try
+    {
+        Addon("sheet", """
+            local dm = ...
+            local types = dm.campaign.pawn_types()
+            dm.status(#types .. " " .. types[1].name .. " " .. types[1].side)
+            dm.campaign.edit("ana's sheet", function(d)
+              d.characters = d.characters or {}
+              d.characters[types[1].id] = { hp = 20, max = 21 }
+            end)
+            local c = dm.campaign.data()
+            dm.status("hp " .. c.characters.pc.hp)
+            local t, err = dm.json.decode('{"build":{"name":"Ana","abilities":{"str":18},"feats":[["Shield Block",null,"Awarded Feat",1]]}}')
+            dm.status(t.build.name .. " " .. t.build.abilities.str .. " " .. t.build.feats[1][1] .. " " .. t.build.feats[1][3])
+            local none, why = dm.json.decode("{nope")
+            dm.status(tostring(none) .. " " .. (why:sub(1, 8)))
+            dm.status(dm.json.encode({ a = 1 }))
+            dm.files.open_text { title = "import", extensions = { "json" }, on_open = function(text, name)
+              dm.status("got " .. name .. " " .. dm.json.decode(text).x)
+            end }
+            """);
+        Addon("badext", "local dm = ...\ndm.files.open_text { extensions = { '*.json' }, on_open = function() end }");
+        var said = new List<(string id, string text)>();
+        var hosts = new Dictionary<string, TestHost>();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) =>
+        {
+            var h = new TestHost(p.Id, said)
+            {
+                PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("pc", "Ana", "Player", false)],
+                PickResult = ("{\"x\":42}", "ana.json"),
+            };
+            return hosts[p.Id] = h;
+        });
+        m.Discover();
+        DungeonMapper.PluginSupport.PluginEntry E(string id) => m.Plugins.First(p => p.Id == id);
+        Check(m.Enable(E("sheet")), $"campaign api: an addon using it starts ({E("sheet").Error})");
+        var lines = said.Where(x => x.id == "sheet").Select(x => x.text).ToList();
+        Check(lines.Contains("1 Ana Player"), "campaign api: it lists the campaign's pawn types");
+        Check(hosts["sheet"].Steps.Contains("ana's sheet") && lines.Contains("hp 20"), "campaign api: an edit is a named step and reads back");
+        Check(lines.Contains("Ana 18 Shield Block Awarded Feat"), "campaign api: json decodes to tables, lists from 1, nulls skipped in place");
+        Check(lines.Contains("nil not json"), "campaign api: text that is not json gives nil and why");
+        Check(lines.Contains("{\"a\":1}"), "campaign api: a table encodes to json");
+        Check(hosts["sheet"].Picks.SequenceEqual(new[] { "import [json]" }) && lines.Contains("got ana.json 42"), "campaign api: a picked file's text and name reach on_open");
+        Check(!m.Enable(E("badext")) && E("badext").Error!.Contains("extensions"), $"campaign api: a bad extension says so ({E("badext").Error})");
+
+        // in the app: an undo step of the campaign, saved, loaded, sent filtered
+        Directory.Delete(Path.Combine(root, "badext"), true);
+        Addon("sheet", """
+            local dm = ...
+            dm.hotkey { id = "hp", key = "F9", on_press = function()
+              dm.campaign.edit("ana's hp", function(d)
+                d.characters = d.characters or {}
+                for _, t in ipairs(dm.campaign.pawn_types()) do d.characters[t.id] = { hp = 20 } end
+                d.dm = { secret = true }
+              end)
+            end }
+            """);
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+        DungeonMapper.Views.MainWindow? dm = null, pl = null;
+        var file = Path.Combine(root, "camp.map");
+        try
+        {
+            bool WaitFor(Func<bool> cond, int ms = 4000)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < ms) { if (cond()) return true; Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+                return cond();
+            }
+            var t = typeof(DungeonMapper.Views.MainWindow);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            object? CallOn(object w, string name, params object?[] args) =>
+                t.GetMethods(flags).First(mm => mm.Name == name && mm.GetParameters().Length == args.Length).Invoke(w, args);
+            object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
+            dm = new DungeonMapper.Views.MainWindow(); dm.Show();
+            var wlib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(dm)!;
+            wlib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Ana", Affiliation = "Player" });
+            wlib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc", Affiliation = "Enemy" });
+            CallOn(dm, "CommitCampaignStep", "pawns");
+            dm.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.F9 });
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            MapProject Proj() => (MapProject)FieldOf(dm, "_project")!;
+            Check(Proj().PluginData.TryGetValue("sheet", out var sd) && sd["characters"]!.AsObject().Count == 2, "campaign data: the addon's edit lands in the campaign");
+            var undoHead = ((Avalonia.Controls.MenuItem)FieldOf(dm, "MenuUndo")!).Header as string ?? "";
+            Check(undoHead.Contains("ana's hp"), $"campaign data: one undo step ({undoHead})");
+            CallOn(dm, "DoUndo");
+            Check(!Proj().PluginData.ContainsKey("sheet"), "campaign data: undo takes it back");
+            CallOn(dm, "DoRedo");
+            Check(Proj().PluginData.ContainsKey("sheet"), "campaign data: redo brings it again");
+
+            MapSerializer.SaveProject(Proj(), file, wlib, (CampaignPresets)t.GetProperty("ActivePresets", flags)!.GetValue(dm)!,
+                (ObjectLibrary)t.GetProperty("ActiveObjects", flags)!.GetValue(dm)!);
+            Proj().PluginData.Clear();
+            CallOn(dm, "LoadCampaignFrom", file);
+            Check(Proj().PluginData.TryGetValue("sheet", out var ld) && ld["characters"]!["pc"]!["hp"]!.ToJsonString() == "20", "campaign data: saved and loaded with the campaign");
+
+            pl = new DungeonMapper.Views.MainWindow(); pl.Show();
+            t.GetField("_hostPort", flags)!.SetValue(dm, 0);
+            Check(CallOn(dm, "StartHosting") is null, "campaign data: hosting starts");
+            var host = (DungeonMapper.Net.SessionHost)FieldOf(dm, "_host")!;
+            var client = Task.Run(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", host.Port, "", "Dee")).GetAwaiter().GetResult();
+            CallOn(pl, "EnterPlayerMode", client);
+            CallOn(dm, "PublishNow");
+            Dictionary<string, System.Text.Json.Nodes.JsonObject> Remote() => (Dictionary<string, System.Text.Json.Nodes.JsonObject>)FieldOf(pl, "_remoteCampaign")!;
+            Check(WaitFor(() => Remote().ContainsKey("sheet")) && Remote()["sheet"]["characters"]!.AsObject().Select(kv => kv.Key).SequenceEqual(new[] { "pc" })
+                && Remote()["sheet"]["dm"] is null, "campaign data: a player gets the Player character, not the Orc, and no dm part");
+            CallOn(pl, "LeavePlayerMode", "test");
+            Check(Remote().Count == 0, "campaign data: leaving the session forgets it");
+            CallOn(dm, "StopHosting");
+        }
+        catch (Exception ex) { Check(false, $"campaign data: window test failed: {(ex.InnerException ?? ex)}"); }
+        finally { dm?.Close(); pl?.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; }
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
@@ -10681,6 +10854,25 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
         Data = d;
         Steps.Add(stepName);
         return true;
+    }
+    public System.Text.Json.Nodes.JsonObject Campaign = new();
+    public System.Text.Json.Nodes.JsonObject CampaignData => (System.Text.Json.Nodes.JsonObject)Campaign.DeepClone();
+    public bool EditCampaign(string stepName, Action<System.Text.Json.Nodes.JsonObject> change)
+    {
+        var d = (System.Text.Json.Nodes.JsonObject)Campaign.DeepClone();
+        change(d);
+        Campaign = d;
+        Steps.Add(stepName);
+        return true;
+    }
+    public IReadOnlyList<DungeonMapper.PluginSupport.PawnTypeInfo> PawnTypes { get; set; } = [];
+    // the file a pick "chooses" (null = cancelled)
+    public (string? text, string? name) PickResult;
+    public List<string> Picks = new();
+    public void PickTextFile(string title, IReadOnlyList<string> extensions, Action<string?, string?> done)
+    {
+        Picks.Add(title + " [" + string.Join(",", extensions) + "]");
+        done(PickResult.text, PickResult.name);
     }
     public event Action? MapChanged;
     public void Raise() => MapChanged?.Invoke();
