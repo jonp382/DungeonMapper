@@ -261,7 +261,6 @@ public sealed partial class MapCanvas : Control
     public void PasteAt(CellKey target)
     {
         if (_clipboard is null || _clipboard.Empty) { Status("clipboard empty", StatusKind.Warning); return; }
-        Document.PasteRegion(_clipboard, target.X, target.Y);
         // after a cut, the first paste deletes the source region from the map
         // it was cut from - works cross-map (cut on map1, paste on map2).
         if (_cutSource is (int cx0, int cy0, int cx1, int cy1))

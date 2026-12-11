@@ -10017,5 +10017,25 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(h.Doc.Pawns.Values.Select(p => p.Id).Distinct().Count() == h.Doc.Pawns.Count, "pawn ids: a newly placed pawn gets its own");
 }
 
+// --- a paste lands once (found Dec 11: PasteAt pasted twice, so labels and
+// objects came out doubled) ---
+{
+    var h = new CanvasHarness();
+    var c = h.Canvas;
+    h.Doc.AddRoom(0, 0, 9, 9);
+    h.Doc.Objects.Add(new MapObject { TypeId = "x", X = 1, Y = 1, W = 1, H = 1 });
+    h.Doc.Labels.Add(new MapLabel { Cell = new CellKey(2, 1), Text = "a" });
+    c.Mode = ToolMode.Select;
+    h.Drag(0, 0, 2, 2);
+    c.CopySelection();
+    c.PasteAt(new CellKey(5, 5));
+    Check(h.Doc.Objects.Count == 2 && h.Doc.Labels.Count == 2, $"paste: a copy lands once ({h.Doc.Objects.Count} objects, {h.Doc.Labels.Count} labels)");
+    h.Drag(0, 0, 2, 2);
+    c.CutSelection();
+    c.PasteAt(new CellKey(5, 0));
+    Check(h.Doc.Objects.Count == 2 && h.Doc.Labels.Count == 2 && h.Doc.ObjectAt(new CellKey(1, 1)) is null && h.Doc.ObjectAt(new CellKey(6, 1)) is not null,
+        $"paste: a cut lands once and leaves its source ({h.Doc.Objects.Count} objects, {h.Doc.Labels.Count} labels)");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
