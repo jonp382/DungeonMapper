@@ -24,6 +24,9 @@ public static class CheckPlugins
         public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
         public event Action? MapChanged { add { } remove { } }
         public bool FindPawn(string pawnId) => false;
+        public string PlayerName => "";
+        public bool SendToDm(string action, System.Text.Json.Nodes.JsonObject data) => false;
+        public Func<string, string, System.Text.Json.Nodes.JsonObject, string?>? PlayerActionHandler { get; set; }
         // the UI is described but not drawn: what it asked for is listed
         private readonly HashSet<string> _buttons = new();
         public void SetBarButton(string key, BarButtonSpec? spec) { if (spec is not null && _buttons.Add(key)) Console.WriteLine($"  {p.Id} adds a plugin bar button: {spec.Label}"); }

@@ -35,6 +35,20 @@ public sealed class PawnRequest
     internal object? Peer { get; init; }
 }
 
+/// a player's addon asks the DM's copy of the same addon to do something
+/// (dm.send in Lua). the DM's addon decides
+public sealed class AddonActionRequest
+{
+    public required string Name { get; init; }
+    public required string Addon { get; init; }
+    public required string Action { get; init; }
+    public System.Text.Json.Nodes.JsonObject Data { get; init; } = new();
+    internal object? Peer { get; init; }
+
+    /// the most data one action may carry (as json text)
+    public const int MaxData = 16 * 1024;
+}
+
 /// a player keeps (Formation) or deletes (DeleteId) a formation
 public sealed class FormationRequest
 {
@@ -106,6 +120,8 @@ public sealed class SessionHost : IDisposable
     public event Action<PawnRequest>? PawnRequested;
     /// a player added, changed or deleted a label
     public event Action<LabelRequest>? LabelRequested;
+    /// a player's addon sent an action to the DM's addon
+    public event Action<AddonActionRequest>? AddonActionRequested;
     /// a player kept or deleted a formation
     public event Action<FormationRequest>? FormationRequested;
     /// a player added, changed or deleted an image
@@ -215,6 +231,15 @@ public sealed class SessionHost : IDisposable
     public void Notice(FormationRequest r, string reason) => Notice(r.Peer, reason);
     public void Notice(ImageRequest r, string reason) => Notice(r.Peer, reason);
     public void Notice(TemplateRequest r, string reason) => Notice(r.Peer, reason);
+    public void Notice(AddonActionRequest r, string reason) => Notice(r.Peer, reason);
+
+    private void OnAddonAction(Peer from, NetMessage m)
+    {
+        if (!DungeonMapper.PluginSupport.PluginManager.ValidId(m.Addon) || string.IsNullOrWhiteSpace(m.Action) || m.Action.Length > 64) return;
+        var data = m.Data ?? new System.Text.Json.Nodes.JsonObject();
+        if (data.ToJsonString().Length > AddonActionRequest.MaxData) { Notice(from, $"that {m.Addon} action carries too much data"); return; }
+        AddonActionRequested?.Invoke(new AddonActionRequest { Name = from.Name, Addon = m.Addon!, Action = m.Action, Data = data, Peer = from });
+    }
 
     private void Notice(object? peer, string reason)
     {
@@ -382,6 +407,7 @@ public sealed class SessionHost : IDisposable
                 else if (m.Type is "label_set" or "label_delete") OnLabel(peer, m);
                 else if (m.Type is "image_set" or "image_delete") OnImage(peer, m);
                 else if (m.Type == "template_set") OnTemplate(peer, m);
+                else if (m.Type == "addon_action") OnAddonAction(peer, m);
             }
         }
         catch (Exception) { }

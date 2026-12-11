@@ -162,6 +162,11 @@ public sealed class NetMessage
     [JsonPropertyName("image")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ImageDto? Image { get; set; }
     [JsonPropertyName("template")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PawnTemplateDto? Template { get; set; }
     [JsonPropertyName("package")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PackageWire? Package { get; set; }
+    // an addon's player action (addon_action): the addon's id, the action's
+    // name and its data (agent/plugins.md)
+    [JsonPropertyName("addon")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Addon { get; set; }
+    [JsonPropertyName("action")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Action { get; set; }
+    [JsonPropertyName("data")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public System.Text.Json.Nodes.JsonObject? Data { get; set; }
     // "tiles": tile key -> base64 webp, sent before a state that lists them
     [JsonPropertyName("tile_data")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? TileData { get; set; }
 }

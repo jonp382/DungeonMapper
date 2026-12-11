@@ -10517,6 +10517,25 @@ try { Directory.Delete(imgDir, true); } catch { }
             ClickIt(All<Avalonia.Controls.Button>(toolPanel).First(b => b.Content as string == "say hi"));
             Check(Status() == "hi Goblin", "addon ui: and its button works");
 
+            // a player's wave reaches the DM's copy of the demo
+            var actHost = new DungeonMapper.Net.SessionHost();
+            void Act(string action) => t.GetMethod("OnAddonActionRequest", flags)!.Invoke(w, new object[] { actHost, new DungeonMapper.Net.AddonActionRequest { Name = "Ana", Addon = "ui-demo", Action = action } });
+            Act("wave");
+            Pump();
+            var wd = udoc.PluginData.TryGetValue("ui-demo", out var wdata) ? wdata : null;
+            var undoHead = ((Avalonia.Controls.MenuItem)t.GetField("MenuUndo", flags)!.GetValue(w)!).Header as string ?? "";
+            Check(wd?["waves"]?.ToJsonString() == "1" && wd?["last"]?.GetValue<string>() == "Ana" && undoHead.Contains("Ana waves"),
+                $"addon actions: the DM's addon takes a player's wave as an undo step ({undoHead})");
+            Check(All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "1 waves, last from Ana"), "addon actions: and its panel shows it");
+            Act("dance");
+            Act("wave-at-nobody");
+            Pump();
+            Check(udoc.PluginData["ui-demo"]["waves"]!.ToJsonString() == "1", "addon actions: an action it refuses changes nothing");
+            var before = udoc.PluginData["ui-demo"].ToJsonString();
+            t.GetMethod("OnAddonActionRequest", flags)!.Invoke(w, new object[] { actHost, new DungeonMapper.Net.AddonActionRequest { Name = "Ana", Addon = "not-here", Action = "wave" } });
+            Check(udoc.PluginData["ui-demo"].ToJsonString() == before && pm.Plugins.First(p => p.Id == "ui-demo").State == DungeonMapper.PluginSupport.PluginState.On,
+                "addon actions: one for an addon the DM does not have changes nothing (the player is told)");
+
             // a failing callback switches the addon off and takes its UI away
             ClickIt(BarButton("boom"));
             var boom = pm.Plugins.First(p => p.Id == "boom");
@@ -10541,6 +10560,85 @@ try { Directory.Delete(imgDir, true); } catch { }
         }
     }
     finally { try { Directory.Delete(root, true); } catch { } }
+}
+
+
+// --- addon player actions (agent/plugins.md, step 3b): a player's addon
+// sends, the DM's copy of it decides ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_addonact_" + Guid.NewGuid().ToString("N")[..8]);
+    void Addon(string id, string lua)
+    {
+        var d = Path.Combine(root, id);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "plugin.json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"}");
+        File.WriteAllText(Path.Combine(d, "a.lua"), lua);
+    }
+    try
+    {
+        Addon("turns", """
+            local dm = ...
+            dm.on("player_action", function(player, action, data)
+              if action == "done" then dm.status(player .. " done with " .. data.pawn .. " (" .. #data.list .. ")") return true end
+              if action == "quiet" then return end
+              return false, "no " .. action
+            end)
+            dm.status("I am " .. (dm.player_name() == "" and "the DM" or dm.player_name()) .. ", sent: " .. tostring(dm.send("done", { pawn = "abc", list = { 1, 2 } })))
+            """);
+        Addon("deaf", "local dm = ...");
+        Addon("badsend", "local dm = ...\ndm.send('x', { f = print })");
+        Addon("listsend", "local dm = ...\ndm.send('x', { 1, 2, 3 })");
+        var said = new List<(string id, string text)>();
+        var hosts = new Dictionary<string, TestHost>();
+        string player = "";
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said) { PlayerName = player });
+        m.Discover();
+        DungeonMapper.PluginSupport.PluginEntry E(string id) => m.Plugins.First(p => p.Id == id);
+        string Said(string id) => said.LastOrDefault(x => x.id == id).text ?? "";
+        m.Enable(E("turns"));
+        Check(Said("turns") == "I am the DM, sent: false" && hosts["turns"].Sent.Count == 0, $"addon actions: the DM's own addon sends nothing ({Said("turns")})");
+        var handle = hosts["turns"].PlayerActionHandler!;
+        Check(handle("Ana", "done", System.Text.Json.Nodes.JsonNode.Parse("{\"pawn\":\"abc\",\"list\":[1,2]}")!.AsObject()) is null && Said("turns") == "Ana done with abc (2)",
+            "addon actions: the DM's addon takes a player's action, with who sent it and the data");
+        Check(handle("Ana", "jump", new()) == "no jump", "addon actions: it can refuse, saying why");
+        Check(handle("Ana", "quiet", new()) is null, "addon actions: returning nothing takes it");
+        m.Disable(E("turns"));
+        Check(hosts["turns"].PlayerActionHandler is null, "addon actions: switched off, it takes no more");
+        m.Enable(E("deaf"));
+        Check(hosts["deaf"].PlayerActionHandler!("Ana", "x", new()) == "it takes no player actions", "addon actions: an addon without a handler says so");
+        player = "Ana";
+        m.Enable(E("turns"));
+        Check(Said("turns") == "I am Ana, sent: true" && hosts["turns"].Sent.Single() is var sent && sent.action == "done" && sent.data.ToJsonString() == "{\"pawn\":\"abc\",\"list\":[1,2]}",
+            $"addon actions: a player's addon sends its action and data ({Said("turns")})");
+        Check(!m.Enable(E("badsend")) && E("badsend").Error!.StartsWith("a.lua:2:") && E("badsend").Error!.Contains("function"), $"addon actions: data that can not be sent is an error ({E("badsend").Error})");
+        Check(!m.Enable(E("listsend")) && E("listsend").Error!.Contains("named keys"), $"addon actions: the data is a table with named keys ({E("listsend").Error})");
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+
+    // over the network
+    T Sync<T>(Func<Task<T>> f) => Task.Run(f).GetAwaiter().GetResult();
+    void SyncV(Func<Task> f) => Task.Run(f).GetAwaiter().GetResult();
+    bool WaitFor(Func<bool> cond) { var sw = System.Diagnostics.Stopwatch.StartNew(); while (!cond() && sw.ElapsedMilliseconds < 5000) Thread.Sleep(20); return cond(); }
+    using var host = new DungeonMapper.Net.SessionHost { SessionName = "Acts", Code = "" };
+    host.Start(0, beacon: false);
+    var got = new System.Collections.Concurrent.ConcurrentQueue<DungeonMapper.Net.AddonActionRequest>();
+    host.AddonActionRequested += r => got.Enqueue(r);
+    var client = Sync(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", host.Port, "", "Bo"));
+    var notices = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    client.NoticeReceived += n => notices.Enqueue(n);
+    client.Start();
+    SyncV(() => client.SendAddonAction("turns", "done", System.Text.Json.Nodes.JsonNode.Parse("{\"pawn\":\"abc\",\"n\":2}")!.AsObject()));
+    WaitFor(() => got.Count == 1);
+    got.TryDequeue(out var r1);
+    Check(r1 is { Name: "Bo", Addon: "turns", Action: "done" } && r1.Data.ToJsonString() == "{\"pawn\":\"abc\",\"n\":2}",
+        "addon actions: an action reaches the DM with the player's name, the addon, the action and its data");
+    SyncV(() => client.SendAddonAction("Not An Id", "done", new()));
+    SyncV(() => client.SendAddonAction("turns", "", new()));
+    SyncV(() => client.SendAddonAction("turns", "big", new System.Text.Json.Nodes.JsonObject { ["s"] = new string('a', 20000) }));
+    Check(WaitFor(() => notices.Count >= 1) && notices.Any(n => n.Contains("too much data")) && got.IsEmpty,
+        "addon actions: a bad addon id or empty action is dropped, too much data is refused");
+    host.Notice(new DungeonMapper.Net.AddonActionRequest { Name = "x", Addon = "a", Action = "b" }, "nothing to tell");
+    client.Dispose();
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");
@@ -10570,6 +10668,10 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public event Action? MapChanged;
     public void Raise() => MapChanged?.Invoke();
     public bool FindPawn(string pawnId) => PawnList.Any(p => p.Id == pawnId);
+    public string PlayerName { get; set; } = "";
+    public List<(string action, System.Text.Json.Nodes.JsonObject data)> Sent = new();
+    public bool SendToDm(string action, System.Text.Json.Nodes.JsonObject data) { if (PlayerName == "") return false; Sent.Add((action, data)); return true; }
+    public Func<string, string, System.Text.Json.Nodes.JsonObject, string?>? PlayerActionHandler { get; set; }
     public Dictionary<string, DungeonMapper.PluginSupport.BarButtonSpec> Bar = new();
     public Dictionary<string, DungeonMapper.PluginSupport.PanelSpec> Panels = new();
     public HashSet<string> Shown = new();

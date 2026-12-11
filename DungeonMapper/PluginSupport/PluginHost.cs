@@ -56,6 +56,20 @@ public interface IPluginHost
     /// centers the map on a pawn (by id); false when it is not on the open map
     bool FindPawn(string pawnId);
 
+    // ---- player -> DM: a player's addon sends an action, the DM's copy of
+    // the same addon decides (agent/plugins.md) ----
+
+    /// the player's name while joined, else ""
+    string PlayerName { get; }
+
+    /// a player: sends an action to the DM's copy of this addon. false when
+    /// not joined (the DM's own addon just does it)
+    bool SendToDm(string action, JsonObject data);
+
+    /// the DM's side: set by the addon. (player, action, data) -> null when
+    /// taken, else why not (told to that player)
+    Func<string, string, JsonObject, string?>? PlayerActionHandler { get; set; }
+
     // ---- the schema UI (AddonUi.cs). everything an addon adds goes when it
     // is switched off ----
 

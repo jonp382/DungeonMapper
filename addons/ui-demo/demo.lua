@@ -6,12 +6,34 @@ local dm = ...
 
 local panel = dm.panel { id = "demo", title = "ui demo", width = 270 }
 local clicks, choice = 0, "two"
-local draw
+local draw, waves_text
 
 local button = dm.bar.button {
   id = "demo", label = "ui demo", tip = "show or hide the demo panel",
   on_click = function() panel.toggle(); draw() end,
 }
+
+-- players ask the DM's copy of the addon to change things: dm.send on the
+-- player's side, a player_action handler on the DM's. the DM's copy decides
+-- and edits the map; players see the result in their copy of the map's data
+local function wave()
+  if dm.is_dm() then
+    dm.map.edit("the DM waves", function(d) d.waves = (d.waves or 0) + 1; d.last = "the DM" end)
+  elseif dm.send("wave") then
+    dm.status("waved to the DM")
+  end
+end
+
+waves_text = function()
+  local d = dm.map.data()
+  return (d.waves or 0) .. " waves" .. (d.last and (", last from " .. d.last) or "")
+end
+
+dm.on("player_action", function(player, action, data)
+  if action ~= "wave" then return false, "it has no action " .. action end
+  dm.map.edit(player .. " waves", function(d) d.waves = (d.waves or 0) + 1; d.last = player end)
+  return true
+end)
 
 function draw()
   local items = {}
@@ -38,6 +60,11 @@ function draw()
       on_change = function(v) choice = v; draw() end },
     { kind = "textbox", label = "a text", placeholder = "type, then enter",
       on_change = function(t) dm.status("typed: " .. t) end },
+    { kind = "divider" },
+    { kind = "section", title = "players to the DM", description = "a player's wave goes to the DM's copy of this addon, which keeps it in the map" },
+    { kind = "row",
+      { kind = "button", label = "wave", on_click = wave },
+      { kind = "text", text = waves_text(), style = "muted" } },
     { kind = "divider" },
     { kind = "section", title = "pawns on this map", description = "click one to find it" },
     { kind = "list", items = items, empty = "no pawns on this map" },

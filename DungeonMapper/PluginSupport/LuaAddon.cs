@@ -66,6 +66,7 @@ public sealed class LuaAddon
         });
         host.MapChanged += addon.OnMapChanged;
         host.SettingChanged += addon.OnSettingChanged;
+        host.PlayerActionHandler = addon.OnPlayerAction;
         return addon;
     }
 
@@ -75,12 +76,28 @@ public sealed class LuaAddon
         if (_stopped) return;
         _host.MapChanged -= OnMapChanged;
         _host.SettingChanged -= OnSettingChanged;
+        _host.PlayerActionHandler = null;
         try { Fire("stop"); }
         finally { _stopped = true; }
     }
 
     private void OnMapChanged() => Fire("map_changed");
     private void OnSettingChanged(string key, JsonNode? value) => Fire("setting_changed", key, ToLua(value));
+
+    /// a player's action reached the DM: each player_action handler runs; one
+    /// returning false (and a reason) refuses it. null when taken
+    private string? OnPlayerAction(string player, string action, JsonObject data)
+    {
+        if (_stopped) return "it is off";
+        if (!_handlers.TryGetValue("player_action", out var list) || list.Count == 0) return "it takes no player actions";
+        foreach (var fn in list.ToList())
+        {
+            var r = Call(fn, player, action, ToLua(data));
+            if (r.Length > 0 && r[0].Type == LuaValueType.Boolean && !r[0].Read<bool>())
+                return r.Length > 1 && r[1].Type == LuaValueType.String ? r[1].Read<string>() : "refused";
+        }
+        return null;
+    }
 
     /// runs the handlers for an event. throws AddonException when one fails
     public void Fire(string name, params LuaValue[] args)
@@ -150,7 +167,7 @@ public sealed class LuaAddon
         throw new DataError($"{what} must be a function");
     }
 
-    private static readonly string[] Events = ["map_changed", "stop", "setting_changed"];
+    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action"];
 
     private LuaTable BuildApi()
     {
@@ -165,6 +182,17 @@ public sealed class LuaAddon
             return 0;
         });
         dm["is_dm"] = Fn("is_dm", ctx => ctx.Return(_host.IsDm));
+        dm["player_name"] = Fn("player_name", ctx => ctx.Return(_host.PlayerName));
+        dm["send"] = Fn("send", ctx =>
+        {
+            var action = Text(ctx, 0, "dm.send's action");
+            if (action.Length == 0 || action.Length > 64) throw new DataError("dm.send's action must be 1 to 64 characters");
+            var v = Arg(ctx, 1);
+            JsonObject data = v.Type == LuaValueType.Nil ? new JsonObject()
+                : FromLua(v, 0, "dm.send's data") as JsonObject ?? throw new DataError("dm.send's data must be a table with named keys");
+            if (data.ToJsonString().Length > 16 * 1024) throw new DataError("dm.send's data is too big (16 KB at most)");
+            return ctx.Return(_host.SendToDm(action, data));
+        });
         dm["on"] = Fn("on", ctx =>
         {
             var name = Text(ctx, 0, "dm.on's event");

@@ -190,6 +190,7 @@ public partial class MainWindow
         host.LabelRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnLabelRequest(host, r); });
         host.FormationRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnFormationRequest(host, r); });
         host.PawnRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnPawnRequest(host, r); });
+        host.AddonActionRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnAddonActionRequest(host, r); });
         host.TemplateRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnTemplateRequest(host, r); });
         host.ImageRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnImageRequest(host, r); });
         host.PlayersChanged += () => Dispatcher.UIThread.Post(() =>

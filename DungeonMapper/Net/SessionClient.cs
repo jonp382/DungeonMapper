@@ -85,6 +85,10 @@ public sealed class SessionClient : IDisposable
     /// asks the DM to delete a label
     public Task SendLabelDelete(string id) => Send(new NetMessage { Type = "label_delete", Id = id });
 
+    /// an addon's action for the DM's copy of the addon (dm.send)
+    public Task SendAddonAction(string addon, string action, System.Text.Json.Nodes.JsonObject data) =>
+        Send(new NetMessage { Type = "addon_action", Addon = addon, Action = action, Data = data });
+
     private async Task Send(NetMessage m)
     {
         await _writeLock.WaitAsync();

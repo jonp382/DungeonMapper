@@ -77,6 +77,17 @@ public partial class MainWindow
         public event Action? MapChanged;
         public void RaiseMapChanged() => MapChanged?.Invoke();
 
+        public string PlayerName => w._client is not null ? w._playerName.Trim() : "";
+
+        public bool SendToDm(string action, JsonObject data)
+        {
+            if (w._client is not { } cl) return false;
+            _ = cl.SendAddonAction(p.Id, action, data);
+            return true;
+        }
+
+        public Func<string, string, JsonObject, string?>? PlayerActionHandler { get; set; }
+
         public bool FindPawn(string pawnId)
         {
             if (w.PanelDoc.Pawns.Values.FirstOrDefault(q => q.Id == pawnId) is not { } q) return false;
@@ -135,6 +146,24 @@ public partial class MainWindow
             foreach (var h in _pluginHosts.ToList()) _pluginManager?.Guard(h.Entry, h.RaiseMapChanged);
             QueueAddonPawnSections(); // the pawn menu's addon part follows the map
         });
+    }
+
+    /// the DM: a player's addon sent an action. the DM's copy of that addon
+    /// takes it or says why not (told to that player); without it on, the
+    /// player hears that
+    private void OnAddonActionRequest(Net.SessionHost host, Net.AddonActionRequest r)
+    {
+        var entry = _pluginManager?.Plugins.FirstOrDefault(p => p.Id == r.Addon);
+        var h = _pluginHosts.FirstOrDefault(x => x.Entry == entry);
+        if (entry is null || entry.State != PluginState.On || h?.PlayerActionHandler is not { } handle)
+        {
+            host.Notice(r, $"the DM does not have the {entry?.Name ?? r.Addon} plugin on");
+            return;
+        }
+        string? refused = null;
+        if (!_pluginManager!.Guard(entry, () => refused = handle(r.Name, r.Action, r.Data)))
+            refused = $"the DM's {entry.Name} plugin failed";
+        if (refused is not null) host.Notice(r, $"{entry.Name}: {refused}");
     }
 
     /// looks in the plugins folder and starts what is new there (not switched off)

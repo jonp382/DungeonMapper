@@ -41,7 +41,9 @@ local dm = ...
 | `dm.api_version`, `dm.app_version` | strings |
 | `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
 | `dm.is_dm()` | false while joined as a player |
-| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `stop()` |
+| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `stop()` |
+| `dm.player_name()` | this player's name while joined, else "" |
+| `dm.send(action, data)` | a player: sends an action, with a table of data, to the DM's copy of this addon. false when not joined |
 | `dm.map.name()` | the open map's name |
 | `dm.map.pawns()` | a list of `{ id, x, y, template, name, side, hero, hidden, statuses }` |
 | `dm.map.find_pawn(id)` | centers the map on it |
@@ -59,6 +61,23 @@ removed:
 
 Data must be saveable: tables, strings, numbers and booleans. Functions and
 tables that hold themselves can't be saved.
+
+### Players to the DM
+
+Only the DM changes the map. A player's copy of an addon asks the DM's copy
+with `dm.send("action", { ... })`, and the DM's copy decides:
+
+```lua
+dm.on("player_action", function(player, action, data)
+  if action ~= "done" then return false, "no action " .. action end
+  dm.map.edit(player .. " is done", function(d) ... end)
+  return true
+end)
+```
+
+If the handler returns `false, "reason"`, the player is told the reason. The
+player is also told if the DM doesn't have the addon on. The data can be at
+most 16 KB. The `ui-demo` wave button shows the whole loop.
 
 ### UI
 
