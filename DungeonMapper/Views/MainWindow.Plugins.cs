@@ -31,7 +31,7 @@ public partial class MainWindow
 
     // the hosts of the plugins that are on, told when the map changes
     private readonly List<WindowHost> _pluginHosts = new();
-    private bool _pluginMapChangePosted;
+    private bool _pluginMapChangePosted, _pluginAddonsPosted;
     // the map the DM sent last (joined), for MapName
     private string _remoteMapName = "map";
     // the addons' campaign data the DM sent last (joined): the Player characters only
@@ -210,6 +210,19 @@ public partial class MainWindow
             SetStatus($"plugin {p.Name} stopped: {p.Error}", StatusKind.Error);
             RefreshPluginsPage();
         });
+        // an addon came or went: the others hear "addons_changed" (an
+        // optional one they use), once the change is done
+        _pluginManager.Changed += () =>
+        {
+            if (_pluginAddonsPosted) return;
+            _pluginAddonsPosted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _pluginAddonsPosted = false;
+                foreach (var h in _pluginHosts.ToList())
+                    if (h.Entry.Instance is { } a) _pluginManager.Guard(h.Entry, () => a.Fire("addons_changed"));
+            });
+        };
         Closed += (_, _) => _pluginManager.StopAll();
         InitAddonUi();
         BuildPluginsPage();
@@ -254,7 +267,7 @@ public partial class MainWindow
         if (_pluginManager is not { } m) return;
         foreach (var p in m.Discover())
         {
-            if (p.State == PluginState.Off && !_settings.PluginsOff.Contains(p.Id)) m.Enable(p);
+            if (p.State == PluginState.Off && !_settings.PluginsOff.Contains(p.Id)) m.Enable(p, _settings.PluginsOff);
             if (p.State is PluginState.Failed or PluginState.Incompatible)
                 SetStatus($"plugin {p.Name} did not start: {p.Error}", StatusKind.Error);
         }
@@ -267,15 +280,19 @@ public partial class MainWindow
         if (_pluginManager is not { } m) return;
         if (on)
         {
+            // what it requires comes on with it
+            var needs = m.Needs(p).Where(d => d.State != PluginState.On).ToList();
             _settings.PluginsOff.Remove(p.Id);
-            if (m.Enable(p)) SetStatus($"plugin {p.Name} on", StatusKind.Success);
+            foreach (var d in needs) _settings.PluginsOff.Remove(d.Id);
+            if (m.Enable(p, _settings.PluginsOff) && needs.Where(d => d.State == PluginState.On).ToList() is var started)
+                SetStatus($"plugin {p.Name} on" + (started.Count > 0 ? $" (and {string.Join(", ", started.Select(d => d.Name))}, which it needs)" : ""), StatusKind.Success);
             else SetStatus($"plugin {p.Name} did not start: {p.Error}", StatusKind.Error);
         }
         else
         {
             if (!_settings.PluginsOff.Contains(p.Id)) _settings.PluginsOff.Add(p.Id);
-            m.Disable(p);
-            SetStatus($"plugin {p.Name} off");
+            var also = m.Disable(p);
+            SetStatus($"plugin {p.Name} off" + (also.Count > 0 ? $" (and {string.Join(", ", also.Select(d => d.Name))}, which need it)" : ""));
         }
         try { _settings.Save(); } catch { /* kept for this run */ }
         RefreshPluginsPage();
@@ -352,10 +369,12 @@ public partial class MainWindow
         foreach (var p in m.Plugins)
         {
             var version = p.Manifest?.Version is { Length: > 0 } v ? $" {v}" : "";
+            var needs = p.Manifest?.Requires is { Count: > 0 } r ? "needs " + string.Join(", ", r.Select(id => m.Find(id)?.Name ?? id)) : null;
+            var by = p.Manifest?.Author is { Length: > 0 } a ? $"by {a}" : null;
             string? line = p.State switch
             {
                 PluginState.Failed or PluginState.Incompatible => p.Error,
-                _ => p.Manifest?.Author is { Length: > 0 } a ? $"by {a}" : null,
+                _ => string.Join(" · ", new[] { by, needs }.Where(x => x is not null)) is { Length: > 0 } l ? l : null,
             };
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Background = Avalonia.Media.Brushes.Transparent };
             text.Children.Add(new TextBlock { Classes = { "body" }, Text = p.Name + version });

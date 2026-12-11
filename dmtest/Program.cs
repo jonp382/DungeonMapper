@@ -10979,6 +10979,164 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     finally { w.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; try { Directory.Delete(root, true); } catch { } }
 }
 
+
+// --- addon dependencies (agent/plugins.md "Dependencies"): requires and
+// optional in plugin.json, start order, calls between addons ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_deps_" + Guid.NewGuid().ToString("N")[..8]);
+    void Addon(string id, string lua, string extra = "")
+    {
+        var d = Path.Combine(root, id);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "plugin.json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"" + extra + "}");
+        File.WriteAllText(Path.Combine(d, "a.lua"), lua);
+    }
+    int limit = DungeonMapper.PluginSupport.LuaAddon.CallLimitMs;
+    try
+    {
+        // zz-base sorts last but is needed first
+        Addon("zz-base", """
+            local dm = ...
+            local calls = 0
+            dm.provide {
+              double = function(x) calls = calls + 1; return x * 2 end,
+              two = function() return 1, "b" end,
+              keep = function(t) t.changed = true; return t end,
+              boom = function() error("boom") end,
+              slow = function() while true do end end,
+              calls = function() return calls end,
+            }
+            """);
+        Addon("aa-user", """
+            local dm = ...
+            local base = dm.addon("zz-base")
+            dm.status("double " .. base.double(5) .. " " .. base:double(1))
+            local one, two = base.two()
+            dm.status("two " .. one .. " " .. two)
+            local t = { a = 1 }
+            local back = base.keep(t)
+            dm.status("copied " .. tostring(t.changed) .. " " .. tostring(back.changed))
+            local ok, err = pcall(base.boom)
+            dm.status("caught " .. tostring(ok) .. " " .. err)
+            local ok2, err2 = pcall(dm.addon, "other")
+            dm.status("undeclared " .. err2)
+            dm.provide { slowly = function() return base.slow() end }
+            """, ",\"requires\":[\"zz-base\"]");
+        Addon("opt", """
+            local dm = ...
+            dm.status("missing is " .. tostring(dm.addon("not-here")))
+            dm.on("addons_changed", function() dm.status("changed") end)
+            """, ",\"optional\":[\"not-here\"]");
+        Addon("needs-missing", "local dm = ...", ",\"requires\":[\"not-here\"]");
+        Addon("loop-a", "local dm = ...", ",\"requires\":[\"loop-b\"]");
+        Addon("loop-b", "local dm = ...", ",\"requires\":[\"loop-a\"]");
+        Addon("ping-a", "local dm = ...\ndm.provide { ping = function(n) return dm.addon('ping-b').ping(n + 1) end }", ",\"optional\":[\"ping-b\"]");
+        Addon("ping-b", "local dm = ...\ndm.provide { ping = function(n) return dm.addon('ping-a').ping(n + 1) end }", ",\"optional\":[\"ping-a\"]");
+        Addon("self-need", "local dm = ...", ",\"requires\":[\"self-need\"]");
+        var said = new List<(string id, string text)>();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => new TestHost(p.Id, said));
+        m.Discover();
+        DungeonMapper.PluginSupport.PluginEntry E(string id) => m.Plugins.First(p => p.Id == id);
+        List<string> Said(string id) => said.Where(x => x.id == id).Select(x => x.text).ToList();
+        int changed = 0;
+        m.Changed += () => changed++;
+
+        Check(E("self-need").State == DungeonMapper.PluginSupport.PluginState.Failed && E("self-need").Error!.Contains("itself"), "deps: an addon can not require itself");
+        Check(!m.Enable(E("aa-user"), new[] { "zz-base" }) && E("aa-user").Error == "it needs zz-base, which is switched off" && E("zz-base").State == DungeonMapper.PluginSupport.PluginState.Off,
+            $"deps: a required addon the user switched off is not started for another ({E("aa-user").Error})");
+        Check(m.Enable(E("aa-user")) && E("zz-base").State == DungeonMapper.PluginSupport.PluginState.On, $"deps: what it requires starts first ({E("aa-user").Error})");
+        var u = Said("aa-user");
+        Check(u.Contains("double 10 2"), "deps: it calls the other addon's functions, with . or :");
+        Check(u.Contains("two 1 b"), "deps: several results come back");
+        Check(u.Contains("copied nil true"), "deps: arguments are copied, the caller's table is not changed");
+        Check(u.Any(x => x.StartsWith("caught false zz-base.boom: a.lua:") && x.EndsWith("boom")) && E("zz-base").State == DungeonMapper.PluginSupport.PluginState.On,
+            $"deps: an error in the other addon is the caller's, pcall catches it, the other stays on ({u.FirstOrDefault(x => x.StartsWith("caught"))})");
+        Check(u.Any(x => x.StartsWith("undeclared") && x.Contains("requires or optional")), "deps: only addons named in plugin.json can be reached");
+        Check(changed > 0, "deps: the manager says addons changed");
+
+        Check(m.Enable(E("opt")) && Said("opt").Contains("missing is nil"), "deps: an optional addon that is not there is nil, and it still starts");
+        Check(!m.Enable(E("needs-missing")) && E("needs-missing").Error == "it needs the not-here addon, which is not installed", $"deps: a missing required addon says so ({E("needs-missing").Error})");
+        Check(!m.Enable(E("loop-a")) && E("loop-a").Error!.Contains("loop") && E("loop-a").Error == "its requires go round in a loop: loop-a → loop-b → loop-a", $"deps: requires in a loop say so ({E("loop-a").Error})");
+
+        Check(m.Enable(E("ping-a")) && m.Enable(E("ping-b")), "deps: two addons that use each other start");
+        var pa = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(E("ping-a"))!;
+        string deep = "";
+        try { pa.CallExport("ping", new System.Text.Json.Nodes.JsonArray(0)); } catch (DungeonMapper.PluginSupport.AddonException ex) { deep = ex.Message; }
+        Check(deep.Contains("more than 8 deep"), $"deps: addons calling each other round and round stop ({deep})");
+
+        // switching the needed one off takes what needs it along
+        var also = m.Disable(E("zz-base"));
+        Check(also.Select(p => p.Id).SequenceEqual(new[] { "aa-user" }) && E("aa-user").State == DungeonMapper.PluginSupport.PluginState.Failed
+            && E("aa-user").Error == "it needs zz-base, which was switched off", $"deps: switching a needed addon off switches off what needs it, saying why ({E("aa-user").Error})");
+
+        // an addon that runs too long while called is switched off, and what needs it
+        m.Enable(E("aa-user"));
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = 150;
+        var ua = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(E("aa-user"))!;
+        string slow = "";
+        try { ua.CallExport("slowly", new System.Text.Json.Nodes.JsonArray()); } catch (DungeonMapper.PluginSupport.AddonException ex) { slow = ex.Message; }
+        Check(E("zz-base").State == DungeonMapper.PluginSupport.PluginState.Failed && E("zz-base").Error!.Contains("ran longer")
+            && E("aa-user").State == DungeonMapper.PluginSupport.PluginState.Failed && E("aa-user").Error == "it needs zz-base, which stopped",
+            $"deps: an addon that runs too long when called stops, and what needs it ({E("zz-base").Error} / {E("aa-user").Error} / {slow})");
+    }
+    finally
+    {
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = limit;
+        try { Directory.Delete(root, true); } catch { }
+    }
+}
+
+// --- addon dependencies in the window: settings switch needs on with an
+// addon, and what needs an addon off with it ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_depsw_" + Guid.NewGuid().ToString("N")[..8]);
+    void Addon(string id, string lua, string extra = "")
+    {
+        var d = Path.Combine(root, id);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "plugin.json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"" + extra + "}");
+        File.WriteAllText(Path.Combine(d, "a.lua"), lua);
+    }
+    Addon("base", "local dm = ...\ndm.provide { hi = function() return 'hi' end }");
+    Addon("user", "local dm = ...\ndm.on('addons_changed', function() dm.status('heard ' .. tostring(dm.addon('opt-one') ~= nil)) end)", ",\"requires\":[\"base\"],\"optional\":[\"opt-one\"]");
+    Addon("opt-one", "local dm = ...\ndm.provide { x = function() return 1 end }");
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        w.Show();
+        void Pump() { for (int i = 0; i < 3; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        var m = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+        var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+        DungeonMapper.PluginSupport.PluginEntry E(string id) => m.Plugins.First(p => p.Id == id);
+        string Status() => ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text ?? "";
+        // the status right after the switch (an addon's own message may follow)
+        string said = "";
+        void Set(string id, bool on) { t.GetMethod("SetPluginOn", flags)!.Invoke(w, new object[] { E(id), on }); said = Status(); Pump(); }
+        Check(m.Plugins.All(p => p.State == DungeonMapper.PluginSupport.PluginState.On), "deps window: all start at launch, needs first");
+        Set("base", false);
+        Check(E("user").State == DungeonMapper.PluginSupport.PluginState.Failed && said == "plugin base off (and user, which need it)" && !settings.PluginsOff.Contains("user"),
+            $"deps window: switching base off takes user with it and says so ({said})");
+        Set("user", true);
+        Check(E("base").State == DungeonMapper.PluginSupport.PluginState.On && E("user").State == DungeonMapper.PluginSupport.PluginState.On && !settings.PluginsOff.Contains("base")
+            && said == "plugin user on (and base, which it needs)", $"deps window: switching user on brings base back on ({said})");
+        Set("opt-one", false);
+        Check(Status() == "heard false", $"deps window: an addon hears addons_changed when one it can use goes ({Status()})");
+        var rows = (Avalonia.Controls.StackPanel)t.GetField("_pluginRows", flags)!.GetValue(w)!;
+        Check(Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "needs base"),
+            "deps window: settings > plugins says what an addon needs");
+    }
+    catch (Exception ex) { Check(false, $"deps window: test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
+        try { Directory.Delete(root, true); } catch { }
+    }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 

@@ -12,7 +12,23 @@ using DungeonMapper.Models;
 namespace DungeonMapper.PluginSupport;
 
 /// an addon's error: its own message, file and line (no interpreter prefix)
-public sealed class AddonException(string message) : Exception(message);
+public sealed class AddonException(string message, bool timedOut = false) : Exception(message)
+{
+    /// it ran past its time limit (not an error in its code)
+    public bool TimedOut { get; } = timedOut;
+}
+
+/// what one addon reaches of the others (PluginManager.Links): only the
+/// addons its plugin.json requires or lists as optional
+public interface IAddonLinks
+{
+    bool Declared(string id);
+    /// the functions that addon provides, or null when it is not on
+    IReadOnlyList<string>? Exports(string id);
+    /// calls one of them; arguments and results are copied as data.
+    /// throws AddonException with the message for the caller
+    JsonArray Call(string id, string name, JsonArray args);
+}
 
 /// one running Lua addon (agent/plugins.md): its own sandboxed Lua state
 /// (only the basic, string, table and math libraries, without dofile,
@@ -31,12 +47,16 @@ public sealed class LuaAddon
 
     private readonly LuaState _state;
     private readonly IPluginHost _host;
+    private readonly IAddonLinks _links;
     private readonly Dictionary<string, List<LuaFunction>> _handlers = new();
+    // what it provides to other addons (dm.provide)
+    private readonly Dictionary<string, LuaFunction> _exports = new();
     private bool _stopped;
 
-    private LuaAddon(IPluginHost host)
+    private LuaAddon(IPluginHost host, IAddonLinks links)
     {
         _host = host;
+        _links = links;
         _state = LuaState.Create();
         _state.OpenBasicLibrary();
         _state.OpenStringLibrary();
@@ -53,12 +73,12 @@ public sealed class LuaAddon
 
     /// loads and runs an addon's main file; throws AddonException when it
     /// can not be read, does not parse, errors or runs too long
-    public static LuaAddon Start(string mainFile, IPluginHost host)
+    public static LuaAddon Start(string mainFile, IPluginHost host, IAddonLinks? links = null)
     {
         string source;
         try { source = File.ReadAllText(mainFile); }
         catch (Exception ex) { throw new AddonException($"{Path.GetFileName(mainFile)} can not be read: {ex.Message}"); }
-        var addon = new LuaAddon(host);
+        var addon = new LuaAddon(host, links ?? NoLinks.Instance);
         Run(StartLimitMs, ct =>
         {
             var chunk = addon._state.Load(source, "@" + Path.GetFileName(mainFile), null);
@@ -99,6 +119,30 @@ public sealed class LuaAddon
         return null;
     }
 
+    private sealed class NoLinks : IAddonLinks
+    {
+        public static readonly NoLinks Instance = new();
+        public bool Declared(string id) => false;
+        public IReadOnlyList<string>? Exports(string id) => null;
+        public JsonArray Call(string id, string name, JsonArray args) => throw new AddonException($"the {id} addon is off");
+    }
+
+    /// the names of the functions it provides
+    public IReadOnlyList<string> ExportNames => _exports.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+
+    /// another addon calls one of its functions: the arguments come in as
+    /// data, the results go back as data. throws AddonException
+    public JsonArray CallExport(string name, JsonArray args)
+    {
+        if (_stopped || !_exports.TryGetValue(name, out var fn)) throw new AddonException($"it provides no {name}");
+        var la = args.Select(a => ToLua(a)).ToArray();
+        var r = Call(fn, la);
+        var result = new JsonArray();
+        try { foreach (var v in r) result.Add(FromLua(v, 0, "its result")); }
+        catch (DataError e) { throw new AddonException(e.Message); }
+        return result;
+    }
+
     /// runs the handlers for an event. throws AddonException when one fails
     public void Fire(string name, params LuaValue[] args)
     {
@@ -120,7 +164,7 @@ public sealed class LuaAddon
         using var cts = new CancellationTokenSource(limitMs);
         try { call(cts.Token); }
         catch (AddonException) { throw; }
-        catch (OperationCanceledException) { throw new AddonException($"it ran longer than {limitMs / 1000.0:0.#} s and was stopped"); }
+        catch (OperationCanceledException) { throw new AddonException($"it ran longer than {limitMs / 1000.0:0.#} s and was stopped", timedOut: true); }
         catch (LuaRuntimeException ex) { throw new AddonException(Clean(ex.Message)); }
         catch (LuaCompileException ex) { throw new AddonException(Clean(ex.Message)); }
         catch (LuaParseException ex) { throw new AddonException(Clean(ex.Message)); }
@@ -170,7 +214,7 @@ public sealed class LuaAddon
     /// the most text an addon reads from a file or decodes as json
     public const int MaxTextFile = 2 * 1024 * 1024;
 
-    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action"];
+    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed"];
 
     private LuaTable BuildApi()
     {
@@ -245,6 +289,47 @@ public sealed class LuaAddon
             return new(ctx.Return(done));
         });
         dm["map"] = map;
+
+        // other addons: functions this one offers, and the ones it declared
+        dm["provide"] = Fn("provide", ctx =>
+        {
+            var t = TableArg(ctx, 0, "dm.provide's functions");
+            foreach (var (k, v) in t)
+            {
+                if (k.Type != LuaValueType.String || !System.Text.RegularExpressions.Regex.IsMatch(k.Read<string>(), "^[a-z_][a-z0-9_]{0,39}$"))
+                    throw new DataError("dm.provide: names are like max_hp (lowercase letters, digits and _)");
+                if (!v.TryRead<LuaFunction>(out var f)) throw new DataError($"dm.provide: {k.Read<string>()} must be a function");
+                _exports[k.Read<string>()] = f;
+            }
+            return 0;
+        });
+        dm["addon"] = Fn("addon", ctx =>
+        {
+            var id = Text(ctx, 0, "dm.addon's id");
+            if (!_links.Declared(id))
+                throw new DataError($"dm.addon: add \"{id}\" to requires or optional in plugin.json first");
+            if (_links.Exports(id) is not { } names) return ctx.Return(LuaValue.Nil);
+            var proxy = new LuaTable();
+            foreach (var name in names)
+            {
+                var n = name;
+                proxy[n] = new LuaFunction(n, (c2, ct) =>
+                {
+                    var args = new JsonArray();
+                    try
+                    {
+                        for (int i = Self(c2, proxy); i < c2.ArgumentCount; i++) args.Add(FromLua(c2.GetArgument(i), 0, $"{id}.{n}'s argument"));
+                    }
+                    catch (DataError e) { throw new LuaRuntimeException(c2.State, e.Message); }
+                    JsonArray result;
+                    try { result = _links.Call(id, n, args); }
+                    catch (AddonException e) { throw new LuaRuntimeException(c2.State, e.Message); }
+                    var values = result.Select(v => ToLua(v)).ToArray();
+                    return new(c2.Return(values));
+                });
+            }
+            return ctx.Return(proxy);
+        });
 
         // the whole campaign: data that follows characters across maps
         var camp = new LuaTable();

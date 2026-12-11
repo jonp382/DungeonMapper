@@ -16,6 +16,12 @@ an edited addon, switch it off and on again; no restart is needed.
 - `api`: the addon API it was written for. The app runs the same major
   version, with a minor version up to its own.
 - `main`: the Lua file that runs when the addon starts.
+- `requires` (optional): ids of addons it can not run without, like
+  `"requires": ["pf2e"]`. They start first; switching one on in settings
+  switches them on too. If one is missing or switched off, this addon does not
+  start and settings says why. When one stops, so does this addon.
+- `optional` (optional): ids of addons it uses when they are on. They start
+  first when they will start at all; this addon runs without them.
 
 ## The sandbox
 
@@ -41,7 +47,9 @@ local dm = ...
 | `dm.api_version`, `dm.app_version` | strings |
 | `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
 | `dm.is_dm()` | false while joined as a player |
-| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `stop()` |
+| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `stop()` |
+| `dm.provide{name = fn, ...}` | functions other addons may call (names like `max_hp`) |
+| `dm.addon(id)` | another addon's provided functions, or nil when it is off. Only addons named in `requires` or `optional` |
 | `dm.player_name()` | this player's name while joined, else "" |
 | `dm.send(action, data)` | a player: sends an action, with a table of data, to the DM's copy of this addon. false when not joined |
 | `dm.map.name()` | the open map's name |
@@ -89,6 +97,28 @@ end)
 Players get only the characters of **Player** pawn types (never another side),
 without any `dm` part, and everything else in the data except `dm`.
 `map_changed` also fires when campaign data changes.
+
+### Other addons
+
+Each addon runs on its own, so a call to another addon copies its arguments
+and results as data (tables, strings, numbers, booleans): a table it changes
+is its copy, and functions can not be passed.
+
+```lua
+-- pf2e's plugin.json:  (nothing)        -- it provides:
+dm.provide { hp = function(type_id) return current, max end }
+
+-- combat's plugin.json:  "optional": ["pf2e"]
+local function hp_of(type_id)
+  local pf = dm.addon("pf2e")        -- ask each time: it can be switched off
+  if pf then return pf.hp(type_id) end
+end
+dm.on("addons_changed", redraw)
+```
+
+An error in the called addon is an error in the caller (`pcall` catches it,
+the called addon stays on). Running past the time limit stops the called addon.
+Addons calling each other more than 8 deep is an error.
 
 ### Status turns
 
