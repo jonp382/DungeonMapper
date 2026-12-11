@@ -9924,5 +9924,98 @@ try { Directory.Delete(imgDir, true); } catch { }
     c.PlayerPreview = false;
 }
 
+// --- pawn ids (Dec 11, for plugins): a pawn keeps its id through moves,
+// saves, undo and the network; a new pawn or a copy gets its own ---
+{
+    CellKey K(int x, int y) => new(x, y);
+    var lib = new PawnLibrary();
+    lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
+    var ana = new PawnTemplate { Id = "ana", Name = "Ana", Affiliation = "Player", Hero = true };
+    lib.Pawns.Add(ana);
+    var a = new Pawn { TemplateId = "gob" };
+    Check(a.Id.Length == 12 && a.Id != new Pawn().Id, "pawn ids: a new pawn gets its own id");
+
+    var d = new MapDocument();
+    d.AddRoom(0, 0, 9, 9);
+    d.Pawns[K(1, 1)] = new Pawn { Cell = K(1, 1), TemplateId = "gob", Statuses = S("x") };
+    d.Pawns[K(2, 1)] = new Pawn { Cell = K(2, 1), TemplateId = "gob" };
+    string id1 = d.Pawns[K(1, 1)].Id, id2 = d.Pawns[K(2, 1)].Id;
+    var back = MapSerializer.FromJson(MapSerializer.ToJson(d));
+    Check(back.Pawns[K(1, 1)].Id == id1 && back.Pawns[K(2, 1)].Id == id2, "pawn ids: saved and loaded");
+    var undo = MapSerializer.FromJson(MapSerializer.ToCompactJson(d));
+    Check(undo.Pawns[K(1, 1)].Id == id1 && undo.Pawns[K(2, 1)].Id == id2, "pawn ids: kept by undo (the compact timeline copy)");
+    var node = System.Text.Json.Nodes.JsonNode.Parse(MapSerializer.ToJson(d))!;
+    var arr = node["pawns"]!.AsArray();
+    foreach (var pn in arr) pn!.AsObject().Remove("id");
+    var older = MapSerializer.FromJson(node.ToJsonString());
+    Check(older.Pawns.Count == 2 && older.Pawns.Values.All(p => p.Id.Length == 12) && older.Pawns.Values.Select(p => p.Id).Distinct().Count() == 2,
+        "pawn ids: an older file's pawns get ids on load");
+    foreach (var pn in arr) pn!["id"] = "same";
+    var dup = MapSerializer.FromJson(node.ToJsonString());
+    Check(dup.Pawns.Values.Select(p => p.Id).Distinct().Count() == 2 && dup.Pawns.Values.Count(p => p.Id == "same") == 1,
+        "pawn ids: an id repeated in a file is kept once, the other gets a new one");
+
+    var moved = d.Pawns[K(1, 1)].MovedTo(K(5, 5));
+    Check(moved.Id == id1 && moved.Cell == K(5, 5) && St(moved) == "x" && moved.Statuses[0] != d.Pawns[K(1, 1)].Statuses[0],
+        "pawn ids: a moved pawn keeps its id (statuses copied, not shared)");
+
+    // copy and paste: new ids; cut and paste, rotate: kept
+    var snap = d.CaptureRegion(1, 1, 2, 1);
+    Check(snap.Pawns.Select(p => p.Id).OrderBy(x => x).SequenceEqual(new[] { id1, id2 }.OrderBy(x => x)), "pawn ids: a snapshot keeps them");
+    d.PasteRegion(snap, 1, 3);
+    Check(d.Pawns[K(1, 3)].Id != id1 && d.Pawns[K(2, 3)].Id != id2 && d.Pawns[K(1, 1)].Id == id1, "pawn ids: a pasted copy gets new ids, the original keeps its own");
+    d.PasteRegion(snap, 1, 5);
+    Check(d.Pawns.Values.Select(p => p.Id).Distinct().Count() == d.Pawns.Count, "pawn ids: a second paste gets new ids too");
+    var rot = MapDocument.Rotate(snap, 1);
+    Check(rot.Pawns.Select(p => p.Id).OrderBy(x => x).SequenceEqual(new[] { id1, id2 }.OrderBy(x => x)), "pawn ids: rotating keeps them");
+    d.ClearRegion(1, 1, 2, 1);
+    d.PasteRegion(snap, 6, 7);
+    Check(d.Pawns[K(6, 7)].Id == id1 && d.Pawns[K(7, 7)].Id == id2, "pawn ids: a cut and paste keeps them");
+
+    // players: moves, the players' copy, the network
+    var pd = new MapDocument();
+    pd.AddRoom(0, 0, 9, 9);
+    pd.SetRevealed(pd.RevealRoomCells(K(1, 1)), true);
+    pd.Pawns[K(1, 1)] = new Pawn { Cell = K(1, 1), TemplateId = "gob", DmOnly = false };
+    pd.Pawns[K(2, 1)] = new Pawn { Cell = K(2, 1), TemplateId = "gob", DmOnly = false };
+    pd.Pawns[K(5, 5)] = new Pawn { Cell = K(5, 5), TemplateId = "ana", DmOnly = false };
+    string p1 = pd.Pawns[K(1, 1)].Id, p2 = pd.Pawns[K(2, 1)].Id, hero = pd.Pawns[K(5, 5)].Id;
+    PlayerPawns.ApplyMove(pd, K(1, 1), K(1, 2));
+    Check(pd.Pawns[K(1, 2)].Id == p1, "pawn ids: a player's move keeps it");
+    PlayerPawns.ApplyMoveMany(pd, new List<(CellKey, CellKey)> { (K(1, 2), K(1, 3)), (K(2, 1), K(2, 3)) });
+    Check(pd.Pawns[K(1, 3)].Id == p1 && pd.Pawns[K(2, 3)].Id == p2, "pawn ids: a player's group move keeps them");
+    PlayerPawns.ApplyPlace(pd, ana, K(6, 6));
+    Check(pd.Pawns[K(6, 6)].Id == hero, "pawn ids: a hero placed again is the same hero (player)");
+    PlayerPawns.ApplyDeploy(pd, new[] { ana }, new[] { ("ana", K(7, 7)) });
+    Check(pd.Pawns[K(7, 7)].Id == hero, "pawn ids: a hero deployed in a formation too (player)");
+    var view = PlayerView.Build(pd);
+    Check(view.Pawns[K(1, 3)].Id == p1, "pawn ids: the players' copy names the same pawns");
+    var wire = MapSerializer.PackageFromWire(MapSerializer.PackageToWire(new PlayerPackage { Map = view }));
+    Check(wire.Map.Pawns[K(1, 3)].Id == p1, "pawn ids: sent to players");
+
+    // the DM's map: drags, swaps, a selection move, a hero placed again
+    var h = new CanvasHarness();
+    var c = h.Canvas;
+    c.Library = lib;
+    h.Doc.AddRoom(0, 0, 9, 9);
+    h.Doc.Pawns[K(2, 2)] = new Pawn { Cell = K(2, 2), TemplateId = "gob" };
+    h.Doc.Pawns[K(3, 3)] = new Pawn { Cell = K(3, 3), TemplateId = "gob" };
+    h.Doc.Pawns[K(8, 8)] = new Pawn { Cell = K(8, 8), TemplateId = "ana" };
+    string g1 = h.Doc.Pawns[K(2, 2)].Id, g2 = h.Doc.Pawns[K(3, 3)].Id, heroId = h.Doc.Pawns[K(8, 8)].Id;
+    c.Mode = ToolMode.Select;
+    h.Drag(2, 2, 4, 2);
+    Check(h.Doc.Pawns[K(4, 2)].Id == g1, "pawn ids: dragging a pawn keeps it");
+    h.Drag(4, 2, 3, 3);
+    Check(h.Doc.Pawns[K(3, 3)].Id == g1 && h.Doc.Pawns[K(4, 2)].Id == g2, "pawn ids: a swap keeps both");
+    h.Drag(0, 0, 4, 4);
+    h.Drag(1, 1, 1, 5);
+    Check(h.Doc.Pawns.TryGetValue(K(3, 7), out var sm) && sm.Id == g1 && h.Doc.Pawns.TryGetValue(K(4, 6), out var sm2) && sm2.Id == g2,
+        "pawn ids: moving a selection keeps them");
+    c.PlacePawnAt(ana, K(0, 9));
+    Check(h.Doc.Pawns[K(0, 9)].Id == heroId && !h.Doc.Pawns.ContainsKey(K(8, 8)), "pawn ids: a hero placed again is the same hero (DM)");
+    c.PlacePawnAt(lib.Find("gob")!, K(9, 9));
+    Check(h.Doc.Pawns.Values.Select(p => p.Id).Distinct().Count() == h.Doc.Pawns.Count, "pawn ids: a newly placed pawn gets its own");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

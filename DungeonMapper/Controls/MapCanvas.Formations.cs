@@ -128,20 +128,23 @@ public sealed partial class MapCanvas
         // standing where another member lands is not overwritten with its status
         var statuses = new Dictionary<string, List<PawnStatusEntry>>();
         var hidden = new Dictionary<string, bool>(); // heroes keep their dm only flag too
+        var ids = new Dictionary<string, string>(); // and their pawn id (the same hero, moved)
         foreach (var id in FormationHeroes())
         {
             foreach (var (c, p) in Document.Pawns.Where(kv => kv.Value.TemplateId == id).ToList())
             {
-                if (!statuses.ContainsKey(id)) { statuses[id] = p.CloneStatuses(); hidden[id] = p.DmOnly; }
+                if (!statuses.ContainsKey(id)) { statuses[id] = p.CloneStatuses(); hidden[id] = p.DmOnly; ids[id] = p.Id; }
                 Document.Pawns.Remove(c);
             }
             var other = TakeHeroFromOtherMaps?.Invoke(id);
-            if (!statuses.ContainsKey(id) && other is not null) { statuses[id] = other.CloneStatuses(); hidden[id] = other.DmOnly; }
+            if (!statuses.ContainsKey(id) && other is not null) { statuses[id] = other.CloneStatuses(); hidden[id] = other.DmOnly; ids[id] = other.Id; }
         }
         int outside = 0;
         foreach (var (id, cell) in targets)
         {
-            Document.PlacePawn(new Pawn { Cell = cell, TemplateId = id, Statuses = statuses.GetValueOrDefault(id) ?? new(), DmOnly = hidden.TryGetValue(id, out var h) ? h : NewPawnHidden(id) });
+            var placed = new Pawn { Cell = cell, TemplateId = id, Statuses = statuses.GetValueOrDefault(id) ?? new(), DmOnly = hidden.TryGetValue(id, out var h) ? h : NewPawnHidden(id) };
+            if (ids.TryGetValue(id, out var heroId)) placed.Id = heroId;
+            Document.PlacePawn(placed);
             if (!Document.FloorAt(cell.X + 0.5, cell.Y + 0.5)) outside++;
         }
         string name = _formationName;

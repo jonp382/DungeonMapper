@@ -226,6 +226,19 @@ public enum Affiliation { Player, Ally, Enemy, Neutral }
 /// rendered as an X. No stats/health - position only.
 public sealed class Pawn
 {
+    /// who this pawn is, for as long as it is on the map (Dec 11, for
+    /// plugins: combat, initiative). a move, swap, rotate, cut and paste or a
+    /// hero moving keeps it; a new pawn or a copy gets a new one. unique
+    /// within a map (a paste or load that would repeat one gets a new one);
+    /// the same id can be on two maps after a copy between them
+    public string Id { get; set; } = NewId();
+    public static string NewId() => Guid.NewGuid().ToString("N")[..12];
+    /// the same pawn on another cell (a move, swap or rotate): everything
+    /// kept, its id too; the statuses are a deep copy
+    public Pawn MovedTo(CellKey cell) => new()
+    {
+        Id = Id, Cell = cell, TemplateId = TemplateId, Statuses = CloneStatuses(), DmOnly = DmOnly, HasGone = HasGone,
+    };
     public CellKey Cell { get; set; }
     public string TemplateId { get; set; } = "";
     // the pawn's own statuses (pawn types have none). empty = none. kept in
@@ -239,7 +252,7 @@ public sealed class Pawn
     public bool DmOnly { get; set; } = true;
     /// ticked in the combat tracker: has gone this round. saved with the map
     /// and part of undo; pass turn clears it. a move or swap carries it along
-    /// (a move makes a new Pawn)
+    /// (a move makes a new Pawn: MovedTo)
     public bool HasGone { get; set; }
 }
 
@@ -1737,7 +1750,7 @@ public sealed partial class MapDocument
         foreach (var (e, d) in Doors) if (SegmentIn(e)) snap.Doors[e] = d;
         foreach (var (c, s) in Stairs) if (region.Contains(c)) snap.Stairs[c] = s;
         foreach (var l in Labels) if (region.Contains(l.Cell)) snap.Labels.Add(l);
-        foreach (var (c, p) in Pawns) if (region.Contains(c)) snap.Pawns.Add(new Pawn { HasGone = p.HasGone, Cell = p.Cell, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly });
+        foreach (var (c, p) in Pawns) if (region.Contains(c)) snap.Pawns.Add(p.MovedTo(p.Cell));
         // an object travels when all of it is inside the region
         foreach (var o in Objects) if (o.Inside(x0, y0, x1, y1)) snap.Objects.Add(o.Copy());
         foreach (var im in Images) if (im.Inside(x0, y0, x1, y1)) snap.Images.Add(im.Copy());
@@ -1782,14 +1795,13 @@ public sealed partial class MapDocument
             Labels.Add(nl);
         }
         foreach (var p in snap.Pawns)
-            Pawns[new CellKey(p.Cell.X + dx, p.Cell.Y + dy)] = new Pawn
-            {
-                HasGone = p.HasGone,
-                Cell = new CellKey(p.Cell.X + dx, p.Cell.Y + dy),
-                TemplateId = p.TemplateId,
-                Statuses = p.CloneStatuses(),
-                DmOnly = p.DmOnly,
-            };
+        {
+            var at = new CellKey(p.Cell.X + dx, p.Cell.Y + dy);
+            var np = p.MovedTo(at);
+            // a copy next to its original gets its own id (a move keeps it)
+            if (Pawns.Values.Any(o => o.Id == np.Id && o.Cell != at)) np.Id = Pawn.NewId();
+            Pawns[at] = np;
+        }
         foreach (var o in snap.Objects)
         {
             var n = o.Copy(newId: true); // a paste can land many copies
@@ -2000,7 +2012,7 @@ public sealed partial class MapDocument
         foreach (var p in snap.Pawns)
         {
             var (rx, ry) = RotCell(p.Cell.X, p.Cell.Y);
-            s.Pawns.Add(new Pawn { HasGone = p.HasGone, Cell = new CellKey(rx, ry), TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly });
+            s.Pawns.Add(p.MovedTo(new CellKey(rx, ry)));
         }
         foreach (var o in snap.Objects)
         {

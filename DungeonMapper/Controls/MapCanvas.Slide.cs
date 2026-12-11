@@ -8,9 +8,9 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Controls;
 
-// pawns slide to their new cell instead of jumping (user, Dec 5). a pawn has
-// no id (a move makes a new Pawn at the new cell), so moves are found when
-// drawing: a pawn type that left one cell and turned up at another since the
+// pawns slide to their new cell instead of jumping (user, Dec 5). written
+// before pawns had ids (Pawn.Id, Dec 11; matching by id would now be
+// possible), so moves are found when drawing: a pawn type that left one cell and turned up at another since the
 // last frame moved there, the nearest pairs first when several of a type
 // moved at once. that covers drags, formation moves, undo and redo, and the
 // players' view in a session alike. a map switch (other floor and walls)

@@ -378,12 +378,12 @@ public sealed partial class MapCanvas : Control
         foreach (var p in snap.Pawns)
         {
             var nc = new CellKey(p.Cell.X + dx, p.Cell.Y + dy);
-            Document.Pawns[nc] = new Pawn { HasGone = p.HasGone, Cell = nc, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = p.DmOnly };
+            Document.Pawns[nc] = p.MovedTo(nc);
         }
         foreach (var (dest, occ) in swaps)
         {
             var moverSrc = new CellKey(dest.X - dx, dest.Y - dy);
-            Document.Pawns[moverSrc] = new Pawn { HasGone = occ.HasGone, Cell = moverSrc, TemplateId = occ.TemplateId, Statuses = occ.CloneStatuses(), DmOnly = occ.DmOnly };
+            Document.Pawns[moverSrc] = occ.MovedTo(moverSrc);
         }
         return snap.Pawns.Count;
     }
@@ -2075,10 +2075,10 @@ public sealed partial class MapCanvas : Control
     {
         var occupant = Document.Pawns.TryGetValue(target, out var occ) ? occ : null;
         Document.Pawns.Remove(from);
-        Document.Pawns[target] = new Pawn { HasGone = pawn.HasGone, Cell = target, TemplateId = pawn.TemplateId, Statuses = pawn.CloneStatuses(), DmOnly = pawn.DmOnly };
+        Document.Pawns[target] = pawn.MovedTo(target);
         if (occupant is not null)
         {
-            Document.Pawns[from] = new Pawn { HasGone = occupant.HasGone, Cell = from, TemplateId = occupant.TemplateId, Statuses = occupant.CloneStatuses(), DmOnly = occupant.DmOnly };
+            Document.Pawns[from] = occupant.MovedTo(from);
             Status("swapped pawns");
         }
         else
@@ -2230,6 +2230,7 @@ public sealed partial class MapCanvas : Control
         {
             placed.Statuses = old.CloneStatuses();
             placed.DmOnly = old.DmOnly;
+            placed.Id = old.Id; // the same hero, moved
             Status($"moved hero {(string.IsNullOrWhiteSpace(t.Name) ? "pawn" : t.Name)}");
         }
         Commit();

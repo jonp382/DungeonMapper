@@ -268,6 +268,8 @@ public sealed class PawnStatusDto
 
 public sealed class PawnDto
 {
+    // the pawn's id (Dec 11, additive): files from before it get new ids on load
+    [JsonPropertyName("id")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Id { get; set; }
     [JsonPropertyName("cell")] public string Cell { get; set; } = "";
     [JsonPropertyName("template_id")] public string TemplateId { get; set; } = "";
     // combat tracker tick, written only when set (additive)
@@ -526,6 +528,7 @@ public static class MapSerializer
 
     private static PawnDto PawnToDto(CellKey c, Pawn p) => new PawnDto
     {
+        Id = p.Id,
         Cell = Key(c),
         TemplateId = p.TemplateId,
         Statuses = p.Statuses.Count == 0 ? null : StatusesToDto(p.Statuses),
@@ -548,12 +551,17 @@ public static class MapSerializer
 
     private static void AddPawns(MapFileDto dto, MapDocument doc)
     {
+        var seen = new HashSet<string>();
         foreach (var d in dto.Pawns)
         {
             if (!TryParseCell(d.Cell, out var c)) continue;
             var statuses = d.Statuses is not null ? StatusesFromDto(d.Statuses)
                 : StatusesFromDto(string.IsNullOrEmpty(d.Status) ? null : new[] { new PawnStatusDto { Name = d.Status } });
-            doc.Pawns[c] = new Pawn { Cell = c, TemplateId = d.TemplateId, Statuses = statuses, DmOnly = d.DmOnly, HasGone = d.Gone };
+            var p = new Pawn { Cell = c, TemplateId = d.TemplateId, Statuses = statuses, DmOnly = d.DmOnly, HasGone = d.Gone };
+            // no id (an older file) or one already used on this map: a new one
+            if (!string.IsNullOrWhiteSpace(d.Id) && d.Id.Length <= 64) p.Id = d.Id;
+            if (!seen.Add(p.Id)) { p.Id = Pawn.NewId(); seen.Add(p.Id); }
+            doc.Pawns[c] = p;
         }
     }
 

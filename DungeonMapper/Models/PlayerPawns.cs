@@ -184,7 +184,11 @@ public static class PlayerPawns
         var pawns = moves.Select(m => doc.Pawns[m.from]).ToList();
         foreach (var (from, _) in moves) doc.Pawns.Remove(from);
         for (int i = 0; i < moves.Count; i++)
-            doc.Pawns[moves[i].to] = new Pawn { HasGone = pawns[i].HasGone, Cell = moves[i].to, TemplateId = pawns[i].TemplateId, Statuses = pawns[i].CloneStatuses(), DmOnly = false };
+        {
+            var moved = pawns[i].MovedTo(moves[i].to);
+            moved.DmOnly = false;
+            doc.Pawns[moves[i].to] = moved;
+        }
     }
 
     /// moves the pawn (status kept, visible). call CheckMove first
@@ -192,7 +196,9 @@ public static class PlayerPawns
     {
         var p = doc.Pawns[from];
         doc.Pawns.Remove(from);
-        doc.Pawns[to] = new Pawn { HasGone = p.HasGone, Cell = to, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = false };
+        var moved = p.MovedTo(to);
+        moved.DmOnly = false;
+        doc.Pawns[to] = moved;
     }
 
     /// places the pawn, visible. a hero moves from where it stands on this
@@ -207,14 +213,20 @@ public static class PlayerPawns
     {
         var heroes = templates.Where(t => t.Hero).Select(t => t.Id).ToHashSet();
         var statuses = new Dictionary<string, List<PawnStatusEntry>>();
+        var ids = new Dictionary<string, string>(); // a hero keeps its pawn id (the same hero, moved)
         foreach (var (c, p) in doc.Pawns.Where(kv => heroes.Contains(kv.Value.TemplateId)).ToList())
         {
             if (!pawns.Any(x => x.id == p.TemplateId)) continue;
             statuses.TryAdd(p.TemplateId, p.CloneStatuses());
+            ids.TryAdd(p.TemplateId, p.Id);
             doc.Pawns.Remove(c);
         }
         foreach (var (id, cell) in pawns)
-            doc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = id, Statuses = statuses.GetValueOrDefault(id) ?? new(), DmOnly = false };
+        {
+            var placed = new Pawn { Cell = cell, TemplateId = id, Statuses = statuses.GetValueOrDefault(id) ?? new(), DmOnly = false };
+            if (ids.TryGetValue(id, out var heroId)) placed.Id = heroId;
+            doc.Pawns[cell] = placed;
+        }
         return statuses.Count;
     }
 
