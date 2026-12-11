@@ -117,7 +117,7 @@
 
 <main>
 <h1>Dungeon Mapper Help</h1>
-<p class="lead">A guide to every tool, with a short video of each one in use. Click a video to play it; they loop and have no sound.</p>
+<p class="lead">A guide to every tool, with a short video of each one in use. Click a video to play it; they loop and have no sound. The videos play from the web, so they need an internet connection.</p>
 
 <!-- ================================================================ -->
 <h2 id="start">Getting started</h2>
@@ -167,7 +167,7 @@
 
 <!-- ================================================================ -->
 <h2 id="room">Room <kbd>R</kbd></h2>
-<video src="videos/room.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/room.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Drawing rooms, and drawing a room over another to merge them.</p>
 <p>The Room tool draws rectangular rooms. Press on one corner, drag to the opposite corner and release. Every cell inside becomes floor and the outer edges get walls automatically. Each cell is 5 feet, so a 20 by 30 foot room is 4 by 6 cells; the size shows above the cursor while you drag.</p>
 <p>Rooms are not stored as separate objects; a room is simply a group of floor cells surrounded by walls. That makes rooms easy to combine:</p>
@@ -183,7 +183,7 @@
 
 <!-- ================================================================ -->
 <h2 id="polygon">Polygon <kbd>N</kbd></h2>
-<video src="videos/polygon.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/polygon.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Outlining an odd-shaped room point by point.</p>
 <p>For rooms that are not rectangles, such as L shapes, angled walls or caves, use the Polygon tool. Click grid points (the corners where grid lines cross) one after another to trace the outline. Lines may run straight along the grid or at 45 degree and other angles. To finish, click the first point again or press <kbd>Enter</kbd>, which closes the shape for you.</p>
 <p>The area inside becomes floor with walls along the outline, including angled walls. Floor on an angled edge is drawn exactly, so half cells along a diagonal are half filled.</p>
@@ -191,7 +191,7 @@
 
 <!-- ================================================================ -->
 <h2 id="floor">Floor <kbd>F</kbd></h2>
-<video src="videos/floor.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/floor.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Painting floor and flood filling a room.</p>
 <p>The Floor tool adds floor without adding walls. It has two modes, chosen with the chips in the side panel:</p>
 <ul>
@@ -201,14 +201,14 @@
 
 <!-- ================================================================ -->
 <h2 id="wall">Wall <kbd>W</kbd></h2>
-<video src="videos/wall.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/wall.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Drawing wall lines between grid points.</p>
 <p>Walls sit on the edges between cells, like borders in a spreadsheet; they never take up a cell themselves. Press on one grid point and release on another to draw a wall line between them. Straight lines follow the grid edges; lines at an angle become angled walls.</p>
 <p>Most walls come from the Room and Polygon tools automatically, so the Wall tool is mainly for interior walls, splitting a room in two, or closing a gap. To remove walls, use the <a href="#erase">Erase</a> tool or right-click a wall and choose <b>delete wall</b>.</p>
 
 <!-- ================================================================ -->
 <h2 id="door">Door <kbd>D</kbd></h2>
-<video src="videos/door.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/door.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Placing doors, changing their type and state.</p>
 <p>Click a wall to put a door on it. A door always sits on a wall: it is drawn as a gap in the wall with the door symbol in it. Doors can go on straight walls, on angled walls, and centered on a grid point between two walls in a line.</p>
 <p>The side panel of the door tool sets what <b>new doors</b> get:</p>
@@ -222,13 +222,13 @@
 
 <!-- ================================================================ -->
 <h2 id="stair">Stair <kbd>T</kbd></h2>
-<video src="videos/stairs.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/stairs.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Placing stairs and setting their direction.</p>
 <p>Stairs are drawn on whole cells. Click a cell to place one stair, or drag across several cells to place a staircase; the direction of your drag sets which way the stairs go. Click a stair to change its direction (up, down, left or right). Stairs that touch each other form a group: changing the direction of one turns the whole group, and deleting a stair from its view deletes the whole group. To remove a single stair from a group, use the <a href="#erase">Erase</a> tool.</p>
 
 <!-- ================================================================ -->
 <h2 id="erase">Erase <kbd>E</kbd></h2>
-<video src="videos/eraser.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/eraser.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Erasing parts of a map, with filters.</p>
 <p>Drag a rectangle to erase everything in it. The checkboxes in the side panel choose what the eraser takes: cells and flooring, walls (and the doors on them), stairs, labels, pawns, objects and images. The <b>all</b> and <b>none</b> chips tick or untick everything at once, so you can quickly set it to, say, only pawns.</p>
 <p><b>Adjust walls</b> re-seals rooms after erasing: where you cut away part of a room, the new outer edge gets walls. Leave it off when you want to erase an open gap.</p>
@@ -246,7 +246,7 @@
 
 <!-- ================================================================ -->
 <h2 id="select">Select <kbd>S</kbd></h2>
-<video src="videos/select.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/select.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Selecting, moving, resizing, copying and pasting.</p>
 <p>The Select tool is the general purpose tool for working with what is already on the map.</p>
 <h3>Clicking things</h3>
@@ -273,7 +273,7 @@
 
 <!-- ================================================================ -->
 <h2 id="pawn">Pawns <kbd>P</kbd></h2>
-<video src="videos/pawn-generic.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/pawn-generic.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Placing ordinary pawns from the pawn panel.</p>
 <p>Pawns are the tokens for characters and monsters. Each pawn type has a name, an affiliation and a look: either two colored rings (outer and inner) or a small picture. Affiliations are sides, such as Player, Ally, Enemy and Neutral; each has a color, and a pawn takes its affiliation's colors unless you give it its own.</p>
 <h3>Making pawn types</h3>
@@ -290,13 +290,13 @@
 
 <!-- ================================================================ -->
 <h2 id="heroes">Heroes</h2>
-<video src="videos/pawn-hero.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/pawn-hero.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">A hero can only be in one place: placing it again moves it.</p>
 <p>Some pawns should exist only once, like the player characters. Mark a pawn type as a <b>hero</b> in pawn management. A hero can only appear once in the whole campaign: placing it again moves it there instead of making a copy, even from another map, and it keeps its statuses. This means you never end up with two copies of a character after switching maps.</p>
 
 <!-- ================================================================ -->
 <h2 id="statuses">Statuses and turn tracking</h2>
-<video src="videos/turn-tracker.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/turn-tracker.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Setting up status styles, adding statuses with turns, and passing turns until they wear off.</p>
 <h3>Statuses</h3>
 <p>A status is a condition on a pawn, such as poisoned, asleep, paralyzed or protection from evil. Each status draws a colored arc around the pawn. A pawn can have several; its ring splits into one arc per status, with a small gap between them (the <b>pawn status gap</b> setting).</p>
@@ -317,7 +317,7 @@
 
 <!-- ================================================================ -->
 <h2 id="formations">Formations</h2>
-<video src="videos/formations.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/formations.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Saving the party's marching order and a monster group, then deploying them.</p>
 <p>A formation remembers where a group of pawns stand relative to each other, such as the party's marching order or a squad of soldiers. Formations are kept with the campaign.</p>
 <h3>Making a formation</h3>
@@ -332,7 +332,7 @@
 
 <!-- ================================================================ -->
 <h2 id="object">Objects <kbd>O</kbd></h2>
-<video src="videos/object.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/object.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Making object types and placing them at different sizes.</p>
 <p>Objects are things in a room that take up space: statues, pillars, paintings, altars, traps. Like pawns, you make the types first (Manage → Objects), then place them. One type can be placed at any size, so one statue can be 5 by 5 feet and another 10 by 15.</p>
 <h3>Looks</h3>
@@ -343,7 +343,7 @@
 
 <!-- ================================================================ -->
 <h2 id="label">Labels <kbd>L</kbd></h2>
-<video src="videos/label.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/label.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Placing, editing, moving and resizing labels.</p>
 <p>Labels put text on the map: room names, numbers, notes. Click a cell to place a label there, or drag a box to make a label that spans an area; the text is centered in its box and sized to fit unless you set a size.</p>
 <p>Click a label to open it, where you can change its text, font size, alignment (left, center or right), color, and whether its text wraps in the box. Double-click a label to type straight onto the map. Drag a label to move it, or drag its handles to resize it.</p>
@@ -351,7 +351,7 @@
 
 <!-- ================================================================ -->
 <h2 id="image">Images <kbd>B</kbd></h2>
-<video src="videos/image.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/image.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Placing pictures from the images folder.</p>
 <p>The Image tool puts pictures on the map: room art, a painted floor, a handout for the players. Pictures are never saved inside the map file. Instead the map remembers which file it is, in an <b>images folder</b> you choose in settings. Point it at a folder your group shares, such as a shared drive; each computer picks its own path to the same folder.</p>
 <ul>
@@ -363,7 +363,7 @@
 
 <!-- ================================================================ -->
 <h2 id="measure">Measure <kbd>G</kbd></h2>
-<video src="videos/measure.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/measure.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Measuring distances, legs and a spell radius.</p>
 <p>The Measure tool only reads the map; it never changes anything. Distances are shown in cells and in feet (5 feet per cell).</p>
 <ul>
@@ -376,7 +376,7 @@
 
 <!-- ================================================================ -->
 <h2 id="sight">Line of sight <kbd>K</kbd></h2>
-<video src="videos/sight.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/sight.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">What a pawn can see, and dragging it to find a better spot.</p>
 <p>The Line of sight tool shows everything a pawn can see. It is for the DM only: players in a session can't use it and never see it.</p>
 <p>Click a pawn to see from it, or click an empty cell to see from there as if a pawn stood on it. Sight is from the center of the cell. Everything visible is tinted and everything else is dimmed. Walls, closed and locked doors, and the edge of the floor block sight; open doors and stairs do not. Objects are ignored, since some block and some do not, so judge those yourself.</p>
@@ -384,7 +384,7 @@
 <p>Drag the pawn with the tool to move it for real, and the sight follows as you drag, which makes it easy to find where a character needs to stand. Hover over any cell for a line to it, labelled clear, 1 pawn in the way, 2 pawns in the way, blocked or out of range.</p>
 <p>The <b>range</b> slider (or the box under it) sets how far the pawn can see, from 5 to 240 feet; <kbd>Shift</kbd>+scroll changes it too. Opening a door, moving a pawn or undoing updates the view straight away. <kbd>Esc</kbd> or switching tools clears it.</p>
 <h3>Pawns in the way</h3>
-<video src="videos/sight-obstruction.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/sight-obstruction.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Green is clear, orange is behind one pawn, red is behind two or more.</p>
 <p>The colors show what the viewer can act on, such as shooting or casting at a target, counting every pawn in between, whatever side it is on. Cells with nothing in the way are <b>green</b>. Cells with one pawn in the way are <b>orange</b>, for example shooting over an ally's shoulder. Cells with two or more pawns in the way are <b>red</b>. A pawn's own cell takes the color of what lies between it and the viewer. The three colors, the tint strength and how dark the unseen area is are all in settings.</p>
 <p>A closed door of a <b>see-through</b> type counts the same way: orange behind it, red with a pawn as well. Door padding widens it like an open door, and the widened part counts as the door.</p>
@@ -392,7 +392,7 @@
 
 <!-- ================================================================ -->
 <h2 id="reveal">Reveal and sessions <kbd>H</kbd></h2>
-<video src="videos/reveal-multiplayer.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/reveal-multiplayer.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">The DM reveals rooms and items; the player's screen (right) shows only what was revealed.</p>
 <h3>Choosing what players see</h3>
 <p>The Reveal tool marks what players are allowed to see. Players only ever receive what you reveal; hidden rooms and hidden items never leave your computer, so nothing can be peeked at.</p>
@@ -426,7 +426,7 @@
 
 <!-- ================================================================ -->
 <h2 id="maps">Maps and campaigns</h2>
-<video src="videos/maps.mp4" controls muted loop playsinline preload="metadata"></video>
+<video src="https://jonp382.github.io/DungeonMapper/help/videos/maps.mp4" controls muted loop playsinline preload="metadata"></video>
 <p class="caption">Adding maps, switching between them, and copying part of one map to another.</p>
 <p>A save file is a <b>campaign</b>. One campaign holds many <b>maps</b>, such as one per dungeon level, plus everything they share: pawn types, object types, formations, door types, status styles and affiliations.</p>
 <ul>

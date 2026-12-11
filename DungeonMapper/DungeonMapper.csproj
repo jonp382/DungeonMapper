@@ -26,9 +26,10 @@
   <ItemGroup>
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />
-    <!-- the help article (help/ at the repo root) is built into the exe, which
-         stays a single file; Help > Help Article unpacks it to a temp folder -->
-    <EmbeddedResource Include="..\help\**" LogicalName="help/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- the help page (help/ at the repo root) is built into the exe, which
+         stays a single file; Help > Help Article unpacks it next to the exe.
+         its videos are not: the page plays them from GitHub Pages (user, Dec 11) -->
+    <EmbeddedResource Include="..\help\**" Exclude="..\help\videos\**" LogicalName="help/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

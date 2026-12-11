@@ -7624,7 +7624,8 @@ try { Directory.Delete(imgDir, true); } catch { }
 {
     _ = new CanvasHarness();
     var files = DungeonMapper.Views.MainWindow.HelpFiles();
-    Check(files.Contains("index.html") && files.Count(f => f.StartsWith("videos/") && f.EndsWith(".mp4")) >= 20, "help: the page and its videos are built into the app");
+    Check(files.Contains("index.html"), "help: the page is built into the app");
+    Check(!files.Any(f => f.StartsWith("videos/")), "help: the videos are not (they play from GitHub Pages)");
     var dir = Path.Combine(Path.GetTempPath(), "dmtest_help_" + Guid.NewGuid().ToString("N")[..8]);
     try
     {
@@ -7632,16 +7633,21 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(page is not null && File.Exists(page), "help: unpacking writes the page to a folder");
         var html = File.ReadAllText(page!);
         var srcs = System.Text.RegularExpressions.Regex.Matches(html, "<video src=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
-        Check(srcs.Count >= 20 && srcs.All(src => File.Exists(Path.Combine(dir, src))), "help: every video the page plays was unpacked next to it");
+        var repoHelp = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "help");
+        Check(srcs.Count >= 20 && srcs.All(src => src.StartsWith(DungeonMapper.Views.MainWindow.HelpVideosUrl)),
+            "help: every video plays from GitHub Pages");
+        Check(srcs.All(src => File.Exists(Path.Combine(repoHelp, "videos", src[DungeonMapper.Views.MainWindow.HelpVideosUrl.Length..]))),
+            "help: and each one is in the repo's help/videos (which Pages serves)");
         var ids = System.Text.RegularExpressions.Regex.Matches(html, "id=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
         var links = System.Text.RegularExpressions.Regex.Matches(html, "href=\"#([^\"]+)\"").Select(m => m.Groups[1].Value).Distinct().ToList();
         Check(links.All(ids.Contains), "help: every contents link points at a section");
-        var video = Path.Combine(dir, "videos", "door.mp4");
-        var stamp = File.GetLastWriteTimeUtc(video);
         File.WriteAllText(page!, "stale");
+        // a videos folder an older version unpacked
+        Directory.CreateDirectory(Path.Combine(dir, "videos"));
+        File.WriteAllText(Path.Combine(dir, "videos", "door.mp4"), "old");
         DungeonMapper.Views.MainWindow.UnpackHelp(dir);
-        Check(File.GetLastWriteTimeUtc(video) == stamp && File.ReadAllText(page!) == html,
-            "help: opening it again rewrites the page (edits show) but not unchanged videos");
+        Check(File.ReadAllText(page!) == html, "help: opening it again rewrites the page (edits show)");
+        Check(!Directory.Exists(Path.Combine(dir, "videos")), "help: the videos an older version unpacked are removed");
     }
     finally { try { Directory.Delete(dir, true); } catch { } }
 

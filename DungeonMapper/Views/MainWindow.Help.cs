@@ -15,10 +15,11 @@ using static DungeonMapper.Views.Ui;
 namespace DungeonMapper.Views;
 
 // the Help menu (user, Nov 27): Help Article opens the help page (help/ at
-// the repo root: index.html and the tool videos) in the default browser,
-// About DungeonMapper shows the version and license. the help files are
-// built into the exe (DungeonMapper.csproj), so a release stays one file;
-// they are unpacked into a help folder next to the program when opened.
+// the repo root) in the default browser, About DungeonMapper shows the
+// version and license. the page is built into the exe (DungeonMapper.csproj),
+// so a release stays one file, and unpacked into a help folder next to the
+// program when opened. its tool videos are not built in (12 MB, user Dec 11):
+// the page plays them from GitHub Pages, which serves the repo's help/videos.
 public partial class MainWindow
 {
     /// the help files built into the app, by their path under help/
@@ -28,12 +29,18 @@ public partial class MainWindow
             .Select(n => n["help/".Length..])
             .ToArray();
 
+    /// where the page plays its videos from (GitHub Pages, the repo's help/videos)
+    public const string HelpVideosUrl = "https://jonp382.github.io/DungeonMapper/help/videos/";
+
     /// unpacks the help files into dir and returns the page's path, null
     /// when the app has no help page. the page is always rewritten (small,
-    /// and edits often keep its size); a video only when missing or changed
+    /// and edits often keep its size); another file only when missing or changed
     public static string? UnpackHelp(string dir)
     {
         var asm = typeof(MainWindow).Assembly;
+        // older versions unpacked the videos here; the page plays them from the web now
+        var oldVideos = Path.Combine(dir, "videos");
+        if (Directory.Exists(oldVideos)) Directory.Delete(oldVideos, true);
         string? page = null;
         foreach (var name in HelpFiles())
         {
