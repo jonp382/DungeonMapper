@@ -43,8 +43,8 @@ public partial class MainWindow : Window
     }
     private readonly AppSettings _settings = AppSettings.Load();
     // per-project pawn library: each project file carries its own library
-    // (embedded "pawn_library" field, v3), keyed by project reference, like the
-    // per-map histories. there is NO global library: a project's library starts
+    // (embedded "pawn_library" field, v3), keyed by project reference. (undo
+    // is one campaign-wide timeline: CampaignHistory.) there is NO global library: a project's library starts
     // empty and its embedded templates are appended on load (fresh ids for
     // collisions), remapping the loaded pawns' ids. template edits persist with
     // the project file (Ctrl+S / autosave), not to any global file.

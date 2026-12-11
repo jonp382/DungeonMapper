@@ -3,6 +3,11 @@ using System.Collections.Generic;
 
 namespace DungeonMapper.Models;
 
+/// NOT the app's undo: the app has one campaign-wide timeline
+/// (CampaignHistory, Views/MainWindow.Undo.cs, Agent.md "Campaign Undo
+/// Design"). This older one-document history is kept as a small harness the
+/// tests use to undo a single map.
+///
 /// Snapshot-based undo/redo. Each user action ends with Commit(), which stores
 /// a JSON snapshot of the document (deep clone via the serializer, already
 /// round-trip verified). Undo/Redo return a restored document; the caller

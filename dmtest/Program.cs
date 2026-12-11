@@ -2160,8 +2160,9 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
               "render: wall resumes past the 75% door");
     }
 
-// --- per-map undo/redo: switching maps must not wipe the other map's history ---
-// simulates MainWindow's per-entry history dictionary (HistoryFor + ActiveHistory)
+// --- History (the one-map test harness, not the app's undo: that is the
+// campaign-wide CampaignHistory, tested further down): two maps' histories
+// kept side by side stay apart ---
 {
     var project = new MapProject();
     var e1 = project.Maps[0];
