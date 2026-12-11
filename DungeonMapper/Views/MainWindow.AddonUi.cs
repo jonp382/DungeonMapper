@@ -352,6 +352,14 @@ public partial class MainWindow
                 c = row;
                 break;
             }
+            case "column":
+            {
+                var col = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
+                if (n.Width is { } cw) col.Width = cw;
+                RenderAddonNodes(p, n.Items, col);
+                c = col;
+                break;
+            }
             case "toggle":
                 c = ToggleRow(n.Label ?? "", n.BoolValue, v => AddonCall(p, () => n.OnChange?.Invoke(v)));
                 break;

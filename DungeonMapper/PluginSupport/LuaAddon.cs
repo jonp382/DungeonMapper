@@ -578,6 +578,11 @@ public sealed class LuaAddon
                     Kind = kind, Label = OptText(t, "label") ?? throw new DataError("a button needs a label"), Style = OptText(t, "style"),
                     Tip = OptText(t, "tip"), Enabled = t["enabled"].Type == LuaValueType.Nil || OptBool(t, "enabled"), OnClick = Click(t, "on_click"),
                 },
+                "column" => new UiNode
+                {
+                    Kind = kind, Width = OptNumber(t, "width") is { } cw ? Math.Clamp(cw, 60, 1200) : null,
+                    Items = t["items"].TryRead<LuaTable>(out var ci) ? Nodes(ci, where, depth + 1) : Nodes(t, where, depth + 1),
+                },
                 "row" => new UiNode { Kind = kind, Items = t["items"].TryRead<LuaTable>(out var ri) ? Nodes(ri, where, depth + 1) : Nodes(t, where, depth + 1) },
                 "toggle" => new UiNode { Kind = kind, Label = OptText(t, "label") ?? "", BoolValue = OptBool(t, "value"), Tip = OptText(t, "tip"), OnChange = Change(t) },
                 "number" => new UiNode

@@ -161,7 +161,8 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `text` | `text`, `style` (`body`, `muted`, `strong`, `label`, `refusal`, `hint`) |
 | `section` | `title`, `description` |
 | `button` | `label`, `style` (`primary`, `danger`, `quiet`), `enabled`, `on_click` |
-| `row` | pieces side by side, as the row's list items |
+| `row` | pieces side by side, as the row's list items (they wrap when there is no room) |
+| `column` | pieces stacked, as the column's list items; `width` fixes its width. Two columns in a row make a two-column panel |
 | `toggle` | `label`, `value`, `on_change(bool)` |
 | `number` | `label`, `value`, `min`, `max`, `on_change(n)` (runs on enter or leaving the box) |
 | `textbox` | `label`, `value`, `placeholder`, `on_change(text)` |

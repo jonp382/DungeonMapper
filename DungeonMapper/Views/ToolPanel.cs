@@ -42,15 +42,16 @@ public sealed class ToolPanel : Border
         HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Top;
         Margin = new Thickness(0, 48, 8, 0); // sits below the toolbar, over the canvas
-        // content scrolls so long panels (pawn grid) fit. MaxHeight tracks the
-        // window height so the scrollbar appears when content runs past it.
+        // content scrolls so long panels (pawn grid, an addon's character
+        // sheet) fit: the panel's height is capped to the map area it sits
+        // in (FitParent), the title stays and the content gets the rest
         _scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = _content,
         };
-        var root = new StackPanel { Spacing = 8 };
+        var root = new DockPanel();
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
         head.Children.Add(_title);
         Grid.SetColumn(_badge, 1);
@@ -62,6 +63,8 @@ public sealed class ToolPanel : Border
         band.Children.Add(_back);
         band.Children.Add(head);
         _band.Child = band;
+        _band.Margin = new Thickness(0, 0, 0, 8);
+        DockPanel.SetDock(_band, Dock.Top);
         root.Children.Add(_band);
         root.Children.Add(_scroll);
         Child = root;
@@ -70,15 +73,16 @@ public sealed class ToolPanel : Border
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        var top = TopLevel.GetTopLevel(this);
-        if (top is not null)
+        if (Parent is Control area)
         {
-            // 48 = toolbar margin, ~40 = title + padding
-            _scroll.MaxHeight = Math.Max(200, top.Bounds.Height - 48 - 40);
-            top.SizeChanged += (_, _) =>
-                _scroll.MaxHeight = Math.Max(200, top.Bounds.Height - 48 - 40);
+            FitParent(area);
+            area.SizeChanged += (_, _) => FitParent(area);
         }
     }
+
+    /// the panel never runs past the bottom of the map area (8 px kept)
+    private void FitParent(Control area) =>
+        MaxHeight = Math.Max(160, area.Bounds.Height - Margin.Top - 8);
 
     /// true while the panel shows one placed item (a door, a pawn...) rather
     /// than its tool's own view

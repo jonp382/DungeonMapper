@@ -10831,6 +10831,154 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { try { Directory.Delete(root, true); } catch { } }
 }
 
+
+// --- the pathfinder 2e addon (addons/pf2e): a Pathbuilder export becomes a
+// character of the pawn's type, its sheet in the pawn menu, play numbers
+// kept across imports, players change theirs through the DM ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_pf2e_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "pf2e"));
+    foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "pf2e")))
+        File.Copy(f, Path.Combine(root, "pf2e", Path.GetFileName(f)));
+    try
+    {
+        var export = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "pathbuilder-champion.json"));
+        var said = new List<(string id, string text)>();
+        TestHost? h = null;
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => h = new TestHost(p.Id, said)
+        {
+            PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("pc", "Ana", "Player", false), new DungeonMapper.PluginSupport.PawnTypeInfo("gob", "Gob", "Enemy", false)],
+            PickResult = (export, "champion.json"),
+        });
+        m.Discover();
+        Check(m.Enable(m.Plugins.Single()), $"pf2e: the addon starts ({m.Plugins.Single().Error})");
+        var pc = new DungeonMapper.PluginSupport.PawnInfo("p1", 1, 1, "pc", "Ana", "Player", false, false, []);
+        IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
+            ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)));
+        List<DungeonMapper.PluginSupport.UiNode> Sheet() => All(h!.PawnSection!.Build(pc)).ToList();
+        List<DungeonMapper.PluginSupport.UiNode> Panel() => All(h!.Panels["sheet-pc"].Content).ToList();
+        List<string> Texts() => Panel().Select(n => (n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub)).ToList();
+
+        var first = Sheet();
+        Check(first.Any(n => n.Kind == "button" && n.Label == "import from Pathbuilder"), "pf2e: no character yet: an import button");
+        first.First(n => n.Label == "import from Pathbuilder").OnClick!();
+        System.Text.Json.Nodes.JsonNode? Char(string path)
+        {
+            System.Text.Json.Nodes.JsonNode? n = h!.Campaign["characters"]?["pc"];
+            foreach (var part in path.Split('.')) n = n?[part];
+            return n;
+        }
+        Check(h!.Steps.Contains("import Unknown Adventurer") && Char("build.name")?.ToString() == "Unknown Adventurer" && Char("play.hp")?.ToJsonString() == "21",
+            $"pf2e: importing the export makes the character of the pawn type, at full hp ({h.Steps.LastOrDefault()})");
+        var menu = Sheet().Select(n => (n.Text ?? n.Label ?? "")).ToList();
+        Check(menu.Contains("AC 19") && menu.Contains("fort +8") && menu.Contains("open sheet") && !menu.Contains("athletics"),
+            "pf2e: the pawn menu shows a summary and a way to the whole sheet");
+        Sheet().First(n => n.Label == "open sheet").OnClick!();
+        Check(h.Panels.ContainsKey("sheet-pc") && h.Shown.Contains("sheet-pc") && h.Panels["sheet-pc"].Width == 580, "pf2e: open sheet shows the character's own panel");
+        Check(h.Panels["sheet-pc"].Content.Any(n => n.Kind == "row" && n.Items.Count == 2 && n.Items.All(c => c.Kind == "column" && c.Width == 260)),
+            "pf2e: the sheet is two columns");
+        var t = Texts();
+        string[] want = ["Unknown Adventurer · Human Champion 1", "hit points | max 21", "AC 19", "speed 20 ft", "fort +8", "ref +3", "will +5",
+            "perception +3", "class DC 17", "STR +4", "Bastard Sword | +7 · 1d8+4 S", "athletics | +7 T", "religion | +3 T", "God of Battle lore | +4 T",
+            "divine focus | DC 14 · attack +4", "Lay on Hands"];
+        var missing = want.Where(x => !t.Contains(x)).ToList();
+        Check(missing.Count == 0, $"pf2e: the sheet works out Pathfinder's numbers from the export (missing: {string.Join("; ", missing)})");
+        Check(!JsonText(h.Campaign).Contains("breakdown") && !JsonText(h.Campaign).Contains("inventorMods"), "pf2e: only what the sheet uses is kept");
+
+        var hp = Panel().First(n => n.Kind == "number" && n.Label == "hp");
+        hp.OnChange!(12.0);
+        Check(Char("play.hp")?.ToJsonString() == "12" && h.Steps.Last() == "Unknown Adventurer's hp 12", $"pf2e: hp changes as a named step ({h.Steps.Last()})");
+        Panel().First(n => n.Kind == "number" && n.Label == "hp").OnChange!(99.0);
+        Check(Char("play.hp")?.ToJsonString() == "21", "pf2e: hp stops at the max");
+        Panel().First(n => n.Kind == "number" && n.Label == "hp").OnChange!(12.0);
+        h.Raise();
+        Check(Panel().First(n => n.Kind == "number" && n.Label == "hp").NumberValue == 12, "pf2e: an open sheet follows the change");
+        Panel().First(n => n.Label == "import again").OnClick!();
+        Check(Char("play.hp")?.ToJsonString() == "12" && h.Steps.Last() == "import Unknown Adventurer", "pf2e: importing again replaces the build and keeps hp");
+
+        System.Text.Json.Nodes.JsonObject J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s)!.AsObject();
+        var act = h.PlayerActionHandler!;
+        Check(act("Dee", "play", J("""{"char":"pc","field":"hp","value":5}""")) is null && Char("play.hp")?.ToJsonString() == "5" && h.Steps.Last() == "Dee: Unknown Adventurer's hp 5",
+            "pf2e: a player changes their character's hp through the DM, named for undo");
+        Check(act("Dee", "play", J("""{"char":"gob","field":"hp","value":5}""")) == "that is not a player's pawn", "pf2e: never another side's character");
+        Check(act("Dee", "play", J("""{"char":"pc","field":"level","value":20}""")) == "it can not change that", "pf2e: only the play numbers");
+        Check(act("Dee", "import", J("""{"char":"pc","build":{"name":"X","abilities":{"str":10}}}""")) is null && Char("build.name")?.ToString() == "X" && Char("play.hp")?.ToJsonString() == "5",
+            "pf2e: a player can send their own import");
+        Panel().First(n => n.Label == "forget").OnClick!();
+        h.Raise();
+        Check(Char("build") is null && !h.Panels.ContainsKey("sheet-pc"), "pf2e: forgetting the character closes its sheet");
+        Sheet().First(n => n.Label == "import from Pathbuilder").OnClick!();
+        Sheet().First(n => n.Label == "open sheet").OnClick!();
+        h.PickResult = ("{\"nope\":1}", "other.json");
+        Panel().First(n => n.Label == "import again").OnClick!();
+        Check(said.Last().text.Contains("is not a Pathbuilder character") && Char("build.name")?.ToString() == "Unknown Adventurer", "pf2e: a file that is not a character says so and changes nothing");
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
+
+
+// --- the side panel fits the map area and scrolls (user, Dec 11: a
+// character sheet ran off the bottom of the screen) ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_sheet_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "pf2e"));
+    foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "pf2e")))
+        File.Copy(f, Path.Combine(root, "pf2e", Path.GetFileName(f)));
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    var w = new DungeonMapper.Views.MainWindow { Width = 1200, Height = 460 };
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        w.Show();
+        void Pump() { for (int i = 0; i < 4; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); } }
+        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        lib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Ana", Affiliation = "Player" });
+        var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        // the character as the addon stores it, made by the addon itself from the fixture
+        var said = new List<(string id, string text)>();
+        TestHost? th = null;
+        var tm = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => th = new TestHost(p.Id, said)
+        {
+            PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("pc", "Ana", "Player", false)],
+            PickResult = (File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "pathbuilder-champion.json")), "c.json"),
+        });
+        tm.Discover();
+        tm.Enable(tm.Plugins.Single());
+        th!.PawnSection!.Build(new DungeonMapper.PluginSupport.PawnInfo("x", 0, 0, "pc", "Ana", "Player", false, false, [])).First(n => n.Label == "import from Pathbuilder").OnClick!();
+        proj.PluginData["pf2e"] = (System.Text.Json.Nodes.JsonObject)th.Campaign.DeepClone();
+        var sdoc = proj.Maps[0].Doc;
+        var pawn = new Pawn { Cell = new CellKey(2, 2), TemplateId = "pc" };
+        sdoc.Pawns[pawn.Cell] = pawn;
+        t.GetMethod("CommitStep", flags, new[] { typeof(string), typeof(MapDocument) })!.Invoke(w, new object?[] { "add", sdoc });
+        t.GetMethod("ShowPawnInfo", flags, new[] { typeof(Pawn) })!.Invoke(w, new object?[] { pawn });
+        Pump();
+        var panel = (DungeonMapper.Views.ToolPanel)t.GetField("ToolPanel", flags)!.GetValue(w)!;
+        var area = (Avalonia.Controls.Control)panel.Parent!;
+        var scroll = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.ScrollViewer>().First();
+        var openSheet = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.Button>().FirstOrDefault(b => b.Content as string == "open sheet");
+        Check(openSheet is not null, "side panel: the character's summary is in the pawn menu");
+        Check(panel.Bounds.Bottom <= area.Bounds.Height + 0.5, $"side panel: it ends inside the map area ({panel.Bounds.Bottom:0} of {area.Bounds.Height:0})");
+        Check(scroll.Extent.Height > scroll.Viewport.Height + 1 && scroll.Viewport.Height > 100, $"side panel: the long sheet scrolls ({scroll.Viewport.Height:0} of {scroll.Extent.Height:0})");
+        scroll.Offset = new Avalonia.Vector(0, scroll.Extent.Height);
+        Pump();
+        Check(scroll.Offset.Y > 0 && Math.Abs(scroll.Offset.Y + scroll.Viewport.Height - scroll.Extent.Height) < 1, "side panel: and can be scrolled to its end");
+        openSheet!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Pump();
+        var panels = (Avalonia.Controls.Panel)t.GetField("AddonPanels", flags)!.GetValue(w)!;
+        var sheetPanel = panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pf2e-sheet-pc");
+        var cols = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.StackPanel>().Where(c => c.Width == 260).ToList();
+        Check(sheetPanel.IsVisible && cols.Count == 2 && Math.Abs(cols[0].Bounds.Y - cols[1].Bounds.Y) < 1 && cols[1].Bounds.X > cols[0].Bounds.X + 200,
+            $"sheet panel: the whole sheet opens in a panel, two columns side by side ({string.Join(", ", cols.Select(c => c.Bounds.Position))})");
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "class DC 17"),
+            "sheet panel: with the numbers");
+        Check(sheetPanel.Bounds.Bottom <= panels.Bounds.Height + 0.5, $"sheet panel: it fits the map area, scrolling ({sheetPanel.Bounds.Bottom:0} of {panels.Bounds.Height:0})");
+    }
+    catch (Exception ex) { Check(false, $"side panel: window test failed: {(ex.InnerException ?? ex)}"); }
+    finally { w.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; try { Directory.Delete(root, true); } catch { } }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 

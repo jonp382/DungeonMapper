@@ -9,6 +9,8 @@
   <!-- the sample addon (Lua), copied to testplugins/sample for the tests -->
   <ItemGroup>
     <None Include="SampleAddon/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/sample/%(Filename)%(Extension)" />
+    <None Include="../addons/pf2e/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/pf2e/%(Filename)%(Extension)" />
+    <None Include="fixtures/*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../addons/combat/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/combat/%(Filename)%(Extension)" />
     <None Include="../addons/ui-demo/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/ui-demo/%(Filename)%(Extension)" />
   </ItemGroup>
