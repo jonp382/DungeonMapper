@@ -72,6 +72,15 @@
         <Setter Property="Padding" Value="8,0,8,4" />
         <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
+    <!-- an addon's floating panel (MainWindow.AddonUi.cs), like the combat tracker -->
+    <Style Selector="Border.addon-panel">
+        <Setter Property="Background" Value="{StaticResource Ui.Bg.Panel}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Ui.Line}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="BoxShadow" Value="0 4 14 0 #80000000" />
+    </Style>
+
     <Style Selector="Border.infobox">
         <Setter Property="Background" Value="{StaticResource Ui.Bg.Row}" />
         <Setter Property="CornerRadius" Value="4" />

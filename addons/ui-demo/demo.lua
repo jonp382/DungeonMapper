@@ -1,0 +1,87 @@
+-- ui demo (a reference for addon authors, see addons/README.md): every piece of the schema UI an addon can ask for. a plugin bar
+-- button opens a panel, the panel lists the map's pawns, there is a settings
+-- category and a section in the pawn menu. the "extra bar buttons" setting
+-- adds buttons to show the » for ones that do not fit
+local dm = ...
+
+local panel = dm.panel { id = "demo", title = "ui demo", width = 270 }
+local clicks, choice = 0, "two"
+local draw
+
+local button = dm.bar.button {
+  id = "demo", label = "ui demo", tip = "show or hide the demo panel",
+  on_click = function() panel.toggle(); draw() end,
+}
+
+function draw()
+  local items = {}
+  for i, p in ipairs(dm.map.pawns()) do
+    items[#items + 1] = {
+      text = p.name ~= "" and p.name or "pawn",
+      sub = p.side .. " · " .. p.x .. "," .. p.y .. (#p.statuses > 0 and (" · " .. table.concat(p.statuses, ", ")) or ""),
+      pawn = p.id, active = i == 1, dim = p.hidden,
+      right = { { kind = "button", label = "+", tip = "count a click", on_click = function() clicks = clicks + 1; draw() end } },
+    }
+  end
+  panel.set {
+    { kind = "section", title = "pieces", description = "what an addon can show" },
+    { kind = "text", text = "clicked " .. clicks .. " times" },
+    { kind = "row",
+      { kind = "button", label = "click", style = "primary", on_click = function() clicks = clicks + 1; draw() end },
+      { kind = "button", label = "reset", on_click = function() clicks = 0; draw() end },
+      { kind = "button", label = "no", style = "danger", on_click = function() dm.status("the danger button", "warning") end } },
+    { kind = "toggle", label = "an odd number of clicks", value = clicks % 2 == 1,
+      on_change = function(v) dm.status("toggle " .. tostring(v)) end },
+    { kind = "number", label = "clicks", value = clicks, min = 0, max = 99,
+      on_change = function(v) clicks = v; draw() end },
+    { kind = "choice", label = "a choice", options = { "one", "two", "three" }, value = choice,
+      on_change = function(v) choice = v; draw() end },
+    { kind = "textbox", label = "a text", placeholder = "type, then enter",
+      on_change = function(t) dm.status("typed: " .. t) end },
+    { kind = "divider" },
+    { kind = "section", title = "pawns on this map", description = "click one to find it" },
+    { kind = "list", items = items, empty = "no pawns on this map" },
+  }
+  button.set { active = panel.shown() }
+end
+
+dm.on("map_changed", draw)
+draw()
+
+dm.settings.category {
+  title = "ui demo",
+  { kind = "section", label = "the demo" },
+  { kind = "toggle", key = "loud", label = "say when the map changes", hint = "a status line on every map change", default = false },
+  { kind = "number", key = "extra", label = "extra bar buttons", hint = "to see the » when they do not fit", default = 6, min = 0, max = 30 },
+  { kind = "choice", key = "mood", label = "mood", options = { "calm", "busy" }, default = "calm" },
+  { kind = "color", key = "tint", label = "tint", default = "#ffb020" },
+  { kind = "text", key = "name", label = "name", default = "demo" },
+}
+
+local extras = {}
+local function make_extras()
+  for _, b in ipairs(extras) do b.remove() end
+  extras = {}
+  for i = 1, dm.settings.get("extra") do
+    extras[i] = dm.bar.button { label = "extra " .. i, on_click = function() dm.status("extra " .. i .. " clicked") end }
+  end
+end
+make_extras()
+
+dm.on("setting_changed", function(key, value)
+  dm.status("ui demo: " .. key .. " is now " .. tostring(value))
+  if key == "extra" then make_extras() end
+end)
+dm.on("map_changed", function()
+  if dm.settings.get("loud") then dm.status("ui demo: the map changed") end
+end)
+
+dm.pawn_menu.section {
+  title = "ui demo",
+  build = function(p)
+    return {
+      { kind = "text", text = p.name .. " has " .. #p.statuses .. " statuses", style = "muted" },
+      { kind = "button", label = "say hi", on_click = function() dm.status("hi " .. p.name) end },
+    }
+  end,
+}

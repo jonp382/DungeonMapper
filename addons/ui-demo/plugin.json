@@ -1,0 +1,1 @@
+{ "id": "ui-demo", "name": "ui demo", "version": "1.0.0", "api": "1.0", "main": "demo.lua", "author": "DungeonMapper" }

@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Nodes;
+
+namespace DungeonMapper.PluginSupport;
+
+// the schema UI (agent/plugins.md, step 3): an addon describes what it wants
+// with these, the window draws them in the app's own styles. nothing here is
+// Avalonia or Lua: LuaAddon builds them from Lua tables, the window renders
+// them. a callback throws (AddonException) when the addon fails; the window
+// runs callbacks through PluginManager.Guard
+
+/// one piece of an addon's panel or pawn menu section. Kind is one of
+/// UiNode.Kinds; each kind reads only the fields it needs
+public sealed class UiNode
+{
+    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider"];
+
+    public string Kind { get; init; } = "text";
+    /// text, section title, list item text
+    public string? Text { get; init; }
+    /// a list item's second line, a section's description
+    public string? Sub { get; init; }
+    /// text: body, muted, strong, label, refusal. button: primary, danger, quiet
+    public string? Style { get; init; }
+    public string? Tip { get; init; }
+    /// a button's or a field's label
+    public string? Label { get; init; }
+    public string? Placeholder { get; init; }
+    /// a list item for a pawn: its icon, and a click finds it on the map
+    public string? PawnId { get; init; }
+    public bool Enabled { get; init; } = true;
+    /// a list item: the current one (highlighted)
+    public bool Active { get; init; }
+    /// a list item: greyed (done, out of play)
+    public bool Dim { get; init; }
+    public bool BoolValue { get; init; }
+    public double NumberValue { get; init; }
+    public double Min { get; init; } = -999999;
+    public double Max { get; init; } = 999999;
+    public string? StringValue { get; init; }
+    public List<string> Options { get; init; } = new();
+    /// row: its pieces. list: its items (kind "item")
+    public List<UiNode> Items { get; init; } = new();
+    /// a list item's controls at its right
+    public List<UiNode> Right { get; init; } = new();
+    /// a list item's empty text
+    public string? Empty { get; init; }
+    public Action? OnClick { get; init; }
+    /// toggle: bool, number: double, textbox and choice: string
+    public Action<object>? OnChange { get; init; }
+}
+
+/// a button on the plugin bar (next to the map list)
+public sealed record BarButtonSpec(string Label, string? Tip, bool Active, Action OnClick);
+
+/// a floating panel over the map (like the tool side panel's look)
+public sealed record PanelSpec(string Title, double Width, List<UiNode> Content);
+
+/// a setting in an addon's settings category. Kind: section, toggle,
+/// number, text, choice, color
+public sealed class SettingSpec
+{
+    public static readonly string[] Kinds = ["section", "toggle", "number", "text", "choice", "color"];
+    public string Kind { get; init; } = "toggle";
+    public string Key { get; init; } = "";
+    public string Label { get; init; } = "";
+    public string? Hint { get; init; }
+    public JsonNode? Default { get; init; }
+    public double Min { get; init; } = -999999;
+    public double Max { get; init; } = 999999;
+    public List<string> Options { get; init; } = new();
+}
+
+public sealed record SettingsCategorySpec(string Title, List<SettingSpec> Items);
+
+/// a section at the end of the pawn menu (a placed pawn's side panel)
+public sealed record PawnSectionSpec(string Title, Func<PawnInfo, List<UiNode>> Build);

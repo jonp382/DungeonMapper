@@ -185,6 +185,8 @@ public partial class MainWindow
     // ---- categories and search (step 2) ----
     // the category open in the panel, kept while the app runs
     private string _settingsCategory = "map";
+    private bool _addonCategoriesFolded;
+    private static bool IsAddonPage(string key) => key.StartsWith("addon-", StringComparison.Ordinal);
     private readonly Dictionary<string, Border> _settingsCategoryRows = new();
 
     private IEnumerable<StackPanel> SettingsCategoryPages =>
@@ -194,15 +196,39 @@ public partial class MainWindow
     {
         SettingsCategories.Children.Clear();
         _settingsCategoryRows.Clear();
+        // addons' categories sit under plugins, indented, and fold with it
+        // (user: like WoW's addon settings)
+        bool anyAddon = SettingsCategoryPages.Any(p => IsAddonPage((string)p.Tag!));
         foreach (var page in SettingsCategoryPages)
         {
             var key = (string)page.Tag!;
+            bool addon = IsAddonPage(key);
+            if (addon && _addonCategoriesFolded) continue;
             var title = page.Children.OfType<TextBlock>().First(t => t.Tag as string == "cat-title").Text ?? key;
+            Control label = new TextBlock { Text = title, Classes = { "body" }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            if (key == "plugins" && anyAddon)
+            {
+                var fold = new Button { Classes = { "btn", "quiet" }, Content = _addonCategoriesFolded ? "▸" : "▾", Padding = new Thickness(4, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Tag = "plugins-fold" };
+                ToolTip.SetTip(fold, _addonCategoriesFolded ? "show each plugin's settings" : "hide each plugin's settings");
+                fold.Click += (_, _) =>
+                {
+                    _addonCategoriesFolded = !_addonCategoriesFolded;
+                    if (_addonCategoriesFolded && IsAddonPage(_settingsCategory)) _settingsCategory = "plugins";
+                    BuildSettingsCategories();
+                };
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                g.Children.Add(label);
+                Grid.SetColumn(fold, 1);
+                g.Children.Add(fold);
+                label = g;
+            }
             var row = new Border
             {
-                Classes = { "row", "compact" }, Height = 28,
-                Child = new TextBlock { Text = title, Classes = { "body" }, VerticalAlignment = VerticalAlignment.Center },
+                Classes = { "row", "compact" }, Height = addon ? 24 : 28,
+                Margin = addon ? new Thickness(14, 0, 0, 0) : default,
+                Child = label,
             };
+            if (addon) ToolTip.SetTip(row, $"{title}: a plugin's settings");
             row.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
@@ -333,6 +359,7 @@ public partial class MainWindow
         var page = SettingsCategoryPages.FirstOrDefault(p => (string)p.Tag! == key);
         if (page is null) return false;
         if (key == "hotkeys") return true;
+        if (_addonSettings.Values.FirstOrDefault(a => a.Page == page) is { } addon) return addon.Spec.Items.Any(i => i.Kind != "section");
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
         return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetShowNotGone) || In(SetLabelText) || In(PictureToolRows);
     }

@@ -793,6 +793,7 @@ public partial class MainWindow
 
         AddStatusList(pawn); // sent to the DM (MainWindow.PawnStatuses.cs)
         ToolPanel.AddInfo($"{PanelDoc.Pawns.Values.Count(p => p.TemplateId == pawn.TemplateId)} on this map");
+        AddAddonPawnSections(pawn); // addons' sections (MainWindow.AddonUi.cs)
         ToolPanel.AddButton("back to pawns", BackToToolView);
     }
 }

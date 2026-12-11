@@ -1,0 +1,665 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json.Nodes;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using DungeonMapper.Models;
+using DungeonMapper.PluginSupport;
+using static DungeonMapper.Views.Ui;
+
+namespace DungeonMapper.Views;
+
+// the schema UI addons ask for (agent/plugins.md, step 3), drawn in the app's
+// own styles: buttons on the plugin bar (the map strip, right of the map
+// list, extra ones behind » like spreadsheet tabs), floating panels over the
+// map (dragged by their title, like the combat tracker), a settings category
+// each, and a section at the end of the pawn menu. every addon callback runs
+// through the plugin manager's guard: an addon that fails is switched off and
+// everything it added goes.
+public partial class MainWindow
+{
+    private sealed class AddonBarItem(PluginEntry entry, string key, BarButtonSpec spec)
+    {
+        public PluginEntry Entry = entry;
+        public string Key = key;
+        public BarButtonSpec Spec = spec;
+        public Button? Button;
+        /// its width when last shown (0: not measured yet)
+        public double Width;
+    }
+
+    private sealed class AddonPanel(PluginEntry entry, string key, PanelSpec spec)
+    {
+        public PluginEntry Entry = entry;
+        public string Key = key;
+        public PanelSpec Spec = spec;
+        public readonly Border Frame = new()
+        {
+            Classes = { "addon-panel" }, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            IsVisible = false,
+        };
+        public bool Shown, Folded, Placed, Dirty;
+    }
+
+    private sealed class AddonSettings(PluginEntry entry, SettingsCategorySpec spec, StackPanel page)
+    {
+        public PluginEntry Entry = entry;
+        public SettingsCategorySpec Spec = spec;
+        public StackPanel Page = page;
+    }
+
+    private readonly List<AddonBarItem> _addonBar = new();
+    private readonly List<AddonPanel> _addonPanels = new();
+    private readonly Dictionary<PluginEntry, AddonSettings> _addonSettings = new();
+    private readonly List<(PluginEntry Entry, PawnSectionSpec Spec)> _addonPawnSections = new();
+    // the pawn menu's addon part and the pawn it is for (null: not open)
+    private StackPanel? _addonPawnHost;
+    private Pawn? _addonPawnFor;
+    private bool _addonPawnPosted;
+
+    /// tests: the plugin bar buttons shown and those behind »
+    internal IReadOnlyList<(string label, bool shown)> PluginBarButtons =>
+        _addonBar.Select(b => (b.Spec.Label, b.Button?.IsVisible == true)).ToList();
+
+    private void InitAddonUi()
+    {
+        // a long map name is cut short with ... (user, Dec 11); the list shows it whole on hover
+        MapList.MaxWidth = 260;
+        MapList.ItemTemplate = new FuncDataTemplate<string>((name, _) => // not recycled: the text comes from the item
+        {
+            var tb = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTip.SetTip(tb, name);
+            return tb;
+        }, false);
+        // after the layout pass that resized it (measuring the buttons inside
+        // that pass does not take), and only when its width really changed
+        PluginBar.SizeChanged += (_, e) => { if (e.WidthChanged) QueuePluginBarLayout(); };
+        PluginBarMore.Click += (_, _) => ShowPluginBarMore();
+        ToolTip.SetTip(PluginBarMore, "more plugin buttons");
+    }
+
+    /// runs an addon's callback; a failure switches the addon off
+    private void AddonCall(PluginEntry p, Action? call)
+    {
+        if (call is null || _pluginManager is null) return;
+        _pluginManager.Guard(p, call);
+    }
+
+    /// everything an addon added goes (switched off, failed)
+    private void RemoveAddonUi(PluginEntry p)
+    {
+        foreach (var b in _addonBar.Where(b => b.Entry == p).ToList()) SetAddonBarButton(p, b.Key, null);
+        foreach (var x in _addonPanels.Where(x => x.Entry == p).ToList()) SetAddonPanel(p, x.Key, null);
+        SetAddonSettings(p, null);
+        SetAddonPawnSection(p, null);
+    }
+
+    // ---------- plugin bar ----------
+
+    private void SetAddonBarButton(PluginEntry p, string key, BarButtonSpec? spec)
+    {
+        var item = _addonBar.FirstOrDefault(b => b.Entry == p && b.Key == key);
+        if (spec is null)
+        {
+            if (item is null) return;
+            _addonBar.Remove(item);
+            if (item.Button is not null) PluginBar.Children.Remove(item.Button);
+        }
+        else if (item is null)
+        {
+            item = new AddonBarItem(p, key, spec);
+            var b = new Button { Classes = { "btn" }, FontSize = 12, Padding = new Thickness(10, 3), VerticalAlignment = VerticalAlignment.Center, Tag = $"bar-{p.Id}-{key}" };
+            b.Click += (_, _) => { AddonCall(item.Entry, item.Spec.OnClick); FocusCanvas(); };
+            item.Button = b;
+            _addonBar.Add(item);
+            PluginBar.Children.Add(b);
+        }
+        else item.Spec = spec;
+        if (item?.Button is { } btn && spec is not null)
+        {
+            if (btn.Content as string != spec.Label) item.Width = 0;
+            btn.Content = spec.Label;
+            btn.Classes.Set("primary", spec.Active);
+            ToolTip.SetTip(btn, string.IsNullOrWhiteSpace(spec.Tip) ? $"{spec.Label} ({p.Name})" : $"{spec.Tip} ({p.Name})");
+        }
+        QueuePluginBarLayout();
+    }
+
+    private bool _pluginBarPosted;
+
+    private void QueuePluginBarLayout()
+    {
+        if (_pluginBarPosted) return;
+        _pluginBarPosted = true;
+        Dispatcher.UIThread.Post(() => { _pluginBarPosted = false; LayoutPluginBar(); });
+    }
+
+    // shows the buttons that fit, the rest go behind » (its menu lists them)
+    private void LayoutPluginBar()
+    {
+        double room = PluginBar.Bounds.Width;
+        if (room <= 0) room = double.PositiveInfinity; // not laid out yet: all show
+        double used = 0, more = 34;
+        // a hidden button measures 0: each keeps the width it had when shown
+        var widths = _addonBar.Select(b =>
+        {
+            if (b.Button!.IsVisible || b.Width <= 0) { bool was = b.Button.IsVisible; b.Button.IsVisible = true; b.Button.Measure(Size.Infinity); b.Width = b.Button.DesiredSize.Width; b.Button.IsVisible = was; }
+            return b.Width + PluginBar.Spacing;
+        }).ToList();
+        bool all = widths.Sum() <= room;
+        bool full = false;
+        for (int i = 0; i < _addonBar.Count; i++)
+        {
+            bool fits = !full && (all || used + widths[i] <= room - more);
+            if (fits) used += widths[i];
+            else full = true;
+            _addonBar[i].Button!.IsVisible = fits;
+        }
+        PluginBarMore.IsVisible = !all;
+    }
+
+    private void ShowPluginBarMore()
+    {
+        var menu = new MenuFlyout();
+        foreach (var b in _addonBar.Where(b => b.Button?.IsVisible != true))
+        {
+            var item = b;
+            var mi = new MenuItem { Header = b.Spec.Label + (b.Spec.Active ? "  ●" : "") };
+            ToolTip.SetTip(mi, item.Entry.Name);
+            mi.Click += (_, _) => { AddonCall(item.Entry, item.Spec.OnClick); FocusCanvas(); };
+            menu.Items.Add(mi);
+        }
+        menu.ShowAt(PluginBarMore);
+    }
+
+    // ---------- panels ----------
+
+    private AddonPanel? FindAddonPanel(PluginEntry p, string key) => _addonPanels.FirstOrDefault(x => x.Entry == p && x.Key == key);
+
+    private void SetAddonPanel(PluginEntry p, string key, PanelSpec? spec)
+    {
+        var panel = FindAddonPanel(p, key);
+        if (spec is null)
+        {
+            if (panel is null) return;
+            _addonPanels.Remove(panel);
+            AddonPanels.Children.Remove(panel.Frame);
+            return;
+        }
+        if (panel is null)
+        {
+            panel = new AddonPanel(p, key, spec) { Frame = { Tag = $"panel-{p.Id}-{key}" } };
+            _addonPanels.Add(panel);
+            AddonPanels.Children.Add(panel.Frame);
+        }
+        else panel.Spec = spec;
+        QueueAddonPanel(panel);
+    }
+
+    private void ShowAddonPanel(PluginEntry p, string key, bool shown)
+    {
+        if (FindAddonPanel(p, key) is not { } panel) return;
+        panel.Shown = shown;
+        if (shown && !panel.Placed)
+        {
+            // a new panel opens near the top left of the map, under any open one
+            int open = _addonPanels.Count(x => x.Shown && x != panel);
+            panel.Frame.Margin = new Thickness(12 + 24 * open, 12 + 24 * open, 0, 0);
+            panel.Placed = true;
+        }
+        panel.Frame.IsVisible = shown;
+        QueueAddonPanel(panel);
+    }
+
+    // a panel redraws once after its addon is done changing it (not inside
+    // the addon's own call, which may come from a click in that panel)
+    private void QueueAddonPanel(AddonPanel panel)
+    {
+        if (panel.Dirty) return;
+        panel.Dirty = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            panel.Dirty = false;
+            if (_addonPanels.Contains(panel)) RenderAddonPanel(panel);
+        });
+    }
+
+    private void RenderAddonPanel(AddonPanel panel)
+    {
+        var p = panel.Entry;
+        panel.Frame.Width = panel.Spec.Width;
+        var dock = new DockPanel();
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll), Margin = new Thickness(10, 6, 4, 6) };
+        head.Children.Add(new TextBlock { Text = panel.Spec.Title, Classes = { "body", "strong" }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        var fold = Btn(panel.Folded ? "▸" : "▾");
+        fold.Classes.Add("quiet");
+        fold.Padding = new Thickness(6, 0);
+        ToolTip.SetTip(fold, panel.Folded ? "unfold" : "fold to the title");
+        fold.Click += (_, _) => { panel.Folded = !panel.Folded; RenderAddonPanel(panel); FocusCanvas(); };
+        Grid.SetColumn(fold, 1);
+        head.Children.Add(fold);
+        var close = Btn("×");
+        close.Classes.Add("quiet");
+        close.Padding = new Thickness(6, 0);
+        ToolTip.SetTip(close, "close");
+        close.Click += (_, _) => { ShowAddonPanel(p, panel.Key, false); FocusCanvas(); };
+        Grid.SetColumn(close, 2);
+        head.Children.Add(close);
+        Point? from = null;
+        Thickness start = default;
+        head.PointerPressed += (_, e) =>
+        {
+            if (e.Source is Visual v && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(v, true) is not null) return;
+            from = e.GetPosition(this);
+            start = panel.Frame.Margin;
+            e.Pointer.Capture(head);
+        };
+        head.PointerMoved += (_, e) =>
+        {
+            if (from is not { } f) return;
+            var now = e.GetPosition(this);
+            var area = Canvas.Bounds;
+            double x = Math.Clamp(start.Left + now.X - f.X, 0, Math.Max(0, area.Width - panel.Frame.Bounds.Width));
+            double y = Math.Clamp(start.Top + now.Y - f.Y, 0, Math.Max(0, area.Height - 40));
+            panel.Frame.Margin = new Thickness(x, y, 0, 0);
+        };
+        head.PointerReleased += (_, e) => { from = null; e.Pointer.Capture(null); };
+        DockPanel.SetDock(head, Dock.Top);
+        dock.Children.Add(head);
+        if (!panel.Folded)
+        {
+            var body = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 10, 10) };
+            RenderAddonNodes(p, panel.Spec.Content, body);
+            dock.Children.Add(new ScrollViewer
+            {
+                Content = body,
+                MaxHeight = Math.Max(160, Canvas.Bounds.Height * 0.7),
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            });
+        }
+        panel.Frame.Child = dock;
+    }
+
+    // ---------- the pieces (UiNode) ----------
+
+    private void RenderAddonNodes(PluginEntry p, List<UiNode> nodes, Panel into)
+    {
+        foreach (var n in nodes) into.Children.Add(RenderAddonNode(p, n));
+    }
+
+    private Control RenderAddonNode(PluginEntry p, UiNode n)
+    {
+        Control c;
+        switch (n.Kind)
+        {
+            case "section":
+                c = Section(n.Text ?? "", n.Sub);
+                break;
+            case "divider":
+                c = new Border { Classes = { "divider" }, Width = double.NaN, Height = 1, Margin = new Thickness(0, 2) }; // the style is a vertical line: this one lies flat
+                break;
+            case "button":
+            {
+                var b = Btn(n.Label ?? "", primary: n.Style == "primary", danger: n.Style == "danger");
+                if (n.Style == "quiet") b.Classes.Add("quiet");
+                b.IsEnabled = n.Enabled && n.OnClick is not null;
+                b.Click += (_, _) => { AddonCall(p, n.OnClick); FocusCanvas(); };
+                c = b;
+                break;
+            }
+            case "row":
+            {
+                var row = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 4 };
+                RenderAddonNodes(p, n.Items, row);
+                c = row;
+                break;
+            }
+            case "toggle":
+                c = ToggleRow(n.Label ?? "", n.BoolValue, v => AddonCall(p, () => n.OnChange?.Invoke(v)));
+                break;
+            case "number":
+                c = Labeled(n.Label, AddonNumberBox(n.NumberValue, n.Min, n.Max, v => AddonCall(p, () => n.OnChange?.Invoke(v))));
+                break;
+            case "textbox":
+            {
+                var tb = new TextBox { Text = n.StringValue ?? "", PlaceholderText = n.Placeholder, Classes = { "field" } };
+                string current = tb.Text;
+                void Apply()
+                {
+                    var v = tb.Text ?? "";
+                    if (v == current) return;
+                    current = v;
+                    AddonCall(p, () => n.OnChange?.Invoke(v));
+                }
+                tb.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Apply(); e.Handled = true; } };
+                tb.LostFocus += (_, _) => Apply();
+                c = Labeled(n.Label, tb);
+                break;
+            }
+            case "choice":
+            {
+                var chips = new WrapPanel();
+                foreach (var o in n.Options)
+                {
+                    var opt = o;
+                    chips.Children.Add(Chip(o, o == n.StringValue, null, () => AddonCall(p, () => n.OnChange?.Invoke(opt))));
+                }
+                c = Labeled(n.Label, chips);
+                break;
+            }
+            case "list":
+            {
+                var list = new StackPanel { Spacing = 1 };
+                if (n.Items.Count == 0 && !string.IsNullOrEmpty(n.Empty)) list.Children.Add(Tx(n.Empty, "muted"));
+                foreach (var it in n.Items) list.Children.Add(AddonListItem(p, it));
+                c = list;
+                break;
+            }
+            default:
+            {
+                var tb = new TextBlock { Text = n.Text ?? "", TextWrapping = TextWrapping.Wrap };
+                var style = n.Style is "muted" or "strong" or "label" or "refusal" or "hint" ? n.Style : "body";
+                tb.Classes.Add(style);
+                if (style == "strong") tb.Classes.Add("body");
+                c = tb;
+                break;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(n.Tip) && n.Kind != "item") ToolTip.SetTip(c, n.Tip);
+        return c;
+    }
+
+    private static Control Labeled(string? label, Control control)
+    {
+        if (string.IsNullOrEmpty(label)) return control;
+        var sp = new StackPanel { Spacing = 2 };
+        sp.Children.Add(FieldLabel(label));
+        sp.Children.Add(control);
+        return sp;
+    }
+
+    // a number box for addons: decimals allowed, applies on enter or focus
+    // loss, out of range is refused in red
+    private static TextBox AddonNumberBox(double value, double min, double max, Action<double> onChange)
+    {
+        string Show(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+        var tb = new TextBox { Text = Show(value), Classes = { "field", "number" }, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 64 };
+        if (min > -999999 || max < 999999) ToolTip.SetTip(tb, $"{Show(min)} to {Show(max)}");
+        double current = value;
+        void Apply()
+        {
+            if (double.TryParse(tb.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v >= min && v <= max)
+            {
+                tb.Classes.Remove("invalid");
+                if (v != current) { current = v; onChange(v); }
+            }
+            else tb.Classes.Add("invalid");
+        }
+        tb.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Apply(); e.Handled = true; } };
+        tb.LostFocus += (_, _) => Apply();
+        return tb;
+    }
+
+    // a list row: a pawn's icon when it is one, text and a second line, the
+    // addon's controls at the right. the current one is highlighted, a done
+    // one greyed. a click runs on_click, or finds the pawn
+    private Control AddonListItem(PluginEntry p, UiNode it)
+    {
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+        Pawn? pawn = it.PawnId is { } id ? PanelDoc.Pawns.Values.FirstOrDefault(q => q.Id == id) : null;
+        if (pawn is not null && PanelLibrary.Find(pawn.TemplateId) is { } t) g.Children.Add(PawnIcon(t, 20, statuses: pawn.Statuses));
+        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        mid.Children.Add(new TextBlock { Text = it.Text, Classes = { "body" }, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (!string.IsNullOrEmpty(it.Sub)) mid.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        Grid.SetColumn(mid, 1);
+        g.Children.Add(mid);
+        Panel? right = null;
+        if (it.Right.Count > 0)
+        {
+            right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var n in it.Right)
+            {
+                var ctl = RenderAddonNode(p, n);
+                if (ctl is Button b) b.Padding = new Thickness(6, 1);
+                right.Children.Add(ctl);
+            }
+            Grid.SetColumn(right, 2);
+            g.Children.Add(right);
+        }
+        var row = new Border { Child = g, Classes = { "row", "compact" }, Padding = new Thickness(4, 2), Background = Brushes.Transparent };
+        if (it.Active) row.Classes.Add("selected");
+        if (it.Dim) row.Opacity = 0.55;
+        if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(row, it.Tip);
+        else if (pawn is not null && it.OnClick is null) ToolTip.SetTip(row, "click to find it on the map");
+        if (it.OnClick is not null || pawn is not null)
+        {
+            row.Cursor = new Cursor(StandardCursorType.Hand);
+            row.PointerPressed += (_, e) =>
+            {
+                if (right is not null && e.Source is Visual v && IsInside(v, right)) return;
+                if (it.OnClick is not null) AddonCall(p, it.OnClick);
+                else if (pawn is not null) Canvas.CenterOn(pawn.Cell);
+                FocusCanvas();
+            };
+        }
+        return row;
+    }
+
+    // ---------- settings ----------
+
+    private JsonObject AddonSettingValues(PluginEntry p)
+    {
+        if (!_settings.PluginSettings.TryGetValue(p.Id, out var v)) _settings.PluginSettings[p.Id] = v = new JsonObject();
+        return v;
+    }
+
+    private JsonNode? GetAddonSetting(PluginEntry p, string key)
+    {
+        var spec = _addonSettings.TryGetValue(p, out var s) ? s.Spec.Items.FirstOrDefault(i => i.Kind != "section" && i.Key == key) : null;
+        var stored = _settings.PluginSettings.TryGetValue(p.Id, out var v) ? v[key] : null;
+        if (stored is not null && (spec is null || Fits(spec, stored))) return stored.DeepClone();
+        return spec?.Default?.DeepClone();
+    }
+
+    // a stored value that still fits the setting (an addon update may change it)
+    private static bool Fits(SettingSpec s, JsonNode v) => s.Kind switch
+    {
+        "toggle" => v is JsonValue jv && jv.TryGetValue<bool>(out _),
+        "number" => v is JsonValue nv && nv.TryGetValue<double>(out var d) && d >= s.Min && d <= s.Max,
+        "choice" => v is JsonValue cv && cv.TryGetValue<string>(out var o) && s.Options.Contains(o),
+        "color" => v is JsonValue kv && kv.TryGetValue<string>(out var col) && LuaAddon.ColorText(col) is not null,
+        _ => v is JsonValue tv && tv.TryGetValue<string>(out _),
+    };
+
+    private void SetAddonSetting(PluginEntry p, string key, JsonNode? value, SettingSpec spec)
+    {
+        var values = AddonSettingValues(p);
+        if (value is null || JsonNode.DeepEquals(value, spec.Default)) values.Remove(key);
+        else values[key] = value.DeepClone();
+        if (values.Count == 0) _settings.PluginSettings.Remove(p.Id);
+        SettingChanged();
+        foreach (var h in _pluginHosts.Where(h => h.Entry == p).ToList())
+            AddonCall(p, () => h.RaiseSettingChanged(key, GetAddonSetting(p, key)));
+        if (_addonSettings.TryGetValue(p, out var s)) RenderAddonSettings(s);
+    }
+
+    private void SetAddonSettings(PluginEntry p, SettingsCategorySpec? spec)
+    {
+        if (_addonSettings.TryGetValue(p, out var old))
+        {
+            SettingsPages.Children.Remove(old.Page);
+            _addonSettings.Remove(p);
+            if (_settingsCategory == (string)old.Page.Tag!) _settingsCategory = "plugins";
+        }
+        if (spec is not null)
+        {
+            var page = new StackPanel { Tag = "addon-" + p.Id, Spacing = 6 };
+            var s = new AddonSettings(p, spec, page);
+            _addonSettings[p] = s;
+            // addon categories go after the app's own (the plugins page is last of those)
+            SettingsPages.Children.Add(page);
+            RenderAddonSettings(s);
+        }
+        BuildSettingsCategories();
+    }
+
+    // the page in the settings panel's layout: sections, then groups of rows
+    // (label with the hint as its tooltip, the control, a reset when changed)
+    private void RenderAddonSettings(AddonSettings s)
+    {
+        var p = s.Entry;
+        var page = s.Page;
+        page.Children.Clear();
+        page.Children.Add(new TextBlock { Classes = { "title" }, Text = s.Spec.Title, Tag = "cat-title", Margin = new Thickness(0, 8, 0, 0) });
+        StackPanel? rows = null;
+        void NewGroup(string? title)
+        {
+            if (title is not null) page.Children.Add(new TextBlock { Classes = { "section" }, Text = title });
+            rows = new StackPanel { Spacing = 8 };
+            page.Children.Add(new Border { Classes = { "group" }, Child = rows });
+        }
+        foreach (var item in s.Spec.Items)
+        {
+            if (item.Kind == "section") { NewGroup(item.Label); continue; }
+            if (rows is null) NewGroup(null);
+            var spec = item;
+            var value = GetAddonSetting(p, spec.Key);
+            var row = new Grid { Classes = { "setting" }, ColumnDefinitions = new ColumnDefinitions("*,Auto,58"), Tag = $"setting-{p.Id}-{spec.Key}" };
+            var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
+            label.Children.Add(new TextBlock { Classes = { "body" }, Text = spec.Label, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(spec.Hint)) ToolTip.SetTip(label, spec.Hint);
+            row.Children.Add(label);
+            Control control;
+            switch (spec.Kind)
+            {
+                case "toggle":
+                {
+                    var cb = new CheckBox { Classes = { "toggle" }, Content = "on", IsChecked = value is JsonValue b && b.TryGetValue<bool>(out var on) && on, Margin = new Thickness(0, 0, 10, 0) };
+                    cb.IsCheckedChanged += (_, _) => SetAddonSetting(p, spec.Key, JsonValue.Create(cb.IsChecked == true), spec);
+                    control = cb;
+                    break;
+                }
+                case "number":
+                {
+                    double d = value is JsonValue nv && nv.TryGetValue<double>(out var x) ? x : 0;
+                    var box = AddonNumberBox(d, spec.Min, spec.Max, v => SetAddonSetting(p, spec.Key, JsonValue.Create(v), spec));
+                    box.Margin = new Thickness(0, 0, 10, 0);
+                    control = box;
+                    break;
+                }
+                case "choice":
+                {
+                    var combo = new ComboBox { MinWidth = 110, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+                    foreach (var o in spec.Options) combo.Items.Add(o);
+                    combo.SelectedItem = value?.GetValue<string>();
+                    combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string o) SetAddonSetting(p, spec.Key, JsonValue.Create(o), spec); };
+                    control = combo;
+                    break;
+                }
+                case "color":
+                {
+                    var c = Color.TryParse(value?.GetValue<string>() ?? "", out var col) ? col : Colors.White;
+                    control = ColorButton((c.R, c.G, c.B), rgb => SetAddonSetting(p, spec.Key, JsonValue.Create(HexOf(rgb)), spec));
+                    control.Margin = new Thickness(0, 0, 10, 0);
+                    break;
+                }
+                default:
+                {
+                    var tb = new TextBox { Text = value?.GetValue<string>() ?? "", Classes = { "field" }, MinWidth = 140, Margin = new Thickness(0, 0, 10, 0) };
+                    void Apply() { if ((tb.Text ?? "") != (GetAddonSetting(p, spec.Key)?.GetValue<string>() ?? "")) SetAddonSetting(p, spec.Key, JsonValue.Create(tb.Text ?? ""), spec); }
+                    tb.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Apply(); e.Handled = true; } };
+                    tb.LostFocus += (_, _) => Apply();
+                    control = tb;
+                    break;
+                }
+            }
+            control.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(control, 1);
+            row.Children.Add(control);
+            var reset = new Button { Classes = { "btn", "quiet" }, Content = "reset", IsVisible = !JsonNode.DeepEquals(value, spec.Default) };
+            reset.Click += (_, _) => SetAddonSetting(p, spec.Key, null, spec);
+            Grid.SetColumn(reset, 2);
+            row.Children.Add(reset);
+            rows!.Children.Add(row);
+        }
+        if (s.Spec.Items.All(i => i.Kind == "section"))
+        {
+            if (rows is null) NewGroup(null);
+            rows!.Children.Add(SettingRow(new TextBlock { Classes = { "dim" }, Text = "no settings" }));
+        }
+        if (_settingsCategoryRows.Count > 0) ApplySettingsView();
+    }
+
+    /// reset (the category's or all): an addon's settings go back to their defaults
+    private void ResetAddonSettings(Func<Control, bool> on)
+    {
+        foreach (var s in _addonSettings.Values.ToList())
+        {
+            // on asks about a control inside the page (the page is not inside itself)
+            if (s.Page.Children.Count == 0 || !on(s.Page.Children[0])) continue;
+            foreach (var item in s.Spec.Items.Where(i => i.Kind != "section"))
+                if (_settings.PluginSettings.TryGetValue(s.Entry.Id, out var v) && v.ContainsKey(item.Key))
+                    SetAddonSetting(s.Entry, item.Key, null, item);
+        }
+    }
+
+    // ---------- pawn menu ----------
+
+    private void SetAddonPawnSection(PluginEntry p, PawnSectionSpec? spec)
+    {
+        _addonPawnSections.RemoveAll(x => x.Entry == p);
+        if (spec is not null) _addonPawnSections.Add((p, spec));
+        QueueAddonPawnSections();
+    }
+
+    /// the pawn menu's place for addon sections (ShowPawnInfo, ShowPlayerPawnInfo)
+    private void AddAddonPawnSections(Pawn pawn)
+    {
+        _addonPawnHost = new StackPanel { Spacing = 6 };
+        _addonPawnFor = pawn;
+        ToolPanel.AddButtonRaw(_addonPawnHost);
+        QueueAddonPawnSections();
+    }
+
+    // drawn after whatever opened the menu or changed the map is done
+    private void QueueAddonPawnSections()
+    {
+        if (_addonPawnPosted) return;
+        _addonPawnPosted = true;
+        Dispatcher.UIThread.Post(() => { _addonPawnPosted = false; RenderAddonPawnSections(); });
+    }
+
+    private void RenderAddonPawnSections()
+    {
+        if (_addonPawnHost is not { } host || _addonPawnFor is not { } pawn) return;
+        if (!ToolPanel.Target.Children.Contains(host) || !PanelDoc.Pawns.Values.Contains(pawn)) { _addonPawnHost = null; _addonPawnFor = null; return; }
+        host.Children.Clear();
+        var info = PawnInfoOf(pawn);
+        foreach (var (p, spec) in _addonPawnSections.ToList())
+        {
+            List<UiNode>? nodes = null;
+            AddonCall(p, () => nodes = spec.Build(info));
+            if (nodes is null) continue;
+            var sec = Section(spec.Title);
+            sec.Margin = new Thickness(0, 6, 0, 0);
+            ToolTip.SetTip(sec, $"from {p.Name}");
+            host.Children.Add(sec);
+            RenderAddonNodes(p, nodes, host);
+        }
+    }
+
+    private PawnInfo PawnInfoOf(Pawn q)
+    {
+        var t = PanelLibrary.Find(q.TemplateId);
+        return new PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
+            t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList());
+    }
+}

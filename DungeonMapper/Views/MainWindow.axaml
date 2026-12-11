@@ -173,10 +173,15 @@
              button opens the floating maps panel for everything else -->
         <ThemeVariantScope x:Name="MapStrip" DockPanel.Dock="Bottom" RequestedThemeVariant="Dark">
             <Border Background="#1a1a22" BorderBrush="#2a2a34" BorderThickness="0,1,0,0" Padding="8,3">
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                    <Button x:Name="BtnManageMaps" Classes="hot" Width="30" Height="30" />
-                    <ComboBox x:Name="MapList" MinWidth="180" VerticalAlignment="Center" />
-                </StackPanel>
+                <!-- the plugin bar: addon buttons right of the map list, the
+                     ones that do not fit behind » (MainWindow.AddonUi.cs) -->
+                <DockPanel>
+                    <Button x:Name="BtnManageMaps" DockPanel.Dock="Left" Classes="hot" Width="30" Height="30" />
+                    <ComboBox x:Name="MapList" DockPanel.Dock="Left" MinWidth="180" Margin="4,0,0,0" VerticalAlignment="Center" />
+                    <Button x:Name="PluginBarMore" DockPanel.Dock="Right" Classes="btn quiet" Content="»" FontSize="14" Padding="8,1"
+                            VerticalAlignment="Center" IsVisible="False" />
+                    <StackPanel x:Name="PluginBar" Orientation="Horizontal" Spacing="6" Margin="12,0,6,0" ClipToBounds="True" VerticalAlignment="Center" />
+                </DockPanel>
             </Border>
         </ThemeVariantScope>
 
@@ -189,6 +194,10 @@
                 <Border x:Name="CombatTracker" IsVisible="False" Margin="12,12,0,0" Width="280"
                         Background="{DynamicResource Ui.Bg.Panel}" BorderBrush="{DynamicResource Ui.Line}" BorderThickness="1" CornerRadius="6"
                         BoxShadow="0 4 14 0 #80000000" />
+            </ThemeVariantScope>
+            <!-- addon panels (MainWindow.AddonUi.cs): float over the map, dragged by their title -->
+            <ThemeVariantScope x:Name="AddonPanelsHost" RequestedThemeVariant="Dark">
+                <Panel x:Name="AddonPanels" />
             </ThemeVariantScope>
             <!-- ping toasts (sessions), top right of the map left of the tool panel -->
             <StackPanel x:Name="PingToasts" HorizontalAlignment="Right" VerticalAlignment="Top"

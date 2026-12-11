@@ -310,6 +310,9 @@ public sealed class AppSettings
     // plugins switched off in settings > plugins, by id (a plugin found is on
     // unless listed). this machine only, like last_campaign
     [JsonPropertyName("plugins_off")] public List<string> PluginsOff { get; set; } = new();
+    // each addon's own settings (its settings category), by plugin id, only
+    // those changed from the addon's default. exported with the rest
+    [JsonPropertyName("plugin_settings")] public Dictionary<string, System.Text.Json.Nodes.JsonObject> PluginSettings { get; set; } = new();
     // the floating settings panel's place and size over the map, -1 = not
     // moved yet (centered, 540 x 540). this machine only, like last_campaign
     [JsonPropertyName("settings_panel_x")] public double SettingsPanelX { get; set; } = -1;

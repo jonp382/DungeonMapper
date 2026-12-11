@@ -471,6 +471,7 @@ public partial class MainWindow
 
             int count = _doc.Pawns.Values.Count(p => p.TemplateId == pawn.TemplateId);
             ToolPanel.AddInfo($"{count} on this map");
+            AddAddonPawnSections(pawn); // addons' sections (MainWindow.AddonUi.cs)
         }
 
         AddDmOnlyCheck(() => pawn.DmOnly, v => pawn.DmOnly = v);

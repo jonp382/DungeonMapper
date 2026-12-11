@@ -451,6 +451,7 @@ public partial class MainWindow
         if (on(SetShowNotGone)) _settings.ShowNotGone = SettingDefaults.ShowNotGone;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
+        ResetAddonSettings(on);
         SettingChanged();
         RefreshSettings();
     }

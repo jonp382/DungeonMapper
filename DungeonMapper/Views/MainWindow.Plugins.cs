@@ -77,6 +77,23 @@ public partial class MainWindow
         public event Action? MapChanged;
         public void RaiseMapChanged() => MapChanged?.Invoke();
 
+        public bool FindPawn(string pawnId)
+        {
+            if (w.PanelDoc.Pawns.Values.FirstOrDefault(q => q.Id == pawnId) is not { } q) return false;
+            w.Canvas.CenterOn(q.Cell);
+            return true;
+        }
+
+        public void SetBarButton(string key, BarButtonSpec? spec) => w.SetAddonBarButton(p, key, spec);
+        public void SetPanel(string key, PanelSpec? spec) => w.SetAddonPanel(p, key, spec);
+        public void ShowPanel(string key, bool shown) => w.ShowAddonPanel(p, key, shown);
+        public bool PanelShown(string key) => w.FindAddonPanel(p, key)?.Shown == true;
+        public void SetSettingsCategory(SettingsCategorySpec? spec) => w.SetAddonSettings(p, spec);
+        public JsonNode? GetSetting(string key) => w.GetAddonSetting(p, key);
+        public event Action<string, JsonNode?>? SettingChanged;
+        public void RaiseSettingChanged(string key, JsonNode? value) => SettingChanged?.Invoke(key, value);
+        public void SetPawnSection(PawnSectionSpec? spec) => w.SetAddonPawnSection(p, spec);
+
         public void Status(string text, StatusKind kind = StatusKind.Info)
         {
             if (Dispatcher.UIThread.CheckAccess()) w.SetStatus(text, kind);
@@ -92,6 +109,7 @@ public partial class MainWindow
             var host = new WindowHost(this, p);
             _pluginHosts.Add(host);
             p.Undo.Add(() => _pluginHosts.Remove(host)); // switched off: no more events
+            p.Undo.Add(() => RemoveAddonUi(p)); // and what it added goes
             return host;
         });
         _pluginManager.Failed += p => Dispatcher.UIThread.Post(() =>
@@ -100,6 +118,7 @@ public partial class MainWindow
             RefreshPluginsPage();
         });
         Closed += (_, _) => _pluginManager.StopAll();
+        InitAddonUi();
         BuildPluginsPage();
         StartFoundPlugins();
     }
@@ -114,6 +133,7 @@ public partial class MainWindow
         {
             _pluginMapChangePosted = false;
             foreach (var h in _pluginHosts.ToList()) _pluginManager?.Guard(h.Entry, h.RaiseMapChanged);
+            QueueAddonPawnSections(); // the pawn menu's addon part follows the map
         });
     }
 

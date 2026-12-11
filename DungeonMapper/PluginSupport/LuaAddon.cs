@@ -65,6 +65,7 @@ public sealed class LuaAddon
             addon._state.CallAsync(chunk, [addon.BuildApi()], ct).GetAwaiter().GetResult();
         });
         host.MapChanged += addon.OnMapChanged;
+        host.SettingChanged += addon.OnSettingChanged;
         return addon;
     }
 
@@ -73,11 +74,13 @@ public sealed class LuaAddon
     {
         if (_stopped) return;
         _host.MapChanged -= OnMapChanged;
+        _host.SettingChanged -= OnSettingChanged;
         try { Fire("stop"); }
         finally { _stopped = true; }
     }
 
     private void OnMapChanged() => Fire("map_changed");
+    private void OnSettingChanged(string key, JsonNode? value) => Fire("setting_changed", key, ToLua(value));
 
     /// runs the handlers for an event. throws AddonException when one fails
     public void Fire(string name, params LuaValue[] args)
@@ -115,24 +118,39 @@ public sealed class LuaAddon
     /// data an addon can not save (a function in it, a table holding itself)
     private sealed class DataError(string message) : Exception(message);
 
+    /// a dm function. a DataError in it becomes a Lua error at the
+    /// addon's line
     private static LuaFunction Fn(string name, Func<LuaFunctionExecutionContext, int> body) =>
-        new(name, (ctx, ct) => new(body(ctx)));
+        new(name, (ctx, ct) =>
+        {
+            try { return new(body(ctx)); }
+            catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
+        });
+
+    /// a handle's method works called with . or : (h.show() or h:show())
+    private static int Self(LuaFunctionExecutionContext ctx, LuaTable handle) =>
+        ctx.ArgumentCount > 0 && ctx.GetArgument(0).TryRead<LuaTable>(out var t) && ReferenceEquals(t, handle) ? 1 : 0;
+
+    private static LuaValue Arg(LuaFunctionExecutionContext ctx, int i) => ctx.ArgumentCount > i ? ctx.GetArgument(i) : LuaValue.Nil;
+
+    private static LuaTable TableArg(LuaFunctionExecutionContext ctx, int i, string what) =>
+        Arg(ctx, i).TryRead<LuaTable>(out var t) ? t : throw new DataError($"{what} must be a table");
 
     private static string Text(LuaFunctionExecutionContext ctx, int i, string what)
     {
         var v = ctx.ArgumentCount > i ? ctx.GetArgument(i) : LuaValue.Nil;
         if (v.Type == LuaValueType.String) return v.Read<string>();
-        throw new LuaRuntimeException(ctx.State, $"{what} must be a string");
+        throw new DataError($"{what} must be a string");
     }
 
     private static LuaFunction Func(LuaFunctionExecutionContext ctx, int i, string what)
     {
         var v = ctx.ArgumentCount > i ? ctx.GetArgument(i) : LuaValue.Nil;
         if (v.TryRead<LuaFunction>(out var f)) return f;
-        throw new LuaRuntimeException(ctx.State, $"{what} must be a function");
+        throw new DataError($"{what} must be a function");
     }
 
-    private static readonly string[] Events = ["map_changed", "stop"];
+    private static readonly string[] Events = ["map_changed", "stop", "setting_changed"];
 
     private LuaTable BuildApi()
     {
@@ -150,7 +168,7 @@ public sealed class LuaAddon
         dm["on"] = Fn("on", ctx =>
         {
             var name = Text(ctx, 0, "dm.on's event");
-            if (!Events.Contains(name)) throw new LuaRuntimeException(ctx.State, $"dm.on: no event \"{name}\" (there are: {string.Join(", ", Events)})");
+            if (!Events.Contains(name)) throw new DataError($"dm.on: no event \"{name}\" (there are: {string.Join(", ", Events)})");
             var fn = Func(ctx, 1, "dm.on's handler");
             if (!_handlers.TryGetValue(name, out var list)) _handlers[name] = list = new();
             list.Add(fn);
@@ -176,10 +194,13 @@ public sealed class LuaAddon
             return ctx.Return(list);
         });
         map["data"] = Fn("data", ctx => ctx.Return(ToLua(_host.MapData)));
+        map["find_pawn"] = Fn("find_pawn", ctx => ctx.Return(_host.FindPawn(Text(ctx, 0, "dm.map.find_pawn's pawn id"))));
         map["edit"] = new LuaFunction("edit", (ctx, ct) =>
         {
-            var step = Text(ctx, 0, "dm.map.edit's step name");
-            var fn = Func(ctx, 1, "dm.map.edit's change");
+            string step;
+            LuaFunction fn;
+            try { step = Text(ctx, 0, "dm.map.edit's step name"); fn = Func(ctx, 1, "dm.map.edit's change"); }
+            catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
             bool done = _host.EditMap(step, data =>
             {
                 var table = ToLua(data).Read<LuaTable>();
@@ -193,7 +214,267 @@ public sealed class LuaAddon
             return new(ctx.Return(done));
         });
         dm["map"] = map;
+        BuildUiApi(dm);
         return dm;
+    }
+
+    private static LuaTable PawnToLua(PawnInfo p)
+    {
+        var t = new LuaTable();
+        t["id"] = p.Id; t["x"] = p.X; t["y"] = p.Y; t["template"] = p.TemplateId; t["name"] = p.Name;
+        t["side"] = p.Affiliation; t["hero"] = p.Hero; t["hidden"] = p.Hidden;
+        var st = new LuaTable();
+        for (int k = 0; k < p.Statuses.Count; k++) st[k + 1] = p.Statuses[k];
+        t["statuses"] = st;
+        return t;
+    }
+
+    // ---- the schema UI: dm.bar, dm.panel, dm.settings, dm.pawn_menu ----
+
+    private int _nextKey;
+
+    private void BuildUiApi(LuaTable dm)
+    {
+        var bar = new LuaTable();
+        bar["button"] = Fn("button", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.bar.button's description");
+            string key = OptText(spec, "id") ?? $"button{++_nextKey}";
+            string label = OptText(spec, "label") ?? throw new DataError("a bar button needs a label");
+            string? tip = OptText(spec, "tip");
+            bool active = OptBool(spec, "active");
+            var click = OptFunc(spec, "on_click") ?? throw new DataError("a bar button needs on_click");
+            void Push() => _host.SetBarButton(key, new BarButtonSpec(label, tip, active, () => Call(click)));
+            Push();
+            var h = new LuaTable();
+            h["set"] = Fn("set", c =>
+            {
+                var ch = TableArg(c, Self(c, h), "button.set's changes");
+                label = OptText(ch, "label") ?? label;
+                tip = OptText(ch, "tip") ?? tip;
+                if (ch["active"].Type != LuaValueType.Nil) active = OptBool(ch, "active");
+                click = OptFunc(ch, "on_click") ?? click;
+                Push();
+                return 0;
+            });
+            h["remove"] = Fn("remove", c => { _host.SetBarButton(key, null); return 0; });
+            return ctx.Return(h);
+        });
+        dm["bar"] = bar;
+
+        dm["panel"] = Fn("panel", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.panel's description");
+            string key = OptText(spec, "id") ?? $"panel{++_nextKey}";
+            string title = OptText(spec, "title") ?? throw new DataError("a panel needs a title");
+            double width = Math.Clamp(OptNumber(spec, "width") ?? 260, 160, 600);
+            var content = new List<UiNode>();
+            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content));
+            Push();
+            var h = new LuaTable();
+            h["set"] = Fn("set", c => { content = Nodes(TableArg(c, Self(c, h), "panel.set's content"), "panel.set"); Push(); return 0; });
+            h["title"] = Fn("title", c => { title = Text(c, Self(c, h), "panel.title's text"); Push(); return 0; });
+            h["show"] = Fn("show", c => { _host.ShowPanel(key, true); return 0; });
+            h["hide"] = Fn("hide", c => { _host.ShowPanel(key, false); return 0; });
+            h["toggle"] = Fn("toggle", c => { _host.ShowPanel(key, !_host.PanelShown(key)); return 0; });
+            h["shown"] = Fn("shown", c => c.Return(_host.PanelShown(key)));
+            h["remove"] = Fn("remove", c => { _host.SetPanel(key, null); return 0; });
+            return ctx.Return(h);
+        });
+
+        var settings = new LuaTable();
+        settings["category"] = Fn("category", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.settings.category's description");
+            string title = OptText(spec, "title") ?? throw new DataError("a settings category needs a title");
+            var items = new List<SettingSpec>();
+            var keys = new HashSet<string>();
+            for (int i = 1; i <= spec.ArrayLength; i++)
+            {
+                if (!spec[i].TryRead<LuaTable>(out var it)) throw new DataError($"setting {i} must be a table");
+                var item = Setting(it, i);
+                if (item.Kind != "section" && !keys.Add(item.Key)) throw new DataError($"two settings have the key \"{item.Key}\"");
+                items.Add(item);
+            }
+            _host.SetSettingsCategory(new SettingsCategorySpec(title, items));
+            return 0;
+        });
+        settings["get"] = Fn("get", ctx => ctx.Return(ToLua(_host.GetSetting(Text(ctx, 0, "dm.settings.get's key")))));
+        dm["settings"] = settings;
+
+        var pawnMenu = new LuaTable();
+        pawnMenu["section"] = Fn("section", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.pawn_menu.section's description");
+            string title = OptText(spec, "title") ?? throw new DataError("a pawn menu section needs a title");
+            var build = OptFunc(spec, "build") ?? throw new DataError("a pawn menu section needs build, a function(pawn) returning its content");
+            _host.SetPawnSection(new PawnSectionSpec(title, pawn =>
+            {
+                var r = Call(build, PawnToLua(pawn));
+                if (r.Length == 0 || r[0].Type == LuaValueType.Nil) return new List<UiNode>();
+                if (!r[0].TryRead<LuaTable>(out var t)) throw new AddonException($"the pawn menu section \"{title}\"'s build must return a table");
+                try { return Nodes(t, "the pawn menu section"); }
+                catch (DataError e) { throw new AddonException(e.Message); }
+            }));
+            return 0;
+        });
+        dm["pawn_menu"] = pawnMenu;
+    }
+
+    // ---- reading the addon's tables ----
+
+    private static string? OptText(LuaTable t, string field)
+    {
+        var v = t[field];
+        if (v.Type == LuaValueType.Nil) return null;
+        if (v.Type == LuaValueType.String) return v.Read<string>();
+        if (v.Type == LuaValueType.Number) return v.Read<double>().ToString(CultureInfo.InvariantCulture);
+        throw new DataError($"{field} must be a string");
+    }
+
+    private static bool OptBool(LuaTable t, string field)
+    {
+        var v = t[field];
+        if (v.Type == LuaValueType.Nil) return false;
+        if (v.Type == LuaValueType.Boolean) return v.Read<bool>();
+        throw new DataError($"{field} must be true or false");
+    }
+
+    private static double? OptNumber(LuaTable t, string field)
+    {
+        var v = t[field];
+        if (v.Type == LuaValueType.Nil) return null;
+        if (v.Type == LuaValueType.Number) return v.Read<double>();
+        throw new DataError($"{field} must be a number");
+    }
+
+    private static LuaFunction? OptFunc(LuaTable t, string field)
+    {
+        var v = t[field];
+        if (v.Type == LuaValueType.Nil) return null;
+        if (v.TryRead<LuaFunction>(out var f)) return f;
+        throw new DataError($"{field} must be a function");
+    }
+
+    private static List<string> OptList(LuaTable t, string field)
+    {
+        var v = t[field];
+        var list = new List<string>();
+        if (v.Type == LuaValueType.Nil) return list;
+        if (!v.TryRead<LuaTable>(out var lt)) throw new DataError($"{field} must be a list");
+        for (int i = 1; i <= lt.ArrayLength; i++)
+            list.Add(lt[i].Type == LuaValueType.String ? lt[i].Read<string>() : throw new DataError($"{field} must be a list of strings"));
+        return list;
+    }
+
+    private static LuaValue FromNet(object v) => v switch
+    {
+        bool b => b,
+        double d => d,
+        int i => i,
+        string s => s,
+        _ => LuaValue.Nil,
+    };
+
+    private Action? Click(LuaTable t, string field) => OptFunc(t, field) is { } f ? () => Call(f) : null;
+    private Action<object>? Change(LuaTable t) => OptFunc(t, "on_change") is { } f ? v => Call(f, FromNet(v)) : null;
+
+    /// a list of UI pieces (a panel's content, a row, a pawn menu section)
+    private List<UiNode> Nodes(LuaTable list, string where, int depth = 0)
+    {
+        if (depth > 8) throw new DataError($"{where} nests rows and lists deeper than 8");
+        var nodes = new List<UiNode>();
+        for (int i = 1; i <= list.ArrayLength; i++)
+        {
+            if (!list[i].TryRead<LuaTable>(out var t)) throw new DataError($"{where}: piece {i} must be a table");
+            nodes.Add(Node(t, $"{where}: piece {i}", depth));
+        }
+        return nodes;
+    }
+
+    private UiNode Node(LuaTable t, string where, int depth)
+    {
+        string kind = OptText(t, "kind") ?? "text";
+        if (!UiNode.Kinds.Contains(kind)) throw new DataError($"{where}: no kind \"{kind}\" (there are: {string.Join(", ", UiNode.Kinds)})");
+        try
+        {
+            return kind switch
+            {
+                "text" => new UiNode { Kind = kind, Text = OptText(t, "text") ?? "", Style = OptText(t, "style"), Tip = OptText(t, "tip") },
+                "section" => new UiNode { Kind = kind, Text = OptText(t, "title") ?? OptText(t, "text") ?? "", Sub = OptText(t, "description") },
+                "divider" => new UiNode { Kind = kind },
+                "button" => new UiNode
+                {
+                    Kind = kind, Label = OptText(t, "label") ?? throw new DataError("a button needs a label"), Style = OptText(t, "style"),
+                    Tip = OptText(t, "tip"), Enabled = t["enabled"].Type == LuaValueType.Nil || OptBool(t, "enabled"), OnClick = Click(t, "on_click"),
+                },
+                "row" => new UiNode { Kind = kind, Items = t["items"].TryRead<LuaTable>(out var ri) ? Nodes(ri, where, depth + 1) : Nodes(t, where, depth + 1) },
+                "toggle" => new UiNode { Kind = kind, Label = OptText(t, "label") ?? "", BoolValue = OptBool(t, "value"), Tip = OptText(t, "tip"), OnChange = Change(t) },
+                "number" => new UiNode
+                {
+                    Kind = kind, Label = OptText(t, "label"), NumberValue = OptNumber(t, "value") ?? 0, Min = OptNumber(t, "min") ?? -999999,
+                    Max = OptNumber(t, "max") ?? 999999, Tip = OptText(t, "tip"), OnChange = Change(t),
+                },
+                "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t) },
+                "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t) },
+                "list" => new UiNode
+                {
+                    Kind = kind, Empty = OptText(t, "empty"),
+                    Items = t["items"].TryRead<LuaTable>(out var li) ? Items(li, where, depth) : new List<UiNode>(),
+                },
+                _ => throw new DataError($"{where}: no kind \"{kind}\""),
+            };
+        }
+        catch (DataError e) when (!e.Message.StartsWith(where, StringComparison.Ordinal)) { throw new DataError($"{where} ({kind}): {e.Message}"); }
+    }
+
+    private List<UiNode> Items(LuaTable list, string where, int depth)
+    {
+        var items = new List<UiNode>();
+        for (int i = 1; i <= list.ArrayLength; i++)
+        {
+            if (!list[i].TryRead<LuaTable>(out var t)) throw new DataError($"{where}: list item {i} must be a table");
+            items.Add(new UiNode
+            {
+                Kind = "item", Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),
+                Active = OptBool(t, "active"), Dim = OptBool(t, "dim"), OnClick = Click(t, "on_click"),
+                Right = t["right"].TryRead<LuaTable>(out var r) ? Nodes(r, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
+            });
+        }
+        return items;
+    }
+
+    private static SettingSpec Setting(LuaTable t, int i)
+    {
+        string kind = OptText(t, "kind") ?? "toggle";
+        if (!SettingSpec.Kinds.Contains(kind)) throw new DataError($"setting {i}: no kind \"{kind}\" (there are: {string.Join(", ", SettingSpec.Kinds)})");
+        string label = OptText(t, "label") ?? OptText(t, "title") ?? "";
+        if (kind == "section") return new SettingSpec { Kind = kind, Label = label };
+        string key = OptText(t, "key") ?? throw new DataError($"setting {i} ({label}) needs a key");
+        var options = OptList(t, "options");
+        JsonNode? def = kind switch
+        {
+            "toggle" => JsonValue.Create(OptBool(t, "default")),
+            "number" => JsonValue.Create(OptNumber(t, "default") ?? 0),
+            "choice" => JsonValue.Create(OptText(t, "default") ?? options.FirstOrDefault() ?? ""),
+            "color" => JsonValue.Create(ColorText(OptText(t, "default") ?? "#ffffff") ?? throw new DataError($"setting {i} ({label}): default must be a color like \"#ffb020\"")),
+            _ => JsonValue.Create(OptText(t, "default") ?? ""),
+        };
+        if (kind == "choice" && options.Count == 0) throw new DataError($"setting {i} ({label}) needs options");
+        return new SettingSpec
+        {
+            Kind = kind, Key = key, Label = label, Hint = OptText(t, "hint"), Default = def,
+            Min = OptNumber(t, "min") ?? -999999, Max = OptNumber(t, "max") ?? 999999, Options = options,
+        };
+    }
+
+    /// "#rgb" or "#rrggbb" as "#rrggbb", or null
+    public static string? ColorText(string s)
+    {
+        s = s.Trim().ToLowerInvariant();
+        if (s.Length == 4 && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit)) return $"#{s[1]}{s[1]}{s[2]}{s[2]}{s[3]}{s[3]}";
+        if (s.Length == 7 && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit)) return s;
+        return null;
     }
 
     // ---- json <-> lua ----

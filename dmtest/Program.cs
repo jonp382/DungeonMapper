@@ -10320,6 +10320,229 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { w.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; try { Directory.Delete(root, true); } catch { } }
 }
 
+
+// --- addon UI (agent/plugins.md, step 3): the schema, the plugin bar,
+// panels, settings categories, the pawn menu section ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_addonui_" + Guid.NewGuid().ToString("N")[..8]);
+    void Addon(string id, string lua)
+    {
+        var d = Path.Combine(root, id);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "plugin.json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"}");
+        File.WriteAllText(Path.Combine(d, "a.lua"), lua);
+    }
+    try
+    {
+        // the schema, read from Lua (no window)
+        Addon("schema", """
+            local dm = ...
+            local p = dm.panel { id = "p", title = "turns" }
+            p:set { { kind = "text", text = "hi" }, { kind = "row", { kind = "button", label = "a", on_click = function() dm.status("a") end } },
+                    { kind = "list", items = { { text = "gob", sub = "17", pawn = "abc", active = true, right = { { kind = "button", label = "x", on_click = function() dm.status("x") end } } } } },
+                    { kind = "choice", options = { "a", "b" }, value = "b", on_change = function(v) dm.status("chose " .. v) end },
+                    { kind = "number", value = 3, min = 1, max = 5, on_change = function(v) dm.status("n " .. v) end } }
+            p.show()
+            local b = dm.bar.button { label = "turns", on_click = function() p.toggle() end }
+            b:set { active = true }
+            dm.settings.category { title = "turns", { kind = "toggle", key = "auto", label = "auto", default = true }, { kind = "color", key = "c", label = "c", default = "#f80" } }
+            dm.status("auto is " .. tostring(dm.settings.get("auto")) .. ", c is " .. dm.settings.get("c"))
+            dm.on("setting_changed", function(k, v) dm.status(k .. " -> " .. tostring(v)) end)
+            dm.pawn_menu.section { title = "init", build = function(pawn) return { { kind = "text", text = pawn.name .. " at " .. pawn.x } } end }
+            """);
+        Addon("badkind", "local dm = ...\nlocal p = dm.panel { title = 't' }\np.set { { kind = 'nope' } }");
+        Addon("nolabel", "local dm = ...\ndm.bar.button { on_click = function() end }");
+        Addon("dupkey", "local dm = ...\ndm.settings.category { title = 't', { key = 'a', label = 'a' }, { key = 'a', label = 'b' } }");
+        Addon("badfield", "local dm = ...\nlocal p = dm.panel { title = 't' }\np.set { { kind = 'button', label = 'x', on_click = 'not a function' } }");
+        Addon("badbuild", "local dm = ...\ndm.pawn_menu.section { title = 't', build = function() return { { kind = 'zzz' } } end }");
+        var said = new List<(string id, string text)>();
+        var hosts = new Dictionary<string, TestHost>();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said));
+        m.Discover();
+        DungeonMapper.PluginSupport.PluginEntry E(string id) => m.Plugins.First(p => p.Id == id);
+        string Said(string id) => said.LastOrDefault(x => x.id == id).text ?? "";
+        Check(m.Enable(E("schema")), $"addon ui: an addon describing its UI starts ({E("schema").Error})");
+        var h = hosts["schema"];
+        var panel = h.Panels["p"];
+        Check(panel.Title == "turns" && h.Shown.Contains("p") && panel.Content.Select(n => n.Kind).SequenceEqual(new[] { "text", "row", "list", "choice", "number" }),
+            "addon ui: a panel, its pieces in order, shown (handle methods work with . and :)");
+        var item = panel.Content[2].Items[0];
+        Check(item is { Text: "gob", Sub: "17", PawnId: "abc", Active: true } && item.Right[0].Label == "x", "addon ui: a list item with its pawn, highlight and buttons");
+        panel.Content[1].Items[0].OnClick!();
+        Check(Said("schema") == "a", "addon ui: a button's click runs the addon's function");
+        panel.Content[3].OnChange!("a");
+        Check(Said("schema") == "chose a", "addon ui: a choice hands the addon the option");
+        panel.Content[4].OnChange!(4.0);
+        Check(Said("schema") == "n 4" && panel.Content[4] is { Min: 1, Max: 5, NumberValue: 3 }, "addon ui: a number with its range");
+        Check(h.Bar.Values.Single() is { Label: "turns", Active: true }, "addon ui: a plugin bar button, changed by its handle");
+        h.Bar.Values.Single().OnClick();
+        Check(!h.Shown.Contains("p"), "addon ui: the bar button toggles the panel");
+        Check(h.Category is { Title: "turns" } c && c.Items.Count == 2 && Said("schema") != "" && said.Any(x => x.text == "auto is true, c is #ff8800"),
+            "addon ui: a settings category; get gives the default (colors as #rrggbb)");
+        h.ChangeSetting("auto", System.Text.Json.Nodes.JsonValue.Create(false));
+        Check(Said("schema") == "auto -> false", "addon ui: it hears a setting change");
+        var built = h.PawnSection!.Build(new DungeonMapper.PluginSupport.PawnInfo("abc", 4, 5, "gob", "Goblin", "Enemy", false, false, []));
+        Check(h.PawnSection.Title == "init" && built.Single().Text == "Goblin at 4", "addon ui: a pawn menu section, built for the pawn");
+        Check(!m.Enable(E("badkind")) && E("badkind").Error!.StartsWith("a.lua:3:") && E("badkind").Error!.Contains("no kind \"nope\"") && E("badkind").Error!.Contains("button"),
+            $"addon ui: an unknown kind is an error at its line, listing the kinds ({E("badkind").Error})");
+        Check(!m.Enable(E("nolabel")) && E("nolabel").Error!.Contains("label"), $"addon ui: a bar button needs a label ({E("nolabel").Error})");
+        Check(!m.Enable(E("dupkey")) && E("dupkey").Error!.Contains("\"a\""), $"addon ui: two settings with one key are refused ({E("dupkey").Error})");
+        Check(!m.Enable(E("badfield")) && E("badfield").Error!.Contains("on_click must be a function"), $"addon ui: a field of the wrong type says which ({E("badfield").Error})");
+        Check(m.Enable(E("badbuild")), "addon ui: (a pawn section that builds wrong starts)");
+        bool threw = false;
+        try { hosts["badbuild"].PawnSection!.Build(new DungeonMapper.PluginSupport.PawnInfo("a", 0, 0, "", "", "", false, false, [])); }
+        catch (DungeonMapper.PluginSupport.AddonException ex) { threw = ex.Message.Contains("zzz"); }
+        Check(threw, "addon ui: a pawn section that builds wrong is the addon's error");
+        foreach (var id in new[] { "schema", "badkind", "nolabel", "dupkey", "badfield", "badbuild" }) Directory.Delete(Path.Combine(root, id), true);
+
+        // in the app: the demo addon and one whose button fails
+        foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "ui-demo")))
+        {
+            Directory.CreateDirectory(Path.Combine(root, "ui-demo"));
+            File.Copy(f, Path.Combine(root, "ui-demo", Path.GetFileName(f)));
+        }
+        Addon("boom", "local dm = ...\ndm.bar.button { label = 'boom', on_click = function() error('bang') end }\ndm.panel { id = 'p', title = 'boom panel' }.show()");
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+        var w = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 };
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+        var savedPluginSettings = settings.PluginSettings;
+        settings.PluginSettings = new();
+        try
+        {
+            w.Show();
+            void Pump() { for (int i = 0; i < 3; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); } }
+            Pump();
+            T F<T>(string name) => (T)t.GetField(name, flags)!.GetValue(w)!;
+            var pm = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+            var bar = F<Avalonia.Controls.StackPanel>("PluginBar");
+            var more = F<Avalonia.Controls.Button>("PluginBarMore");
+            var panels = F<Avalonia.Controls.Panel>("AddonPanels");
+            List<(string label, bool shown)> Buttons() => ((IEnumerable<(string, bool)>)t.GetProperty("PluginBarButtons", flags)!.GetValue(w)!).ToList();
+            Avalonia.Controls.Button BarButton(string label) => bar.Children.OfType<Avalonia.Controls.Button>().First(b => b.Content as string == label);
+            void ClickIt(Avalonia.Controls.Button b) { b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent)); Pump(); }
+            IEnumerable<T2> All<T2>(Avalonia.Controls.Control c) => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(c).OfType<T2>();
+            string Status() => F<Avalonia.Controls.TextBlock>("StatusText").Text ?? "";
+
+            Check(pm.Plugins.All(p => p.State == DungeonMapper.PluginSupport.PluginState.On), "addon ui: the demo addons start in the app");
+            var labels = Buttons().Select(b => b.label).ToList();
+            Check(labels.Take(2).SequenceEqual(new[] { "boom", "ui demo" }) && labels.Count(l => l.StartsWith("extra")) == 6, $"addon ui: their buttons are on the plugin bar ({string.Join(", ", labels)})");
+            Check(Buttons().All(b => b.shown) && !more.IsVisible, "addon ui: wide enough, all show and there is no »");
+            var mapList = F<Avalonia.Controls.ComboBox>("MapList");
+            var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+            proj.Maps[0].Name = new string('x', 120);
+            t.GetMethod("RefreshMapList", flags)!.Invoke(w, null);
+            Pump();
+            Check(mapList.Bounds.Width <= 260.5 && mapList.Bounds.Width > 200, $"addon ui: a long map name keeps the map list at most 260 wide ({mapList.Bounds.Width:0})");
+            Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(mapList).OfType<Avalonia.Controls.TextBlock>()
+                    .Any(tb => tb.Text == proj.Maps[0].Name && tb.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis),
+                "addon ui: and cuts the name short with ...");
+            w.Width = 760;
+            Pump();
+            var narrow = Buttons();
+
+            Check(narrow.Any(b => !b.shown) && narrow.First().shown && more.IsVisible
+                  && narrow.SkipWhile(b => b.shown).All(b => !b.shown),
+                $"addon ui: narrow, the ones that do not fit go behind » in order ({string.Join(", ", narrow.Select(b => b.label + (b.shown ? "" : "*")))})");
+            w.Width = 1400;
+            Pump();
+            Check(Buttons().All(b => b.shown) && !more.IsVisible, "addon ui: wide again, they come back");
+
+            var demoFrame = panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-ui-demo-demo");
+            Check(!demoFrame.IsVisible, "addon ui: a panel starts hidden");
+            ClickIt(BarButton("ui demo"));
+            Check(demoFrame.IsVisible && All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "clicked 0 times"), "addon ui: its bar button shows its panel, drawn from the schema");
+            Check(BarButton("ui demo").Classes.Contains("primary"), "addon ui: the button shows it is on");
+            ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Content as string == "click"));
+            Check(All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "clicked 1 times"), "addon ui: a click in the panel redraws it");
+            ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Classes.Contains("chip") && All<Avalonia.Controls.TextBlock>(b).Any(x => x.Text == "three")));
+            Check(All<Avalonia.Controls.Button>(demoFrame).Single(b => b.Classes.Contains("chip") && b.Classes.Contains("on")) is var on && All<Avalonia.Controls.TextBlock>(on).Any(x => x.Text == "three"),
+                "addon ui: choice chips, the picked one on");
+            Check(All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "no pawns on this map"), "addon ui: a list's empty text");
+            var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+            lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
+            var udoc = proj.Maps[0].Doc;
+            var gob = new Pawn { Cell = new CellKey(2, 3), TemplateId = "gob" };
+            udoc.Pawns[gob.Cell] = gob;
+            t.GetMethod("CommitStep", flags, new[] { typeof(string), typeof(MapDocument) })!.Invoke(w, new object?[] { "add goblin", udoc });
+            Pump();
+            Check(All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "Goblin") && All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text!.StartsWith("Enemy · 2,3")),
+                "addon ui: the panel follows the map (a pawn added)");
+            Check(All<Avalonia.Controls.Border>(demoFrame).Any(b => b.Classes.Contains("row") && b.Classes.Contains("selected")), "addon ui: the list's current row is highlighted");
+            ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Content as string == "×"));
+            Check(!demoFrame.IsVisible, "addon ui: × closes the panel");
+
+            // settings
+            var pages = F<Avalonia.Controls.StackPanel>("SettingsPages");
+            var page = pages.Children.OfType<Avalonia.Controls.StackPanel>().FirstOrDefault(p => p.Tag as string == "addon-ui-demo");
+            Check(page is not null && All<Avalonia.Controls.TextBlock>(page).Any(b => b.Text == "extra bar buttons"), "addon ui: its settings category is in settings");
+            var cats = F<Avalonia.Controls.StackPanel>("SettingsCategories");
+            List<Avalonia.Controls.Border> CatRows() => cats.Children.OfType<Avalonia.Controls.Border>().ToList();
+            string CatText(Avalonia.Controls.Border r) => r.Child is Avalonia.Controls.TextBlock tb ? tb.Text ?? "" : All<Avalonia.Controls.TextBlock>(r).FirstOrDefault()?.Text ?? "";
+            int pluginsAt = CatRows().FindIndex(r => CatText(r) == "plugins");
+            Check(pluginsAt >= 0 && CatRows().Count == pluginsAt + 2 && CatText(CatRows()[pluginsAt + 1]) == "ui demo" && CatRows()[pluginsAt + 1].Margin.Left > 0,
+                $"addon ui: addon categories sit under plugins, indented ({string.Join(", ", CatRows().Select(CatText))})");
+            var catFold = All<Avalonia.Controls.Button>(cats).First(b => b.Tag as string == "plugins-fold");
+            ClickIt(catFold);
+            Check(!CatRows().Any(r => CatText(r) == "ui demo"), "addon ui: folding plugins hides them");
+            ClickIt(All<Avalonia.Controls.Button>(cats).First(b => b.Tag as string == "plugins-fold"));
+            Check(CatRows().Any(r => CatText(r) == "ui demo"), "addon ui: and unfolding brings them back");
+            var loudRow = All<Avalonia.Controls.Grid>(page!).First(g => g.Tag as string == "setting-ui-demo-loud");
+            All<Avalonia.Controls.CheckBox>(loudRow).First().IsChecked = true;
+            Pump();
+            Check(Status() == "ui demo: loud is now true" && settings.PluginSettings["ui-demo"]["loud"]!.GetValue<bool>(), $"addon ui: a setting change is kept and the addon hears it ({Status()})");
+            loudRow = All<Avalonia.Controls.Grid>(page!).First(g => g.Tag as string == "setting-ui-demo-loud");
+            Check(All<Avalonia.Controls.Button>(loudRow).Single(b => b.Content as string == "reset").IsVisible, "addon ui: a changed setting shows reset");
+            Check(settings.ExportJson().Contains("plugin_settings"), "addon ui: addon settings are exported with the rest");
+            var extraRow = All<Avalonia.Controls.Grid>(page!).First(g => g.Tag as string == "setting-ui-demo-extra");
+            var extraBox = All<Avalonia.Controls.TextBox>(extraRow).First();
+            extraBox.Text = "2";
+            extraBox.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            Pump();
+            Check(Buttons().Count(b => b.label.StartsWith("extra")) == 2, "addon ui: the addon acts on its setting (2 extra buttons)");
+            extraBox.Text = "99";
+            extraBox.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            Pump();
+            Check(extraBox.Classes.Contains("invalid") && Buttons().Count(b => b.label.StartsWith("extra")) == 2, "addon ui: a number out of its range is refused");
+            t.GetMethod("ResetSettingsCategory", flags)!.Invoke(w, new object[] { "addon-ui-demo" });
+            Pump();
+            Check(!settings.PluginSettings.ContainsKey("ui-demo") && Buttons().Count(b => b.label.StartsWith("extra")) == 6, "addon ui: reset puts its settings back to their defaults");
+
+            // pawn menu
+            t.GetMethod("ShowPawnInfo", flags)!.Invoke(w, new object[] { gob });
+            Pump();
+            var toolPanel = F<DungeonMapper.Views.ToolPanel>("ToolPanel");
+            Check(All<Avalonia.Controls.TextBlock>(toolPanel).Any(b => b.Text == "Goblin has 0 statuses"), "addon ui: its section is in the pawn menu");
+            ClickIt(All<Avalonia.Controls.Button>(toolPanel).First(b => b.Content as string == "say hi"));
+            Check(Status() == "hi Goblin", "addon ui: and its button works");
+
+            // a failing callback switches the addon off and takes its UI away
+            ClickIt(BarButton("boom"));
+            var boom = pm.Plugins.First(p => p.Id == "boom");
+            Check(boom.State == DungeonMapper.PluginSupport.PluginState.Failed && boom.Error!.Contains("bang") && !Buttons().Any(b => b.label == "boom")
+                  && !panels.Children.OfType<Avalonia.Controls.Border>().Any(b => b.Tag as string == "panel-boom-p"),
+                "addon ui: a button that errors switches its addon off, and its button and panel go");
+            // switched off: everything it added goes
+            pm.Disable(pm.Plugins.First(p => p.Id == "ui-demo"));
+            Pump();
+            Check(Buttons().Count == 0 && panels.Children.Count == 0 && !pages.Children.OfType<Avalonia.Controls.StackPanel>().Any(p => p.Tag as string == "addon-ui-demo")
+                  && !All<Avalonia.Controls.TextBlock>(toolPanel).Any(b => b.Text == "Goblin has 0 statuses") , "addon ui: switched off, its buttons, panel, settings and pawn section go");
+            pm.Enable(pm.Plugins.First(p => p.Id == "ui-demo"));
+            Pump();
+            Check(Buttons().Any(b => b.label == "ui demo"), "addon ui: switched on again, they come back");
+        }
+        catch (Exception ex) { Check(false, $"addon ui: window test failed: {(ex.InnerException ?? ex)}"); }
+        finally
+        {
+            settings.PluginSettings = savedPluginSettings;
+            w.Close();
+            DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
+        }
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
@@ -10346,4 +10569,21 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     }
     public event Action? MapChanged;
     public void Raise() => MapChanged?.Invoke();
+    public bool FindPawn(string pawnId) => PawnList.Any(p => p.Id == pawnId);
+    public Dictionary<string, DungeonMapper.PluginSupport.BarButtonSpec> Bar = new();
+    public Dictionary<string, DungeonMapper.PluginSupport.PanelSpec> Panels = new();
+    public HashSet<string> Shown = new();
+    public DungeonMapper.PluginSupport.SettingsCategorySpec? Category;
+    public DungeonMapper.PluginSupport.PawnSectionSpec? PawnSection;
+    public void SetBarButton(string key, DungeonMapper.PluginSupport.BarButtonSpec? spec) { if (spec is null) Bar.Remove(key); else Bar[key] = spec; }
+    public void SetPanel(string key, DungeonMapper.PluginSupport.PanelSpec? spec) { if (spec is null) Panels.Remove(key); else Panels[key] = spec; }
+    public void ShowPanel(string key, bool shown) { if (shown) Shown.Add(key); else Shown.Remove(key); }
+    public bool PanelShown(string key) => Shown.Contains(key);
+    public void SetSettingsCategory(DungeonMapper.PluginSupport.SettingsCategorySpec? spec) => Category = spec;
+    public Dictionary<string, System.Text.Json.Nodes.JsonNode> SettingValues = new();
+    public System.Text.Json.Nodes.JsonNode? GetSetting(string key) =>
+        SettingValues.TryGetValue(key, out var v) ? v.DeepClone() : Category?.Items.FirstOrDefault(i => i.Key == key)?.Default?.DeepClone();
+    public event Action<string, System.Text.Json.Nodes.JsonNode?>? SettingChanged;
+    public void ChangeSetting(string key, System.Text.Json.Nodes.JsonNode v) { SettingValues[key] = v; SettingChanged?.Invoke(key, v); }
+    public void SetPawnSection(DungeonMapper.PluginSupport.PawnSectionSpec? spec) => PawnSection = spec;
 }

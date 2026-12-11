@@ -18,7 +18,7 @@ public partial class MainWindow
     private void SetUiHidden(bool hidden)
     {
         _uiHidden = hidden;
-        TopChrome.IsVisible = MapStrip.IsVisible = ToolPanel.IsVisible = CombatTrackerHost.IsVisible = !hidden;
+        TopChrome.IsVisible = MapStrip.IsVisible = ToolPanel.IsVisible = CombatTrackerHost.IsVisible = AddonPanelsHost.IsVisible = !hidden;
         BtnHideUi.Content = hidden ? "show ui" : "hide ui";
         Avalonia.Controls.ToolTip.SetTip(BtnHideUi, hidden
             ? "bring back the menu, toolbar, map list and side panel"

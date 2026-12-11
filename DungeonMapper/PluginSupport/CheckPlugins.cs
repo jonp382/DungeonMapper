@@ -23,6 +23,24 @@ public static class CheckPlugins
         public System.Text.Json.Nodes.JsonObject MapData => new();
         public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject> change) => false;
         public event Action? MapChanged { add { } remove { } }
+        public bool FindPawn(string pawnId) => false;
+        // the UI is described but not drawn: what it asked for is listed
+        private readonly HashSet<string> _buttons = new();
+        public void SetBarButton(string key, BarButtonSpec? spec) { if (spec is not null && _buttons.Add(key)) Console.WriteLine($"  {p.Id} adds a plugin bar button: {spec.Label}"); }
+        private readonly HashSet<string> _shown = new();
+        public void SetPanel(string key, PanelSpec? spec) { if (spec is not null && _panels.Add(key)) Console.WriteLine($"  {p.Id} adds a panel: {spec.Title}"); }
+        private readonly HashSet<string> _panels = new();
+        public void ShowPanel(string key, bool shown) { if (shown) _shown.Add(key); else _shown.Remove(key); }
+        public bool PanelShown(string key) => _shown.Contains(key);
+        private SettingsCategorySpec? _category;
+        public void SetSettingsCategory(SettingsCategorySpec? spec)
+        {
+            _category = spec;
+            if (spec is not null) Console.WriteLine($"  {p.Id} adds settings: {spec.Title} ({spec.Items.Count(i => i.Kind != "section")} settings)");
+        }
+        public System.Text.Json.Nodes.JsonNode? GetSetting(string key) => _category?.Items.FirstOrDefault(i => i.Key == key)?.Default?.DeepClone();
+        public event Action<string, System.Text.Json.Nodes.JsonNode?>? SettingChanged { add { } remove { } }
+        public void SetPawnSection(PawnSectionSpec? spec) { if (spec is not null) Console.WriteLine($"  {p.Id} adds a pawn menu section: {spec.Title}"); }
     }
 
     public static int Run(string? folder = null)

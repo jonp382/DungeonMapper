@@ -52,4 +52,28 @@ public interface IPluginHost
     /// the open map changed (switched, loaded, edited, undone, a new copy from
     /// the DM). can come more often than the map really changes
     event Action? MapChanged;
+
+    /// centers the map on a pawn (by id); false when it is not on the open map
+    bool FindPawn(string pawnId);
+
+    // ---- the schema UI (AddonUi.cs). everything an addon adds goes when it
+    // is switched off ----
+
+    /// adds, changes (same key) or with null removes a plugin bar button
+    void SetBarButton(string key, BarButtonSpec? spec);
+
+    /// adds, changes (same key) or with null removes a panel. a new panel is hidden
+    void SetPanel(string key, PanelSpec? spec);
+    void ShowPanel(string key, bool shown);
+    bool PanelShown(string key);
+
+    /// the addon's settings category (null removes it)
+    void SetSettingsCategory(SettingsCategorySpec? spec);
+    /// a setting's value, or its default
+    JsonNode? GetSetting(string key);
+    /// a setting changed in settings (key, new value)
+    event Action<string, JsonNode?>? SettingChanged;
+
+    /// the addon's section in the pawn menu (null removes it)
+    void SetPawnSection(PawnSectionSpec? spec);
 }

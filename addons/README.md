@@ -1,0 +1,107 @@
+# DungeonMapper addons
+
+An addon is a folder in the `plugins` folder next to DungeonMapper. It holds a
+`plugin.json` and Lua code. Turn it on and off in settings → plugins. To run
+an edited addon, switch it off and on again; no restart is needed.
+
+`ui-demo/` uses every piece of the addon UI. Start from it.
+
+## plugin.json
+
+```json
+{ "id": "my-addon", "name": "my addon", "version": "1.0.0", "api": "1.0", "main": "main.lua", "author": "you" }
+```
+
+- `id`: lowercase letters, digits and dashes, up to 40 characters, unique.
+- `api`: the addon API it was written for. The app runs the same major
+  version, with a minor version up to its own.
+- `main`: the Lua file that runs when the addon starts.
+
+## The sandbox
+
+Addons run Lua 5.2 (LuaCSharp) with only the `string`, `table` and `math`
+libraries and the basic functions. They have no `io`, `os`, `require`, `load`
+or `debug`: no files, no network, nothing outside the API. `print` writes to
+the status bar.
+
+A call into an addon has a time limit: 2 s at start, 0.5 s per event or
+click. If it runs past that, or errors, the addon is switched off. Settings →
+plugins shows the error with its file and line.
+
+## The API
+
+The main file gets the API as `...`:
+
+```lua
+local dm = ...
+```
+
+| | |
+|---|---|
+| `dm.api_version`, `dm.app_version` | strings |
+| `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
+| `dm.is_dm()` | false while joined as a player |
+| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `stop()` |
+| `dm.map.name()` | the open map's name |
+| `dm.map.pawns()` | a list of `{ id, x, y, template, name, side, hero, hidden, statuses }` |
+| `dm.map.find_pawn(id)` | centers the map on it |
+| `dm.map.data()` | a copy of this addon's data in the open map |
+| `dm.map.edit(step, fn(data))` | changes it as one undo step named `step`; false for players |
+
+### Map data
+
+Map data is saved in the map file under the addon's id, and the map keeps it
+even when the addon is not installed. Players get a copy with two things
+removed:
+
+- the `dm` key, at the top and in each pawn's entry
+- entries in `pawns` (keyed by pawn id) for pawns they can't see
+
+Data must be saveable: tables, strings, numbers and booleans. Functions and
+tables that hold themselves can't be saved.
+
+### UI
+
+The app draws everything in its own style. You describe what you want, and
+you redraw by calling `set` again.
+
+```lua
+local b = dm.bar.button { id = "x", label = "turns", tip = "...", active = false, on_click = fn }
+b.set { label = "round 2", active = true }   b.remove()
+
+local p = dm.panel { id = "turns", title = "turns", width = 260 }
+p.set { ...pieces... }   p.show()   p.hide()   p.toggle()   p.shown()   p.title("t")   p.remove()
+
+dm.settings.category { title = "my addon",
+  { kind = "section", label = "looks" },
+  { kind = "toggle", key = "glow", label = "glow", hint = "tooltip", default = true },
+  { kind = "number", key = "n", label = "n", default = 3, min = 1, max = 10 },
+  { kind = "choice", key = "c", label = "c", options = { "a", "b" }, default = "a" },
+  { kind = "color",  key = "col", label = "color", default = "#ffb020" },
+  { kind = "text",   key = "t", label = "name", default = "" },
+}
+dm.settings.get("glow")
+
+dm.pawn_menu.section { title = "my addon", build = function(pawn) return { ...pieces... } end }
+```
+
+Bar buttons sit next to the map list. The ones that don't fit go behind ».
+Settings categories appear under plugins in settings.
+
+Pieces, for `panel.set` and pawn menu sections:
+
+| kind | fields |
+|---|---|
+| `text` | `text`, `style` (`body`, `muted`, `strong`, `label`, `refusal`, `hint`) |
+| `section` | `title`, `description` |
+| `button` | `label`, `style` (`primary`, `danger`, `quiet`), `enabled`, `on_click` |
+| `row` | pieces side by side, as the row's list items |
+| `toggle` | `label`, `value`, `on_change(bool)` |
+| `number` | `label`, `value`, `min`, `max`, `on_change(n)` (runs on enter or leaving the box) |
+| `textbox` | `label`, `value`, `placeholder`, `on_change(text)` |
+| `choice` | `label`, `options`, `value`, `on_change(option)` |
+| `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
+| `divider` | |
+
+Every piece can also have a `tip`. Handle methods work with `.` or `:`.
+Everything an addon adds goes away when it is switched off.
