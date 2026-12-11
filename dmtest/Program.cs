@@ -8168,6 +8168,18 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(reply is { Tag: "v1.7.0", Notes: "notes here" } && reply.PageUrl == "https://github.com/jonp382/DungeonMapper/releases/tag/v1.7.0",
         "update check: the reply gives the tag and notes; the link is the release page, never the reply's own url or a download");
     Check(UpdateCheck.ParseReply("{\"tag_name\":\"nightly\"}") is null && UpdateCheck.ParseReply("[]") is null, "update check: a reply without a version tag is not used");
+    // the releases list (plugins get their own releases in this repo, user Dec 11)
+    var list = UpdateCheck.ParseList("""
+        [{"tag_name":"combat-v9.0.0","body":"plugin"},
+         {"tag_name":"v1.8.0","draft":true},
+         {"tag_name":"v1.9.0-beta","prerelease":true},
+         {"tag_name":"v1.6.10","body":"core"},
+         {"tag_name":"v1.6.9"}]
+        """);
+    Check(list is { Tag: "v1.6.10", Notes: "core" }, "update check: the newest app release by version, skipping plugins, drafts and pre-releases");
+    Check(UpdateCheck.ParseList("[]") is null && UpdateCheck.ParseList("[{\"tag_name\":\"combat-v1.0.0\"}]") is null && UpdateCheck.ParseList("{}") is null,
+        "update check: no app release in the list is none");
+    Check(!UpdateCheck.ReleasesApi.Contains("/latest"), "update check: asks for the list, not GitHub's latest (which may be a plugin)");
     Check(AppSettings.Default().CheckUpdatesOnStart, "update check: the startup check is on by default");
 
     var t = typeof(DungeonMapper.Views.MainWindow);

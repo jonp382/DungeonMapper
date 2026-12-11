@@ -14,7 +14,7 @@
        rather than the sdk's 1.0.0. the sdk still appends +<commit>. no git,
        or no tag: the default stays -->
   <Target Name="GitVersion" BeforeTargets="AddSourceRevisionToInformationalVersion;GetAssemblyAttributes" Condition="'$(DmVersionGiven)' != 'true'">
-    <Exec Command="git describe --tags --abbrev=0" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" ContinueOnError="true">
+    <Exec Command="git describe --tags --match &quot;v*&quot; --abbrev=0" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" ContinueOnError="true">
       <Output TaskParameter="ConsoleOutput" PropertyName="DmGitTag" />
       <Output TaskParameter="ExitCode" PropertyName="DmGitExit" />
     </Exec>

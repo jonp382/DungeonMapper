@@ -3,7 +3,8 @@ name: Release
 on:
   push:
     tags:
-      - '*'
+      # core releases only: plugins get their own tags (combat-v1.2.0) and workflows
+      - 'v*'
 
 permissions:
   contents: write
@@ -75,7 +76,7 @@ jobs:
               git tag -l --format='%(contents)' "$tag"
               echo
             fi
-            prev=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
+            prev=$(git describe --tags --match 'v*' --abbrev=0 "$tag^" 2>/dev/null || true)
             if [ -n "$prev" ]; then
               echo "## Changes since $prev"
               range="$prev..$tag"

@@ -14,7 +14,9 @@ namespace DungeonMapper.Models;
 public static class UpdateCheck
 {
     public const string Owner = "jonp382", Repo = "DungeonMapper";
-    public const string LatestApi = $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest";
+    /// the repo's releases, newest first. not releases/latest: a plugin's
+    /// release (combat-v1.2.0) can be the newest, and it is not the app's
+    public const string ReleasesApi = $"https://api.github.com/repos/{Owner}/{Repo}/releases?per_page=100";
 
     /// what the latest release says, or why it could not be read
     public sealed record Latest(string Tag, string PageUrl, string Notes);
@@ -46,11 +48,15 @@ public static class UpdateCheck
     public static string? ReleasePage(string tag) =>
         TagShape.IsMatch(tag) ? $"https://github.com/{Owner}/{Repo}/releases/tag/{Uri.EscapeDataString(tag)}" : null;
 
-    /// reads the API's reply. null when it has no usable tag
+    /// reads one release from the API. null when it has no usable tag
     public static Latest? ParseReply(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
+        return ParseRelease(doc.RootElement);
+    }
+
+    private static Latest? ParseRelease(JsonElement root)
+    {
         if (root.ValueKind != JsonValueKind.Object) return null;
         if (!root.TryGetProperty("tag_name", out var t) || t.ValueKind != JsonValueKind.String) return null;
         var tag = t.GetString() ?? "";
@@ -59,13 +65,34 @@ public static class UpdateCheck
         return new Latest(tag, page, notes.Trim());
     }
 
-    /// asks GitHub for the latest release (not drafts or pre-releases). the
+    private static bool Flag(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// reads the releases list: the app's newest release by version. drafts,
+    /// pre-releases and tags that are not versions (plugins) are skipped.
+    /// null when there is none
+    public static Latest? ParseList(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+        Latest? best = null;
+        foreach (var r in doc.RootElement.EnumerateArray())
+        {
+            if (Flag(r, "draft") || Flag(r, "prerelease")) continue;
+            if (ParseRelease(r) is not { } rel || Parse(rel.Tag) is not { } v) continue;
+            if (best is null || v > Parse(best.Tag)) best = rel;
+        }
+        return best;
+    }
+
+    /// asks GitHub for the app's latest release (not drafts, pre-releases or
+    /// plugins). the
     /// request carries a generic user agent and nothing about the user or
     /// their campaign. throws on no connection, a timeout or a bad reply
     public static async Task<Latest> FetchAsync(CancellationToken ct = default)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        using var req = new HttpRequestMessage(HttpMethod.Get, LatestApi);
+        using var req = new HttpRequestMessage(HttpMethod.Get, ReleasesApi);
         req.Headers.UserAgent.ParseAdd("DungeonMapper-update-check");
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
@@ -73,6 +100,6 @@ public static class UpdateCheck
         if ((int)res.StatusCode == 403 || (int)res.StatusCode == 429) throw new InvalidOperationException("GitHub is limiting checks right now, try again later");
         res.EnsureSuccessStatusCode();
         var json = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return ParseReply(json) ?? throw new InvalidOperationException("the latest release has no version tag");
+        return ParseList(json) ?? throw new InvalidOperationException("no releases found");
     }
 }
