@@ -47,6 +47,7 @@ local dm = ...
 | `dm.api_version`, `dm.app_version` | strings |
 | `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
 | `dm.is_dm()` | false while joined as a player |
+| `dm.today()` | the date on this computer, like `"2026-12-12"` |
 | `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `stop()` |
 | `dm.provide{name = fn, ...}` | functions other addons may call (names like `max_hp`) |
 | `dm.addon(id)` | another addon's provided functions, or nil when it is off. Only addons named in `requires` or `optional` |

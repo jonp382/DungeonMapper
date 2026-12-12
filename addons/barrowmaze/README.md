@@ -10,3 +10,13 @@ shows a character's hp from the sheet.
 - A campaign's current state (characters, things, logs) is imported from a
   file made with `python3 tools/barrowmaze_xlsm.py state Barrowmaze.xlsm barrowmaze-import.json`
   (the DM's barrowmaze button, then "import from the workbook").
+
+The barrowmaze button opens the campaign's parts:
+
+- **bank**: everyone's loot is sold when the DM banks the session. Followers
+  take their share as XP (each follower's share against the player shares, a
+  number the DM sets); the rest is split between the player characters at the
+  table. Players type their own spending (spent, frivolous, to the group pot).
+- **loot log**: what was sold, and when.
+- **calendar**: the in-game days; "new day" counts everyone's days on.
+- **grave**: the DM sends a character here from its sheet.

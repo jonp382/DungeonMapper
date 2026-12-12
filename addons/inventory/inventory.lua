@@ -338,6 +338,32 @@ dm.provide {
   give = function(key, id, to, qty) return change("give", key, { id = id, to = to, qty = qty }) end,
   -- the DM: many heroes' things at once, one step (an import).
   -- holders: { [type id] = { items = { { name, qty, group, weight, cost, note } }, money = {} } }
+  -- every item in a group of these pawn types' things, taken away as one
+  -- undo step (the DM's), with each one's weight and value: { type_id, name,
+  -- qty, weight, cost } (weight and cost for all of them, not each)
+  take_group = function(type_ids, group, step)
+    if not dm.is_dm() then return nil end
+    local taken = {}
+    for _, type_id in ipairs(type_ids) do
+      local h = holder("t:" .. type_id)
+      for _, it in ipairs(h and h.items or {}) do
+        if it.group == group then
+          taken[#taken + 1] = { type_id = type_id, id = it.id, name = it.name, qty = it.qty, weight = it.qty * it.weight, cost = it.qty * it.cost }
+        end
+      end
+    end
+    if #taken == 0 then return taken end
+    dm.campaign.edit(step or ("take the " .. group), function(c)
+      for _, t in ipairs(taken) do
+        local s = (c.holders and c.holders["t:" .. t.type_id]) or (c.dm and c.dm.holders and c.dm.holders["t:" .. t.type_id])
+        if s and s.items then
+          for i = #s.items, 1, -1 do if s.items[i].id == t.id then table.remove(s.items, i) end end
+        end
+      end
+    end)
+    for _, t in ipairs(taken) do t.id = nil end
+    return taken
+  end,
   import = function(holders, step)
     if not dm.is_dm() then return false end
     dm.campaign.edit(step or "import inventories", function(c)

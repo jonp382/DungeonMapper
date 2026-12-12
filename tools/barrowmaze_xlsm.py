@@ -296,7 +296,7 @@ def state(book):
     while (head["Name"], r) in grave:
         def g(k):
             return grave.get((head[k], r), "")
-        out["grave"].append({"player": text(g("Player")), "name": text(g("Name")), "level": num(g("LVL")), "class": text(g("Class")),
+        out["grave"].append({"name": text(g("Name")), "level": num(g("LVL")), "class": text(g("Class")),
                              "race": text(g("Race")), "days": num(g("Days Lived")), "death_day": num(g("Death Day")),
                              "cause": text(g("Cause of Death")), "method": text(g("Method of Death")), "hp": num(g("HP")),
                              "stats": {s: num(g(s.upper())) for s in STATS}})
@@ -308,18 +308,20 @@ def state(book):
         label = text(cal.get((1, r)))
         if label:
             rows[label] = r
+    # the rows under the players' names: only what is in them (the characters) is kept, never the names
     people = [label for label, r in rows.items() if r >= 6 and label not in ("Followers", "Other Notes")]
     follower_rows = [r for r in range(rows.get("Followers", 0), rows.get("Other Notes", 0)) if rows.get("Followers")]
     note_rows = range(rows.get("Other Notes", 99), 40)
     c = 2
     while (c, rows["Date"]) in cal:
-        day = {"day": num(cal.get((c, rows["Date"]))), "irl": excel_date(cal.get((c, rows.get("IRL Date", 0)))) if cal.get((c, rows.get("IRL Date", 0))) else "",
+        # the in-game date, an Excel date number (883 is Jun 1); the real date is not kept
+        day = {"day": num(cal.get((c, rows["Date"]))),
                "ended": num(cal.get((c, rows.get("Day Ended", 0))), 0) not in (0, None),
-               "lodging": text(cal.get((c, rows.get("Lodging", 0)))), "players": {}, "followers": [], "notes": []}
+               "lodging": text(cal.get((c, rows.get("Lodging", 0)))), "characters": [], "followers": [], "notes": []}
         for who in people:
             v = text(cal.get((c, rows[who])))
             if v:
-                day["players"][who] = v
+                day["characters"].append(v)
         for fr in follower_rows:
             v = text(cal.get((c, fr)))
             if v:
@@ -331,7 +333,7 @@ def state(book):
         out["calendar"].append(day)
         c += 1
     # the days set up ahead with nothing on them yet
-    while out["calendar"] and not (out["calendar"][-1]["irl"] or out["calendar"][-1]["players"] or out["calendar"][-1]["followers"]
+    while out["calendar"] and not (out["calendar"][-1]["characters"] or out["calendar"][-1]["followers"]
                                    or out["calendar"][-1]["notes"] or out["calendar"][-1]["lodging"]):
         out["calendar"].pop()
     return out

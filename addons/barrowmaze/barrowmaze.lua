@@ -8,14 +8,22 @@
 -- the import of the workbook's state.
 --
 -- campaign data:
---   characters[type id] = { class, xp, hp, max_hp, follower, share, player,
+--   characters[type id] = { class, xp, hp, max_hp, follower, share,
 --     stats = { str, dex, con, int, wis, cha }, skills = { { name, add, to } },
 --     spells = { { name, lost } }, bio = { race, alignment, deity, age, height,
 --     background, occupation, languages = { } }, note }
 --     (every type is Player here: followers too, so the players see them)
---   bank, found, loot_log, grave, calendar: the rest of the workbook (kept
---     from the import for the banking, grave and calendar parts to come)
--- a character's things are the inventory addon's (gear, kept loot, gp).
+--     reserve (banked gp), present (at the table, for the bank), spent,
+--     frivolous, to_group (this session's spending, until the DM banks)
+--   player_shares: how many player characters the loot is split against
+--     (the workbook's 3); group_pot: the party's pot
+--   loot_log = { { date, day, name, weight, cost, who } }: loot sold at banking
+--   grave = { { name, level, class, race, days, death_day, cause, method, hp, stats } }
+--   calendar = { { day, ended, lodging, characters = { "Ana Day 3" }, followers = { }, notes = { } } }
+--     (no player names: only the characters)
+--     day: the in-game date as the workbook keeps it, an Excel date number
+--     (883 is Sun Jun 1); the latest day is the last one ended
+-- a character's things are the inventory addon's (equipped, gear, loot, gp).
 local dm = ...
 local inv = dm.addon("inventory")
 local equip = dm.addon("equipment")
@@ -155,7 +163,7 @@ end
 
 -- what can be changed, and the kind of value it takes
 local FIELDS = {
-  hp = "number", max_hp = "number", xp = "number", class = "string", note = "string", player = "string",
+  hp = "number", max_hp = "number", xp = "number", class = "string", note = "string",
   follower = "boolean", share = "number",
   ["stats.str"] = "number", ["stats.dex"] = "number", ["stats.con"] = "number",
   ["stats.int"] = "number", ["stats.wis"] = "number", ["stats.cha"] = "number",
@@ -163,7 +171,9 @@ local FIELDS = {
   ["bio.height"] = "string", ["bio.background"] = "string", ["bio.occupation"] = "string", ["bio.languages"] = "table",
   skills = "table", spells = "table",
 }
-local DM_ONLY = { follower = true, share = true }
+FIELDS.reserve = "number"; FIELDS.present = "boolean"
+FIELDS.spent = "number"; FIELDS.frivolous = "number"; FIELDS.to_group = "number"
+local DM_ONLY = { follower = true, share = true, reserve = true, present = true }
 
 local function clean_list(v, fields)
   local out = {}
@@ -193,6 +203,7 @@ local function apply_set(type_id, field, value, who)
   end
   if kind == "number" then
     value = math.floor(value * 100 + 0.5) / 100
+    if field ~= "reserve" and field ~= "xp" then value = math.max(0, value) end
     if field == "hp" then value = math.max(0, math.min(value, (character(type_id) or {}).max_hp or value)) end
   end
   local shown = kind == "table" and "" or (" " .. tostring(value))
@@ -287,6 +298,7 @@ local function left_column(type_id, c, n)
       field_box(type_id, "xp", c.xp or 0, "xp", { relative = true, tip = n.next_xp and ("level " .. (n.level + 1) .. " at " .. fmt(n.next_xp)) or nil }),
       field_box(type_id, "class", c.class or "", "class", { suggestions = CLASS_NAMES }) },
     { kind = "text", text = n.next_xp and ("next level at " .. fmt(n.next_xp) .. " xp") or (n.level > 0 and "top level" or "no level (no class)"), style = "muted" },
+    { kind = "text", text = c.follower and ("follower · share " .. fmt(c.share or 0.5)) or ("in the bank: " .. fmt(c.reserve or 0) .. " gp"), style = "muted" },
     { kind = "section", title = "defense and attacks" },
     { kind = "row", stat_text("AC", n.ac, "worn armour's mods + DEX mod (up to the lowest Dex Cap) + skills to AC"),
       stat_text("melee", signed(n.melee), "STR mod + skills to Melee and Attack"),
@@ -314,6 +326,95 @@ local function left_column(type_id, c, n)
     stat_text("speed", n.speed .. "'") }
   items[#items + 1] = { kind = "text", text = "this speed from " .. fmt(n.band[1]) .. (n.band[2] and (" to under " .. fmt(n.band[2])) or " up") .. " lb", style = "muted" }
   return items
+end
+
+-- ---- the calendar's days, and the grave ----
+
+local bury_forms = {}
+local bury
+
+local function calendar() return dm.campaign.data().calendar or {} end
+
+-- an in-game date (an Excel date number) as "Sun Jun 1"
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+local function idiv(a, b) return math.floor(a / b) end
+local function date_of(serial)
+  if type(serial) ~= "number" then return "?" end
+  -- days since 1970-01-01, then the civil date (Howard Hinnant's days_from_civil, backwards)
+  local z = serial - 25569 + 719468
+  local era = idiv((z >= 0 and z or z - 146096), 146097)
+  local doe = z - era * 146097
+  local yoe = idiv((doe - idiv(doe, 1460) + idiv(doe, 36524) - idiv(doe, 146096)), 365)
+  local doy = doe - (365 * yoe + idiv(yoe, 4) - idiv(yoe, 100))
+  local mp = idiv((5 * doy + 2), 153)
+  local d = doy - idiv((153 * mp + 2), 5) + 1
+  local m = mp < 10 and mp + 3 or mp - 9
+  return WEEKDAYS[(serial + 6) % 7 + 1] .. " " .. MONTHS[m] .. " " .. d
+end
+
+-- "Jun 1" (any year: the workbook's is 1902) as a date number
+local function serial_of(text)
+  local mon, d = tostring(text):match("^%s*(%a%a%a)%a*%.?%s+(%d+)%s*$")
+  if not mon then return nil end
+  local m
+  for i, name in ipairs(MONTHS) do if name:lower() == mon:lower() then m = i end end
+  if not m then return nil end
+  local y = m <= 2 and 1901 or 1902
+  local mm = m <= 2 and m + 9 or m - 3
+  local era = idiv(y, 400)
+  local yoe = y - era * 400
+  local doy = idiv((153 * mm + 2), 5) + tonumber(d) - 1
+  local doe = yoe * 365 + idiv(yoe, 4) - idiv(yoe, 100) + doy
+  return era * 146097 + doe - 719468 + 25569
+end
+
+-- the latest day: the last one ended (its index and date number)
+local function latest()
+  local days, at = calendar(), nil
+  for i, day in ipairs(days) do if day.ended then at = i end end
+  return at, at and days[at].day or nil
+end
+local function current_day() local _, day = latest(); return day end
+
+-- the campaign's day count (the grave's "death day": 1 is the first day)
+local function day_count(serial)
+  local first = calendar()[1]
+  return (first and type(first.day) == "number" and type(serial) == "number") and (serial - first.day + 1) or nil
+end
+
+-- the most days a character's calendar entries count ("Ana Day 3")
+local function days_lived(names)
+  local most = 0
+  for _, day in ipairs(calendar()) do
+    local texts = {}
+    for _, v in ipairs(day.characters or {}) do texts[#texts + 1] = v end
+    for _, v in ipairs(day.followers or {}) do texts[#texts + 1] = v end
+    for _, v in ipairs(texts) do
+      local who, n = tostring(v):match("^(.-) Day (%d+)$")
+      if who then
+        for _, name in ipairs(names) do
+          local first = (name or ""):match("^(%S+)")
+          if first and who:lower():sub(1, #first) == first:lower() then most = math.max(most, tonumber(n)) end
+        end
+      end
+    end
+  end
+  return most
+end
+
+bury = function(type_id, cause, method)
+  local c = character(type_id)
+  if not c or not dm.is_dm() then return end
+  local name = name_of(type_id)
+  local entry = { name = name, level = level_of(c), class = c.class, race = c.bio and c.bio.race or "",
+    days = days_lived({ name, c.sheet_name }), death_day = day_count(current_day()), cause = cause, method = method, hp = c.max_hp, stats = c.stats }
+  dm.campaign.edit(name .. " goes to the grave", function(d)
+    d.grave = d.grave or {}
+    d.grave[#d.grave + 1] = entry
+    d.characters[type_id] = nil
+  end)
+  dm.status(name .. " goes to the grave", "info")
 end
 
 local function right_column(type_id, c, n)
@@ -404,6 +505,13 @@ local function right_column(type_id, c, n)
     items[#items + 1] = { kind = "row",
       { kind = "toggle", label = "follower", value = c.follower == true, on_change = function(v) report(set(type_id, "follower", v)) end },
       field_box(type_id, "share", c.share or 0.5, "share", { tip = "a follower's share of the loot, against each player character's 1 (0.5 in the workbook)" }) }
+    local f = bury_forms[type_id] or {}
+    bury_forms[type_id] = f
+    items[#items + 1] = { kind = "row",
+      { kind = "textbox", label = "killed by", value = f.cause or "", placeholder = "Giant Toad", on_change = function(v) f.cause = v end },
+      { kind = "textbox", label = "how", value = f.method or "", placeholder = "Eaten", on_change = function(v) f.method = v end } }
+    items[#items + 1] = { kind = "button", label = "to the grave", style = "danger", tip = "the character goes to the grave (its pawn type and things stay)",
+      on_click = function() bury(type_id, f.cause or "", f.method or ""); bury_forms[type_id] = nil end }
   end
   return items
 end
@@ -512,10 +620,20 @@ local function apply_import()
       holders[type_id] = { items = ch.items, money = { gp = ch.gp or 0 } }
     end
   end
+  -- the bank's reserves are under the workbook's short names (a first name)
+  for who, gp in pairs((data.bank or {}).reserve or {}) do
+    local best, bestd = nil, 3
+    for id, c in pairs(chars) do
+      local s, w = simple(c.sheet_name), simple(who)
+      local dist = s:sub(1, #w) == w and 0 or distance(w, s)
+      if dist < bestd then best, bestd = id, dist end
+    end
+    if best then chars[best].reserve = gp end
+  end
   dm.campaign.edit("import the Barrowmaze workbook", function(d)
     d.characters = d.characters or {}
     for id, c in pairs(chars) do d.characters[id] = c end
-    d.bank = data.bank
+    d.group_pot = (data.bank or {}).group_pot or d.group_pot
     d.found = data.found
     d.loot_log = data.loot_log
     d.grave = data.grave
@@ -525,13 +643,22 @@ local function apply_import()
   inv.import(holders, "import the Barrowmaze inventories")
   local n = 0
   for _ in pairs(chars) do n = n + 1 end
-  dm.status("imported " .. n .. " characters, the loot log, grave and calendar", "success")
+  dm.status("imported " .. n .. " characters, the bank, the loot log, grave and calendar", "success")
   pending = nil
 end
 
+local open_part -- the bank, calendar, loot log or grave (below)
+
 local function draw_import()
   if not import_panel then return end
+  local hub = { kind = "row",
+    { kind = "button", label = "bank", on_click = function() open_part("bank") end },
+    { kind = "button", label = "calendar", on_click = function() open_part("calendar") end },
+    { kind = "button", label = "loot log", on_click = function() open_part("log") end },
+    { kind = "button", label = "grave", on_click = function() open_part("grave") end } }
+  if not dm.is_dm() then import_panel.set { hub }; return end
   local items = {
+    hub,
     { kind = "section", title = "the workbook", description = "make the import file with tools/barrowmaze_xlsm.py state Barrowmaze.xlsm barrowmaze-import.json" },
     { kind = "button", label = "import from the workbook", style = "primary", on_click = function()
       dm.files.open_text { title = "the Barrowmaze import (json)", extensions = { "json" }, on_open = function(text, name)
@@ -568,9 +695,359 @@ local function draw_import()
   import_panel.set(items)
 end
 
-if dm.is_dm() then
-  import_panel = dm.panel { id = "barrowmaze", title = "barrowmaze", width = 420 }
-  dm.bar.button { id = "barrowmaze", label = "barrowmaze", tip = "the campaign: import the workbook", on_click = function()
-    import_panel.toggle(); draw_import()
-  end }
+-- ---- the bank: loot sold for gold and XP (the Party sheet's bank block and
+-- its Banking macro) ----
+
+local function round(x) return x >= 0 and math.floor(x + 0.5) or -math.floor(-x + 0.5) end
+
+-- the characters whose pawn types are here, by name
+local function party()
+  local out = {}
+  for id, c in pairs(characters()) do
+    local t = find_type(id)
+    if t then out[#out + 1] = { id = id, c = c, name = t.name } end
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
 end
+
+-- the loot is everyone's loot group. followers take share / (their shares +
+-- the player shares) of it each, as XP; the rest is split between the player
+-- characters at the table. XP = min(earned + reserve, earned + frivolous)
+local function bank_numbers()
+  local d = dm.campaign.data()
+  local b = { players = d.player_shares or 3, loot = 0, found = {}, pcs = {}, followers = {}, pot = d.group_pot or 0, ids = {} }
+  local members = party()
+  local shares, present = 0, 0
+  for _, m in ipairs(members) do
+    b.ids[#b.ids + 1] = m.id
+    local h = inv.holder(inv.key_of_type(m.id))
+    for _, it in ipairs(h and h.items or {}) do
+      if it.group == "loot" then
+        b.found[#b.found + 1] = { who = m.name, name = it.name, qty = it.qty, weight = it.qty * it.weight, cost = it.qty * it.cost }
+        b.loot = b.loot + it.qty * it.cost
+      end
+    end
+    if m.c.follower then shares = shares + (m.c.share or 0.5)
+    elseif m.c.present ~= false then present = present + 1 end
+  end
+  local whole = shares + b.players
+  b.shares = shares
+  b.merc_share = whole > 0 and b.loot * shares / whole or 0
+  b.revenue = b.loot - b.merc_share
+  for _, m in ipairs(members) do
+    local c = m.c
+    if c.follower then
+      b.followers[#b.followers + 1] = { id = m.id, name = m.name, share = c.share or 0.5,
+        xp = whole > 0 and round(b.loot * (c.share or 0.5) / whole) or 0 }
+    else
+      local here = c.present ~= false
+      local p = { id = m.id, name = m.name, present = here, reserve = c.reserve or 0,
+        spent = c.spent or 0, frivolous = c.frivolous or 0, to_group = c.to_group or 0 }
+      p.earned = (here and present > 0) and round(b.revenue / present) or 0
+      p.xp = math.min(p.earned + p.reserve, p.earned + p.frivolous)
+      p.kept = p.earned - p.spent - p.frivolous - p.to_group
+      p.total = p.kept + p.reserve
+      b.pcs[#b.pcs + 1] = p
+    end
+  end
+  return b
+end
+
+local function bank()
+  if not dm.is_dm() then return end
+  local b = bank_numbers()
+  local before = {}
+  for _, m in ipairs(party()) do before[m.id] = level_of(m.c) end
+  local today, day = dm.today(), current_day()
+  local taken = inv.take_group(b.ids, "loot", "bank the session: the loot is sold") or {}
+  local to_group = 0
+  for _, p in ipairs(b.pcs) do to_group = to_group + p.to_group end
+  dm.campaign.edit("bank the session (" .. fmt(b.loot) .. " gp of loot)", function(d)
+    for _, p in ipairs(b.pcs) do
+      local c = d.characters[p.id]
+      c.reserve = p.total
+      c.xp = (c.xp or 0) + p.xp
+      c.spent, c.frivolous, c.to_group = nil, nil, nil
+    end
+    for _, f in ipairs(b.followers) do
+      local c = d.characters[f.id]
+      c.xp = (c.xp or 0) + f.xp
+    end
+    d.group_pot = (d.group_pot or 0) + to_group
+    d.loot_log = d.loot_log or {}
+    for _, t in ipairs(taken) do
+      d.loot_log[#d.loot_log + 1] = { date = today, day = day, name = (t.qty ~= 1 and (fmt(t.qty) .. " x ") or "") .. t.name,
+        weight = t.weight, cost = t.cost, who = name_of(t.type_id) }
+    end
+  end)
+  local up = {}
+  for _, m in ipairs(party()) do
+    if level_of(m.c) > (before[m.id] or 0) then up[#up + 1] = m.name end
+  end
+  dm.status("banked " .. fmt(b.loot) .. " gp of loot" .. (#up > 0 and (". leveled up: " .. table.concat(up, ", ") .. "!") or ""), "success")
+end
+
+local panels = {}
+
+local function draw_bank()
+  local p = panels.bank
+  if not p then return end
+  local b = bank_numbers()
+  local is_dm = dm.is_dm()
+  local items = { { kind = "section", title = "found loot", description = "everyone's loot: sold when the DM banks" } }
+  local found = {}
+  for _, f in ipairs(b.found) do
+    found[#found + 1] = { text = (f.qty ~= 1 and (fmt(f.qty) .. " x ") or "") .. f.name, sub = f.who .. " · " .. fmt(f.weight) .. " lb · " .. fmt(f.cost) .. " gp" }
+  end
+  items[#items + 1] = { kind = "list", items = found, empty = "no loot (put found valuables in a character's loot)" }
+  items[#items + 1] = { kind = "text", text = "loot worth " .. fmt(b.loot) .. " gp", style = "strong" }
+
+  items[#items + 1] = { kind = "section", title = "shares", description = "each player character's share is 1, each follower's its own" }
+  if is_dm then
+    items[#items + 1] = { kind = "number", label = "player shares", value = b.players, min = 0, max = 50,
+      tip = "how many player characters the loot is split against (3 in the workbook)",
+      on_change = function(v) dm.campaign.edit("player shares " .. fmt(v), function(d) d.player_shares = v end) end }
+  else
+    items[#items + 1] = { kind = "text", text = "player shares " .. fmt(b.players) }
+  end
+  local fl = {}
+  for _, f in ipairs(b.followers) do
+    local right = is_dm and { { kind = "number", value = f.share, min = 0, max = 10, tip = "this follower's share",
+      on_change = function(v) report(set(f.id, "share", v)) end } } or nil
+    fl[#fl + 1] = { text = f.name, sub = "share " .. fmt(f.share) .. " · +" .. fmt(f.xp) .. " xp", right = right }
+  end
+  items[#items + 1] = { kind = "list", items = fl, empty = "no followers" }
+  items[#items + 1] = { kind = "text", text = "followers take " .. fmt(round(b.merc_share)) .. " gp (as XP) · the rest is " .. fmt(round(b.revenue)) .. " gp", style = "muted" }
+
+  items[#items + 1] = { kind = "section", title = "player characters", description = "XP = earned + frivolous spending, at most earned + reserve" }
+  for _, pc in ipairs(b.pcs) do
+    local can = editable(pc.id)
+    local row = { kind = "row" }
+    if is_dm then
+      row[#row + 1] = { kind = "toggle", label = "here", value = pc.present, tip = "at the table this session: shares the loot",
+        on_change = function(v) report(set(pc.id, "present", v)) end }
+    end
+    for _, f in ipairs({ { "spent", "spent" }, { "frivolous", "frivolous" }, { "to_group", "to group" } }) do
+      if can then
+        row[#row + 1] = { kind = "number", label = f[2], value = pc[f[1]], min = 0, max = 99999999, relative = true,
+          on_change = function(v) report(set(pc.id, f[1], v)) end }
+      else
+        row[#row + 1] = { kind = "text", text = f[2] .. " " .. fmt(pc[f[1]]) }
+      end
+    end
+    items[#items + 1] = { kind = "text", text = pc.name .. (pc.present and "" or " (away)"), style = "strong" }
+    items[#items + 1] = row
+    items[#items + 1] = { kind = "text", text = "earns " .. fmt(pc.earned) .. " · bank " .. fmt(pc.reserve) .. " · +" .. fmt(pc.xp) .. " xp · keeps "
+      .. fmt(pc.kept) .. " · bank after " .. fmt(pc.total), style = pc.total < 0 and "warning" or "muted" }
+  end
+
+  items[#items + 1] = { kind = "section", title = "group pot" }
+  if is_dm then
+    items[#items + 1] = { kind = "number", label = "gp", value = b.pot, min = 0, max = 99999999, relative = true,
+      on_change = function(v) dm.campaign.edit("group pot " .. fmt(v), function(d) d.group_pot = v end) end }
+    items[#items + 1] = { kind = "divider" }
+    items[#items + 1] = { kind = "button", label = "bank the session", style = "primary", on_click = bank }
+    items[#items + 1] = { kind = "text", text = "XP and banks change, spending clears, to group goes in the pot, the loot is sold into the loot log. undo takes it back (two steps)", style = "hint" }
+  else
+    items[#items + 1] = { kind = "text", text = fmt(b.pot) .. " gp" }
+  end
+  p.set(items)
+end
+
+local log_all = false
+local function draw_log()
+  local p = panels.log
+  if not p then return end
+  local log = dm.campaign.data().loot_log or {}
+  local total = 0
+  for _, e in ipairs(log) do total = total + (e.cost or 0) end
+  local items = { { kind = "text", text = #log .. " sold · worth " .. fmt(total) .. " gp", style = "strong" } }
+  local list = {}
+  local first = log_all and 1 or math.max(1, #log - 49)
+  for i = #log, first, -1 do
+    local e = log[i]
+    list[#list + 1] = { text = e.name or "?", sub = (e.day and date_of(e.day) or (e.date or "")) .. (e.who and (" · " .. e.who) or "")
+      .. " · " .. fmt(e.weight or 0) .. " lb · " .. fmt(e.cost or 0) .. " gp",
+      right = dm.is_dm() and { { kind = "button", label = "remove", style = "quiet", on_click = function()
+        dm.campaign.edit("loot log: remove " .. (e.name or "?"), function(d) table.remove(d.loot_log, i) end)
+      end } } or nil }
+  end
+  items[#items + 1] = { kind = "list", items = list, empty = "nothing sold yet" }
+  if first > 1 then items[#items + 1] = { kind = "button", label = "show all " .. #log, style = "quiet", on_click = function() log_all = true; draw_log() end } end
+  p.set(items)
+end
+
+local function draw_grave()
+  local p = panels.grave
+  if not p then return end
+  local grave = dm.campaign.data().grave or {}
+  local list = {}
+  for i = #grave, 1, -1 do
+    local g = grave[i]
+    local lv = (g.level and g.level > 0) and (" " .. g.level) or ""
+    list[#list + 1] = { text = (g.name or "?") .. " · " .. ((g.race or "") ~= "" and (g.race .. " ") or "") .. (g.class or "") .. lv,
+      sub = ((g.method or "") ~= "" and g.method or "died") .. ((g.cause or "") ~= "" and (" (" .. g.cause .. ")") or "")
+        .. (g.death_day and (" · day " .. g.death_day .. ((calendar()[1] and type(calendar()[1].day) == "number") and (", " .. date_of(calendar()[1].day + g.death_day - 1)) or "")) or "") .. ((g.days or 0) > 0 and (" · lived " .. g.days .. (g.days == 1 and " day" or " days")) or ""),
+      right = dm.is_dm() and { { kind = "button", label = "remove", style = "quiet", on_click = function()
+        dm.campaign.edit("grave: remove " .. (g.name or "?"), function(d) table.remove(d.grave, i) end)
+      end } } or nil }
+  end
+  p.set { { kind = "text", text = #grave .. (#grave == 1 and " grave" or " graves"), style = "strong" },
+    { kind = "list", items = list, empty = "nobody yet" },
+    { kind = "text", text = "the DM sends a character here from its sheet", style = "hint" } }
+end
+
+-- "Ana Day 3" goes on to Day 4; "Bo Died" does not go on
+local function next_entry(s)
+  local who, n = tostring(s):match("^(.-) Day (%d+)$")
+  if who then return who .. " Day " .. (tonumber(n) + 1) end
+  if tostring(s):match("[Dd]ied$") then return nil end
+  return s
+end
+
+local cal_pick, cal_all = nil, false
+local cal_start = ""
+
+-- the DM ends the day being played (the one after the latest): it is made,
+-- if it is not there yet, with everyone's entries one day on
+local function end_day()
+  local days = calendar()
+  local at = latest() or 0
+  local prev = days[at]
+  local nxt = days[at + 1]
+  local made = not nxt
+  if made then
+    if not prev then return end
+    nxt = { day = prev.day + 1, lodging = prev.lodging or "", characters = {}, followers = {}, notes = {} }
+  end
+  -- carried over where the day has none of its own
+  local chars, followers = nil, nil
+  if prev and #(nxt.characters or {}) == 0 then
+    chars = {}
+    for _, v in ipairs(prev.characters or {}) do chars[#chars + 1] = next_entry(v) end
+  end
+  if prev and #(nxt.followers or {}) == 0 then
+    followers = {}
+    for _, v in ipairs(prev.followers or {}) do followers[#followers + 1] = next_entry(v) end
+  end
+  dm.campaign.edit(date_of(nxt.day) .. " ends", function(d)
+    d.calendar = d.calendar or {}
+    if made then d.calendar[#d.calendar + 1] = nxt end
+    local day = d.calendar[at + 1]
+    if chars then day.characters = chars end
+    if followers then day.followers = followers end
+    if (day.lodging or "") == "" and prev then day.lodging = prev.lodging end
+    day.ended = true
+  end)
+  cal_pick = nil
+end
+
+local function draw_calendar()
+  local p = panels.calendar
+  if not p then return end
+  local days = calendar()
+  local is_dm = dm.is_dm()
+  local at = latest()
+  if not cal_pick or not days[cal_pick] then cal_pick = at and math.min(at + 1, #days) or #days end
+  local items = {}
+  if #days == 0 then
+    if is_dm then
+      items[#items + 1] = { kind = "row",
+        { kind = "textbox", label = "the first day", placeholder = "Jun 1", value = cal_start, on_change = function(v) cal_start = v end },
+        { kind = "button", label = "start the calendar", style = "primary", on_click = function()
+          local serial = serial_of(cal_start)
+          if not serial then dm.status("barrowmaze: type the first day as a month and a day, like Jun 1", "warning"); return end
+          dm.campaign.edit("the calendar starts " .. date_of(serial), function(d)
+            d.calendar = { { day = serial, ended = false, lodging = "", characters = {}, followers = {}, notes = {} } }
+          end)
+        end } }
+    else
+      items[#items + 1] = { kind = "text", text = "no days yet", style = "muted" }
+    end
+    p.set(items)
+    return
+  end
+  items[#items + 1] = { kind = "text", text = at and ("latest day: " .. date_of(days[at].day) .. " (day " .. day_count(days[at].day) .. ")") or "no day has ended yet", style = "strong" }
+  if is_dm then
+    local playing = days[(at or 0) + 1]
+    local label = playing and date_of(playing.day) or (days[at] and date_of(days[at].day + 1))
+    items[#items + 1] = { kind = "button", label = "end " .. label, style = "primary",
+      tip = "the day being played ends: everyone's day count goes on one (Ana Day 3 is Day 4)", on_click = end_day }
+  end
+  local list = {}
+  local first = cal_all and 1 or math.max(1, #days - 13)
+  for i = #days, first, -1 do
+    local day = days[i]
+    local notes = day.notes or {}
+    local state = day.ended and "" or ((i == (at or 0) + 1) and " · now" or " · ahead")
+    list[#list + 1] = { text = date_of(day.day) .. " · day " .. tostring(day_count(day.day)) .. state,
+      sub = (#notes > 0 and notes[1] or "") .. (#notes > 1 and (" (+" .. (#notes - 1) .. ")") or ""), active = i == cal_pick,
+      dim = not day.ended and i ~= (at or 0) + 1, on_click = function() cal_pick = i; draw_calendar() end }
+  end
+  items[#items + 1] = { kind = "list", items = list, empty = "no days yet" }
+  if first > 1 then items[#items + 1] = { kind = "button", label = "show all " .. #days .. " days", style = "quiet", on_click = function() cal_all = true; draw_calendar() end } end
+
+  local day = days[cal_pick]
+  if day then
+    local idx = cal_pick
+    local function edit_day(step, fn)
+      dm.campaign.edit(date_of(day.day) .. ": " .. step, function(d) fn(d.calendar[idx]) end)
+    end
+    items[#items + 1] = { kind = "section", title = date_of(day.day), description = "day " .. tostring(day_count(day.day)) .. (day.ended and ", ended" or "") }
+    if is_dm then
+      items[#items + 1] = { kind = "row",
+        { kind = "textbox", label = "lodging", value = day.lodging or "", on_change = function(v) edit_day("lodging " .. v, function(x) x.lodging = v end) end },
+        { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) edit_day(v and "ended" or "not ended", function(x) x.ended = v end) end } }
+    elseif (day.lodging or "") ~= "" then
+      items[#items + 1] = { kind = "text", text = "lodging " .. day.lodging, style = "muted" }
+    end
+    local function list_box(label, field, tip)
+      if is_dm then
+        items[#items + 1] = { kind = "textbox", label = label, value = table.concat(day[field] or {}, ", "), tip = tip, on_change = function(v)
+          local l = {}
+          for part in v:gmatch("[^,]+") do part = part:match("^%s*(.-)%s*$"); if part ~= "" then l[#l + 1] = part end end
+          edit_day(label, function(x) x[field] = l end)
+        end }
+      elseif #(day[field] or {}) > 0 then
+        items[#items + 1] = { kind = "text", text = label .. ": " .. table.concat(day[field], ", ") }
+      end
+    end
+    list_box("characters", "characters", "Ana Day 3, Bo Died (comma between them)")
+    list_box("followers", "followers", "Cy Day 2 (comma between them)")
+    local notes = {}
+    for j, n in ipairs(day.notes or {}) do
+      notes[#notes + 1] = { text = n, right = is_dm and { { kind = "button", label = "remove", style = "quiet", on_click = function()
+        edit_day("remove a note", function(x) table.remove(x.notes, j) end) end } } or nil }
+    end
+    items[#items + 1] = { kind = "list", items = notes, empty = "no notes" }
+    if is_dm then
+      items[#items + 1] = { kind = "textbox", placeholder = "add a note", value = "", on_change = function(v)
+        v = v:match("^%s*(.-)%s*$")
+        if v ~= "" then edit_day("note", function(x) x.notes = x.notes or {}; x.notes[#x.notes + 1] = v end) end
+      end }
+    end
+  end
+  p.set(items)
+end
+
+
+local DRAW = { bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar }
+local TITLES = { bank = { "bank", 560 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 } }
+local function open(which)
+  if not panels[which] then panels[which] = dm.panel { id = which, title = TITLES[which][1], width = TITLES[which][2] } end
+  DRAW[which]()
+  panels[which].show()
+end
+
+dm.on("map_changed", function()
+  for which, p in pairs(panels) do if p.shown() then DRAW[which]() end end
+end)
+
+open_part = open
+
+-- the campaign's hub: the bank, the logs, and (the DM) the import
+import_panel = dm.panel { id = "barrowmaze", title = "barrowmaze", width = 420 }
+dm.bar.button { id = "barrowmaze", label = "barrowmaze", tip = "the campaign: bank, calendar, loot log, grave" .. (dm.is_dm() and ", import" or ""), on_click = function()
+  import_panel.toggle(); draw_import()
+end }

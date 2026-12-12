@@ -150,6 +150,9 @@ public sealed class LuaAddon
     /// one pawn switch it to this one
     public void FirePawnOpened(PawnInfo p) => Fire("pawn_opened", PawnToLua(p));
 
+    /// the date dm.today gives (tests set it)
+    public static Func<DateTime> Today { get; set; } = () => DateTime.Now;
+
     public void Fire(string name, params LuaValue[] args)
     {
         if (_stopped || !_handlers.TryGetValue(name, out var list)) return;
@@ -235,6 +238,8 @@ public sealed class LuaAddon
             return 0;
         });
         dm["is_dm"] = Fn("is_dm", ctx => ctx.Return(_host.IsDm));
+        // the date here, "2026-12-12" (addons have no clock of their own)
+        dm["today"] = Fn("today", ctx => ctx.Return(Today().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         dm["player_name"] = Fn("player_name", ctx => ctx.Return(_host.PlayerName));
         dm["send"] = Fn("send", ctx =>
         {
