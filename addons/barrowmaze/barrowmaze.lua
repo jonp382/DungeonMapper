@@ -95,6 +95,17 @@ local function bonus(c, to)
   return sum
 end
 
+-- the skills adding to something, each with its name (a number's math)
+local function bonus_parts(c, to)
+  local out = {}
+  for _, s in ipairs(c.skills or {}) do
+    if type(s.add) == "number" and type(s.to) == "string" and s.to:lower() == to:lower() and s.add ~= 0 then
+      out[#out + 1] = { (s.name ~= "" and s.name or "a skill"), s.add }
+    end
+  end
+  return out
+end
+
 -- the skills that are not a number: "ADV" to Turn Undead and the like
 local function notes_of(c)
   local out = {}
@@ -192,6 +203,7 @@ local function numbers(type_id, c)
   if load < 0.5 then n.speed = 40 elseif load < 0.75 then n.speed = 30 elseif load < 0.875 then n.speed = 20 elseif load < 1 then n.speed = 10 else n.speed = 0 end
   local steps = { [40] = { 0, 0.5 }, [30] = { 0.5, 0.75 }, [20] = { 0.75, 0.875 }, [10] = { 0.875, 1 }, [0] = { 1, nil } }
   n.band = { n.capacity * steps[n.speed][1], steps[n.speed][2] and n.capacity * steps[n.speed][2] or nil }
+  n.load_steps = { { 40, n.capacity * 0.5 }, { 30, n.capacity * 0.75 }, { 20, n.capacity * 0.875 }, { 10, n.capacity } }
   -- AC: worn armour's mods + DEX mod up to the lowest Dex Cap + skills "AC"
   local armour = equip.armour(key)
   local ac, cap = 0, nil
@@ -203,10 +215,14 @@ local function numbers(type_id, c)
   if #armour == 0 then ac = 10 end
   local dex = math.max(dexm, 0)
   n.ac = ac + (cap and math.min(cap, dex) or dex) + bonus(c, "AC")
+  n.ac_dex, n.ac_cap = cap and math.min(cap, dex) or dex, cap
   n.armour = armour
   -- to hit, attacks
   n.melee = strm + bonus(c, "Melee") + bonus(c, "Attack")
   n.ranged = dexm + bonus(c, "Ranged") + bonus(c, "Attack")
+  n.mods = { str = strm, dex = dexm, con = conm }
+  n.mel_dmg = bonus(c, "DMG") + bonus(c, "MEL DMG")
+  n.rng_dmg = bonus(c, "DMG") + bonus(c, "RNG DMG")
   n.attacks = {}
   for _, w in ipairs(equip.weapons(key)) do
     local st = w.stats or {}
@@ -214,7 +230,7 @@ local function numbers(type_id, c)
     local melee = (st.range or ""):sub(1, 3) == "Mel"
     local extra = atk + bonus(c, "DMG") + (melee and bonus(c, "MEL DMG") or bonus(c, "RNG DMG"))
     n.attacks[#n.attacks + 1] = { id = w.id, name = w.name, hit = ((st.skill == "STR") and n.melee or n.ranged) + atk,
-      damage = (st.damage or "?") .. (extra ~= 0 and signed(extra) or ""), range = st.range, properties = st.properties }
+      damage = (st.damage or "?") .. (extra ~= 0 and signed(extra) or ""), range = st.range, properties = st.properties, melee = melee, atk = atk, skill = st.skill }
   end
   -- casting: skills "Casting" + the class's casting stat mod; DC = the spell's DC - that
   local cl = CLASSES[c.class]
@@ -223,7 +239,8 @@ local function numbers(type_id, c)
   for i, sp in ipairs(c.spells or {}) do
     local base = (sp.name or ""):match("^(.-) %(") or sp.name or ""
     local dc = DC_OF[base]
-    n.spells[#n.spells + 1] = { index = i, name = sp.name, lost = sp.lost == true, dc = dc and (dc - n.casting) or nil }
+    n.spells[#n.spells + 1] = { index = i, name = sp.name, lost = sp.lost == true, dc = dc and (dc - n.casting) or nil, base_dc = dc,
+      color = sp.color, icon = sp.icon }
   end
   n.notes = notes_of(c)
   return n
@@ -278,7 +295,7 @@ local function apply_set(type_id, field, value, who)
   if not kind then return false, "it can not change that" end
   if type(value) ~= kind then return false, field .. " must be a " .. kind end
   if field == "skills" then value = clean_list(value, { name = "string", add = "any", to = "string" }) end
-  if field == "spells" then value = clean_list(value, { name = "string", lost = "boolean" }) end
+  if field == "spells" then value = clean_list(value, { name = "string", lost = "boolean", color = "string", icon = "string" }) end
   if field == "bio.languages" then
     local l = {}
     for _, x in ipairs(value) do if type(x) == "string" and x ~= "" then l[#l + 1] = x end end
@@ -391,44 +408,9 @@ end
 
 local function stat_text(label, value, tip) return { kind = "text", text = label .. " " .. value, style = "strong", tip = tip } end
 
-local function left_column(type_id, c, n)
-  local items = {
-    header(type_id, c, n),
-    hp_part(type_id, c),
-    { kind = "row",
-      field_box(type_id, "xp", c.xp or 0, "xp", { relative = true, tip = n.next_xp and ("level " .. (n.level + 1) .. " at " .. fmt(n.next_xp)) or nil }),
-      field_box(type_id, "class", c.class or "", "class", { dropdown = CLASS_NAMES }) },
-    { kind = "text", text = n.next_xp and ("next level at " .. fmt(n.next_xp) .. " xp") or (n.level > 0 and "top level" or "no level (no class)"), style = "muted" },
-    { kind = "text", text = c.follower and ("follower · share " .. fmt(c.share or 0.5)) or ("in the bank: " .. fmt(c.reserve or 0) .. " gp"), style = "muted" },
-    { kind = "section", title = "defense and attacks" },
-    { kind = "row", stat_text("AC", n.ac, "worn armour's mods + DEX mod (up to the lowest Dex Cap) + skills to AC"),
-      stat_text("melee", signed(n.melee), "STR mod + skills to Melee and Attack"),
-      stat_text("ranged", signed(n.ranged), "DEX mod + skills to Ranged and Attack") },
-  }
-  local list = {}
-  for _, a in ipairs(n.attacks) do
-    list[#list + 1] = { text = a.name, sub = signed(a.hit) .. " · " .. a.damage .. ((a.range or "") ~= "" and (" · " .. a.range) or "")
-      .. ((a.properties or "") ~= "" and (" · " .. a.properties) or "") }
-  end
-  items[#items + 1] = { kind = "list", items = list, empty = "no weapons (add them to the inventory)" }
-  local worn = {}
-  for _, a in ipairs(n.armour) do worn[#worn + 1] = a.name end
-  items[#items + 1] = { kind = "text", text = #worn > 0 and ("wearing " .. table.concat(worn, ", ")) or "no armour", style = "muted" }
-  items[#items + 1] = { kind = "section", title = "attributes", description = "type the score: house rules (rerolls, swaps) are yours" }
-  local row1, row2 = { kind = "row" }, { kind = "row" }
-  for i, s in ipairs(STATS) do
-    local extra = stat(c, s) - base_stat(c, s)
-    local box = field_box(type_id, STAT_LABEL[s] .. " " .. signed(mod(stat(c, s))) .. (extra ~= 0 and (" (" .. stat(c, s) .. ")") or ""), base_stat(c, s), "stats." .. s,
-      { min = 1, max = 30, tip = extra ~= 0 and ("typed " .. base_stat(c, s) .. ", " .. signed(extra) .. " from skills") or nil })
-    if i <= 3 then row1[#row1 + 1] = box else row2[#row2 + 1] = box end
-  end
-  items[#items + 1] = row1
-  items[#items + 1] = row2
-  items[#items + 1] = { kind = "section", title = "carrying" }
-  items[#items + 1] = { kind = "row", stat_text("load", fmt(n.weight) .. " / " .. fmt(n.capacity) .. " lb", "(STR + CON mod for a Fighter + 3) x 10"),
-    stat_text("speed", n.speed .. "'") }
-  items[#items + 1] = { kind = "text", text = "this speed from " .. fmt(n.band[1]) .. (n.band[2] and (" to under " .. fmt(n.band[2])) or " up") .. " lb", style = "muted" }
-  return items
+-- the sheet's sections, folded or not (the app keeps it by section key)
+local function sheet_section(key, title, description, folded)
+  return { kind = "section", key = "sheet-" .. key, title = title, description = description, collapsible = true, collapsed = folded or false }
 end
 
 -- ---- the calendar's days, and the grave ----
@@ -654,52 +636,199 @@ local function skill_editor(type_id, c)
   return items
 end
 
-local function right_column(type_id, c, n)
-  local can = editable(type_id)
-  local items = { { kind = "section", title = "skills and talents", description = "bonuses count on the sheet (attacks, damage, AC, casting, stats); the rest are notes" } }
-  local skills = c.skills or {}
-  local function save_skills(list) report(set(type_id, "skills", list)) end
+-- what is picked on the sheet, pinned under it: a number's math, a spell
+local look = nil -- { kind = "math", what = "ac" | "melee" | "ranged" | "damage" | "speed" | stat } | { kind = "spell", index }
+local overriding = false -- attributes as boxes, the final score typed (user)
+
+local SPELL_COLORS = { { "red", "#e05a50" }, { "orange", "#e8934a" }, { "yellow", "#f2c94c" }, { "green", "#62c66e" }, { "blue", "#5ca9f2" }, { "purple", "#a98af2" } }
+local SPELL_ICONS = { "flame", "bolt", "heart", "eye", "skull", "shield", "star", "moon", "book" }
+local function spell_hex(name) for _, x in ipairs(SPELL_COLORS) do if x[1] == name then return x[2] end end end
+
+local function clear_picks() look = nil; skill_pick = nil; adding = nil; custom = nil end
+local function pick(kind, what)
+  local same = look and look.kind == kind and look.what == what
+  clear_picks()
+  if not same then look = { kind = kind, what = what } end
+end
+
+-- a number and how it is added up: { title, { { label, value } ... }, note }
+local function math_of(c, n, what)
+  local function add(l, parts) for _, x in ipairs(parts) do l[#l + 1] = x end end
+  if what == "ac" then
+    local l = {}
+    if #n.armour == 0 then l[#l + 1] = { "no armour", 10, true } end
+    for _, a in ipairs(n.armour) do l[#l + 1] = { a.name, (a.stats or {}).mod or 0, true } end
+    l[#l + 1] = { "DEX mod" .. (n.ac_cap and (" (Dex Cap " .. n.ac_cap .. ")") or ""), n.ac_dex }
+    add(l, bonus_parts(c, "AC"))
+    return "AC " .. n.ac, l
+  elseif what == "melee" or what == "ranged" then
+    local l = { what == "melee" and { "STR mod", n.mods.str } or { "DEX mod", n.mods.dex } }
+    add(l, bonus_parts(c, what == "melee" and "Melee" or "Ranged"))
+    add(l, bonus_parts(c, "Attack"))
+    return what .. " " .. signed(what == "melee" and n.melee or n.ranged), l, "a weapon's own attack bonus adds to it"
+  elseif what == "damage" then
+    local l = {}
+    for _, x in ipairs(bonus_parts(c, "DMG")) do l[#l + 1] = { x[1] .. " (all)", x[2] } end
+    for _, x in ipairs(bonus_parts(c, "MEL DMG")) do l[#l + 1] = { x[1] .. " (melee)", x[2] } end
+    for _, x in ipairs(bonus_parts(c, "RNG DMG")) do l[#l + 1] = { x[1] .. " (ranged)", x[2] } end
+    return "damage: melee " .. signed(n.mel_dmg) .. ", ranged " .. signed(n.rng_dmg), l, "on top of the weapon's dice and its own bonus"
+  elseif what == "speed" then
+    local l = { { "carrying " .. fmt(n.weight) .. " of " .. fmt(n.capacity) .. " lb", nil } }
+    for _, st in ipairs(n.load_steps) do l[#l + 1] = { st[1] .. "' under " .. fmt(st[2]) .. " lb", nil } end
+    return "speed " .. n.speed .. "'", l, "carrying: (STR" .. (c.class == "Fighter" and " + CON mod" or "") .. " + 3) x 10"
+  elseif STAT_LABEL[what] then
+    local l = { { "typed", base_stat(c, what), true } }
+    add(l, bonus_parts(c, STAT_LABEL[what]))
+    return STAT_LABEL[what] .. " " .. stat(c, what) .. " (" .. signed(mod(stat(c, what))) .. ")", l
+  end
+end
+
+local function math_footer(c, n, what)
+  local title, parts, note = math_of(c, n, what)
+  if not title then return nil end
   local list = {}
-  for i, s in ipairs(skills) do
+  for _, x in ipairs(parts) do
+    list[#list + 1] = { text = x[1], right = x[2] and { { kind = "text", text = x[3] and fmt(x[2]) or signed(x[2]), style = "strong" } } or nil }
+  end
+  local items = { { kind = "section", title = title }, { kind = "list", items = list } }
+  if note then items[#items + 1] = { kind = "text", text = note, style = "hint" } end
+  return items
+end
+
+local function spell_footer(type_id, c, n, i)
+  local sp
+  for _, x in ipairs(n.spells) do if x.index == i then sp = x end end
+  if not sp then return nil end
+  local can = editable(type_id)
+  local function save(change)
+    local l = {}
+    for j, x in ipairs(c.spells or {}) do l[j] = { name = x.name, lost = x.lost, color = x.color, icon = x.icon } end
+    change(l)
+    report(set(type_id, "spells", l))
+  end
+  local items = { { kind = "section", title = sp.name, description = sp.dc and ("DC " .. sp.dc .. " (the table's " .. sp.base_dc .. " - casting mod " .. n.casting .. ")") or "no DC in the spell table" } }
+  if not can then return items end
+  local colors, icons = { "none" }, { "none" }
+  for _, x in ipairs(SPELL_COLORS) do colors[#colors + 1] = x[1] end
+  for _, x in ipairs(SPELL_ICONS) do icons[#icons + 1] = x end
+  items[#items + 1] = { kind = "toggle", label = "lost", value = sp.lost, tip = "lost for now (failed a roll). nothing resets it",
+    on_change = function(v) save(function(l) l[i].lost = v end) end }
+  items[#items + 1] = { kind = "choice", label = "color", options = colors, value = sp.color or "none",
+    on_change = function(v) save(function(l) l[i].color = v ~= "none" and v or nil end) end }
+  items[#items + 1] = { kind = "choice", label = "icon", options = icons, value = sp.icon or "none",
+    on_change = function(v) save(function(l) l[i].icon = v ~= "none" and v or nil end) end }
+  items[#items + 1] = { kind = "row",
+    { kind = "button", label = "remove", style = "danger", on_click = function() look = nil; save(function(l) table.remove(l, i) end) end },
+    { kind = "button", label = "done", style = "quiet", on_click = function() look = nil; draw_sheet(type_id) end } }
+  return items
+end
+
+-- overview: hp, xp and class, the numbers that matter (click one for its
+-- math), carrying, attacks (user: concise, the details on click)
+local function overview(type_id, c, n)
+  local items = { sheet_section("overview", "overview"), header(type_id, c, n), hp_part(type_id, c),
+    { kind = "row",
+      field_box(type_id, "xp", c.xp or 0, "xp", { relative = true }),
+      field_box(type_id, "class", c.class or "", "class", { dropdown = CLASS_NAMES }) },
+    { kind = "text", text = (n.next_xp and ("level " .. (n.level + 1) .. " at " .. fmt(n.next_xp) .. " xp") or (n.level > 0 and "top level" or "no level (no class)"))
+      .. " · " .. (c.follower and ("follower, share " .. fmt(c.share or 0.5)) or ("bank " .. fmt(c.reserve or 0) .. " gp")), style = "muted" } }
+  local function cell(what, text, label, icon, tip)
+    return { text = text, sub = label, icon = icon, tip = tip or "click: how it adds up", active = look and look.kind == "math" and look.what == what,
+      on_click = function() pick("math", what); draw_sheet(type_id) end }
+  end
+  local dmg = n.mel_dmg == n.rng_dmg and signed(n.mel_dmg) or (signed(n.mel_dmg) .. "/" .. signed(n.rng_dmg))
+  items[#items + 1] = { kind = "grid", columns = 5, items = {
+    cell("ac", tostring(n.ac), "AC", "shield"),
+    cell("melee", signed(n.melee), "melee", "crosshair"),
+    cell("ranged", signed(n.ranged), "ranged", "crosshair"),
+    cell("damage", dmg, "damage", "sword", n.mel_dmg ~= n.rng_dmg and "melee/ranged damage bonus; click: how it adds up" or nil),
+    cell("speed", n.speed .. "'", "speed"),
+  } }
+  items[#items + 1] = { kind = "text", text = "carrying " .. fmt(n.weight) .. " / " .. fmt(n.capacity) .. " lb", style = "body" }
+  local steps = {}
+  for _, st in ipairs(n.load_steps) do steps[#steps + 1] = st[1] .. "' <" .. fmt(st[2]) end
+  items[#items + 1] = { kind = "text", text = table.concat(steps, " · ") .. " lb", style = "hint" }
+  local list = {}
+  for _, a in ipairs(n.attacks) do
+    list[#list + 1] = { text = a.name, tip = table.concat({ a.range or "", a.properties or "" }, " · "):gsub("^ · ", ""):gsub(" · $", ""),
+      parts = { { kind = "icon", icon = "crosshair", text = signed(a.hit), tip = "to hit" }, { kind = "icon", icon = "sword", text = a.damage, tip = "damage" } } }
+  end
+  items[#items + 1] = { kind = "list", items = list, empty = "no weapons (add them to the inventory)" }
+  return items
+end
+
+-- attributes: the true scores; override turns them into boxes where the
+-- final score is typed (the bonuses are taken off for the typed one)
+local function attributes(type_id, c)
+  local can = editable(type_id)
+  local items = { sheet_section("attributes", "attributes") }
+  if overriding and can then
+    local rows = { { kind = "row" }, { kind = "row" } }
+    for i, s in ipairs(STATS) do
+      local extra = stat(c, s) - base_stat(c, s)
+      local r = rows[i <= 3 and 1 or 2]
+      r[#r + 1] = { kind = "number", label = STAT_LABEL[s], value = stat(c, s), min = 1, max = 40,
+        tip = extra ~= 0 and ("with " .. signed(extra) .. " from skills") or nil,
+        on_change = function(v) report(set(type_id, "stats." .. s, math.max(1, v - extra))) end }
+    end
+    items[#items + 1] = rows[1]
+    items[#items + 1] = rows[2]
+    items[#items + 1] = { kind = "row", { kind = "button", label = "done", style = "quiet", on_click = function() overriding = false; draw_sheet(type_id) end },
+      { kind = "text", text = "type the final score: house rules (rerolls, swaps) are yours", style = "hint" } }
+  else
+    local cells = {}
+    for _, s in ipairs(STATS) do
+      local v = stat(c, s)
+      cells[#cells + 1] = { text = STAT_LABEL[s] .. " " .. signed(mod(v)), sub = tostring(v), tip = "click: how it adds up",
+        active = look and look.kind == "math" and look.what == s, on_click = function() pick("math", s); draw_sheet(type_id) end }
+    end
+    items[#items + 1] = { kind = "grid", columns = 3, items = cells }
+    if can then
+      items[#items + 1] = { kind = "button", label = "override", style = "quiet", tip = "type the scores yourself",
+        on_click = function() overriding = true; draw_sheet(type_id) end }
+    end
+  end
+  return items
+end
+
+local function skills_part(type_id, c, n)
+  local can = editable(type_id)
+  local items = { sheet_section("skills", "skills and talents", "bonuses count on the sheet; the rest are notes") }
+  local list = {}
+  for i, s in ipairs(c.skills or {}) do
     list[#list + 1] = { text = (s.name ~= "" and s.name or "(no name)"), sub = skill_line(s), active = skill_pick == i,
-      on_click = can and function() adding = nil; custom = nil; skill_pick = (skill_pick ~= i) and i or nil; draw_sheet(type_id) end or nil }
+      on_click = can and function() local was = skill_pick; clear_picks(); skill_pick = (was ~= i) and i or nil; draw_sheet(type_id) end or nil }
   end
   items[#items + 1] = { kind = "list", items = list, empty = "none" }
   if can then
     items[#items + 1] = { kind = "row",
-      { kind = "button", label = "add a talent", style = "primary", on_click = function() skill_pick = nil; custom = nil; adding = {}; draw_sheet(type_id) end },
+      { kind = "button", label = "add a talent", style = "primary", on_click = function() clear_picks(); adding = {}; draw_sheet(type_id) end },
       { kind = "button", label = "add a custom bonus", tip = "for roleplay and the like: a number to something, or a note", on_click = function()
-        skill_pick = nil
-        adding = nil
+        clear_picks()
         custom = { name = "", bonus = true, add = 1, to = "Attack", what = "", on = "" }
         draw_sheet(type_id)
       end } }
-    items[#items + 1] = { kind = "text", text = "click a skill to change it", style = "hint" }
   end
   if #n.notes > 0 then items[#items + 1] = { kind = "text", text = table.concat(n.notes, "\n"), style = "hint" } end
+  return items
+end
 
-  items[#items + 1] = { kind = "section", title = "spells", description = "casting mod " .. signed(n.casting) .. ". DC = the spell's DC - casting mod" }
-  local spells = c.spells or {}
-  local slist = {}
+-- spells as cells: the name, the DC under it; a color and icon of the
+-- player's own; a lost one is gray (user)
+local function spells_part(type_id, c, n)
+  local can = editable(type_id)
+  local items = { sheet_section("spells", "spells", "casting mod " .. signed(n.casting)) }
+  local cells = {}
   for _, sp in ipairs(n.spells) do
-    local right = {}
-    if can then
-      right[1] = { kind = "toggle", label = "lost", value = sp.lost, tip = "lost for now (failed a roll). nothing resets it", on_change = function(v)
-        local l = {}
-        for j, x in ipairs(spells) do l[j] = { name = x.name, lost = x.lost } end
-        l[sp.index].lost = v
-        report(set(type_id, "spells", l))
-      end }
-      right[2] = { kind = "button", label = "remove", style = "quiet", on_click = function()
-        local l = {}
-        for j, x in ipairs(spells) do if j ~= sp.index then l[#l + 1] = x end end
-        report(set(type_id, "spells", l))
-      end }
-    end
-    slist[#slist + 1] = { text = sp.name, sub = sp.dc and ("DC " .. sp.dc) or "no DC in the spell table", dim = sp.lost, right = right }
+    local i = sp.index
+    cells[#cells + 1] = { text = sp.name, sub = (sp.dc and ("DC " .. sp.dc) or "no DC") .. (sp.lost and " · lost" or ""), dim = sp.lost,
+      fill = (not sp.lost) and spell_hex(sp.color) or nil, icon = (not sp.lost) and sp.icon or nil, tip = sp.name,
+      active = look and look.kind == "spell" and look.what == i, on_click = function() pick("spell", i); draw_sheet(type_id) end }
   end
-  items[#items + 1] = { kind = "list", items = slist, empty = "no spells" }
+  if #cells > 0 then items[#items + 1] = { kind = "grid", columns = 3, items = cells }
+  else items[#items + 1] = { kind = "text", text = "no spells", style = "muted" } end
   if can then
+    local spells = c.spells or {}
     items[#items + 1] = { kind = "textbox", placeholder = "add a spell", suggestions = SPELL_NAMES, value = "", on_change = function(v)
       v = v:match("^%s*(.-)%s*$")
       if v == "" then return end
@@ -709,8 +838,12 @@ local function right_column(type_id, c, n)
       report(set(type_id, "spells", l))
     end }
   end
+  return items
+end
 
-  items[#items + 1] = { kind = "section", title = "biography" }
+local function background_part(type_id, c)
+  local can = editable(type_id)
+  local items = { sheet_section("background", "background", nil, true) }
   local bio = c.bio or {}
   local races = {}
   for _, r in ipairs(rules.races) do races[#races + 1] = r.name end
@@ -729,19 +862,22 @@ local function right_column(type_id, c, n)
   else
     items[#items + 1] = { kind = "text", text = "languages " .. table.concat(bio.languages or {}, ", ") }
   end
-  if dm.is_dm() then
-    items[#items + 1] = { kind = "section", title = "for the DM" }
-    items[#items + 1] = { kind = "row",
-      { kind = "toggle", label = "follower", value = c.follower == true, on_change = function(v) report(set(type_id, "follower", v)) end },
-      field_box(type_id, "share", c.share or 0.5, "share", { tip = "a follower's share of the loot, against each player character's 1 (0.5 in the workbook)" }) }
-    local f = bury_forms[type_id] or {}
-    bury_forms[type_id] = f
-    items[#items + 1] = { kind = "row",
-      { kind = "textbox", label = "killed by", value = f.cause or "", placeholder = "Giant Toad", on_change = function(v) f.cause = v end },
-      { kind = "textbox", label = "how", value = f.method or "", placeholder = "Eaten", on_change = function(v) f.method = v end } }
-    items[#items + 1] = { kind = "button", label = "to the grave", style = "danger", tip = "the character goes to the grave (its pawn type and things stay)",
-      on_click = function() bury(type_id, f.cause or "", f.method or ""); bury_forms[type_id] = nil end }
-  end
+  return items
+end
+
+local function dm_part(type_id, c)
+  if not dm.is_dm() then return {} end
+  local items = { sheet_section("dm", "for the DM", nil, true) }
+  items[#items + 1] = { kind = "row",
+    { kind = "toggle", label = "follower", value = c.follower == true, on_change = function(v) report(set(type_id, "follower", v)) end },
+    field_box(type_id, "share", c.share or 0.5, "share", { tip = "a follower's share of the loot, against each player character's 1 (0.5 in the workbook)" }) }
+  local f = bury_forms[type_id] or {}
+  bury_forms[type_id] = f
+  items[#items + 1] = { kind = "row",
+    { kind = "textbox", label = "killed by", value = f.cause or "", placeholder = "Giant Toad", on_change = function(v) f.cause = v end },
+    { kind = "textbox", label = "how", value = f.method or "", placeholder = "Eaten", on_change = function(v) f.method = v end } }
+  items[#items + 1] = { kind = "button", label = "to the grave", style = "danger", tip = "the character goes to the grave (its pawn type and things stay)",
+    on_click = function() bury(type_id, f.cause or "", f.method or ""); bury_forms[type_id] = nil end }
   return items
 end
 
@@ -758,17 +894,29 @@ draw_sheet = function(type_id)
   if not c then sheet.hide(); return end
   local n = numbers(type_id, c)
   sheet.title(name_of(type_id))
+  local left, right = {}, {}
+  local function into(t, part) for _, x in ipairs(part) do t[#t + 1] = x end end
+  into(left, overview(type_id, c, n))
+  into(left, attributes(type_id, c))
+  into(right, skills_part(type_id, c, n))
+  into(right, spells_part(type_id, c, n))
+  into(right, background_part(type_id, c))
+  into(right, dm_part(type_id, c))
   sheet.set {
     { kind = "row",
-      { kind = "column", width = 290, table.unpack(left_column(type_id, c, n)) },
-      { kind = "column", width = 290, table.unpack(right_column(type_id, c, n)) } },
+      { kind = "column", width = 290, table.unpack(left) },
+      { kind = "column", width = 290, table.unpack(right) } },
   }
-  sheet.footer(skill_editor(type_id, c))
+  local foot = skill_editor(type_id, c)
+  if not foot and look and look.kind == "math" then foot = math_footer(c, n, look.what) end
+  if not foot and look and look.kind == "spell" then foot = spell_footer(type_id, c, n, look.what) end
+  if not foot then look = nil end
+  sheet.footer(foot)
 end
 
 local function open_sheet(type_id)
   sheet = sheet or dm.panel { id = "sheet", title = "character", width = 620 }
-  if type_id ~= sheet_type then skill_pick = nil; adding = nil; custom = nil end
+  if type_id ~= sheet_type then skill_pick = nil; adding = nil; custom = nil; look = nil; overriding = false end
   sheet_type = type_id
   draw_sheet(type_id)
   sheet.show()

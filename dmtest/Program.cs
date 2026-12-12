@@ -11156,6 +11156,20 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
         ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)).Concat(All(n.Parts)));
     List<string> Texts(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) => All(ns).Select(n => (n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub)).ToList();
+    // the sheet as lines: "AC 17", "melee +2", "load 51 / 130 lb", "Longsword | +4 · 1d8+2", "next level at 8000 xp"
+    List<string> SheetLines(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns)
+    {
+        var o = new List<string>();
+        foreach (var n in All(ns))
+        {
+            if (n.Kind == "item" && n.Sub is "AC" or "melee" or "ranged" or "speed" or "damage") o.Add(n.Sub + " " + n.Text);
+            else if (n.Kind == "item" && n.Parts.Count == 2) o.Add($"{n.Text} | {n.Parts[0].Text} · {n.Parts[1].Text}" + (string.IsNullOrEmpty(n.Tip) ? "" : " · " + n.Tip));
+            else if ((n.Text ?? "").StartsWith("carrying ")) o.Add("load " + n.Text![9..]);
+            else if (System.Text.RegularExpressions.Regex.Match(n.Text ?? "", @"^level \d+ at (\d+) xp") is { Success: true } lm) o.Add($"next level at {lm.Groups[1].Value} xp");
+            else o.Add((n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub));
+        }
+        return o;
+    }
     void RaiseAll() { foreach (var h in hosts.Values.ToList()) h.Raise(); }
     // a manager over the four addons, with these pawn types and pawns
     DungeonMapper.PluginSupport.PluginManager Start(DungeonMapper.PluginSupport.PawnTypeInfo[] types, DungeonMapper.PluginSupport.PawnInfo[] pawns, string pick)
@@ -11219,15 +11233,24 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             && (swordRow.Tip ?? "").Contains("range") && swordRow.Sub is null && eqRows.First(r => r.Text == "Shield").Parts[0].Icon == "shield",
             $"equipment: a weapon shows to hit and damage with the character's bonuses, the rest on hover; armour its AC ({string.Join(" ", swordRow.Parts.Select(x => x.Icon + " " + x.Text))} / {swordRow.Tip})");
         All(hb.PawnSection!.Build(mira)).First(n => n.Label == "open sheet").OnClick!();
-        var sheet = Texts(hb.Panels["sheet"].Content);
+        var sheet = SheetLines(hb.Panels["sheet"].Content);
         Check(sheet.Contains("Longsword | +4 · 1d8+2 · Melee") && sheet.Any(x => x.StartsWith("Shortbow | +4 · 1d4 · 90'")),
             $"barrowmaze: attacks: to hit by the weapon's skill, damage + MEL DMG on melee only ({string.Join(" / ", sheet.Where(x => x.StartsWith("Long") || x.StartsWith("Short")))})");
         Check(sheet.Contains("Light (from a ring) | DC 11") && sheet.Contains("next level at 8000 xp") && sheet.Any(x => x.Contains("ADV on Perception (Keen)")),
             "barrowmaze: spell DC from the table (the name before \" (\"), the next level, ADV skills as notes");
 
-        All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith("STR")).OnChange!(8.0);
+        // the sheet: collapsible sections in order; background and the DM's folded
+        var secs = All(hb.Panels["sheet"].Content).Where(n => n.Kind == "section").ToList();
+        Check(secs.Select(x => x.Text).SequenceEqual(new[] { "overview", "attributes", "skills and talents", "spells", "background", "for the DM" })
+            && secs.All(x => x.Collapsible) && secs.Where(x => x.Collapsed).Select(x => x.Text).SequenceEqual(new[] { "background", "for the DM" }),
+            $"sheet: overview, attributes, skills, spells, background, the DM's; each folds ({string.Join(", ", secs.Select(x => x.Text + (x.Collapsed ? " (folded)" : "")))})");
+        DungeonMapper.PluginSupport.UiNode SheetCell(string label) => All(hb.Panels["sheet"].Content).First(n => n.Kind == "item" && (n.Sub == label || (n.Text ?? "").StartsWith(label + " ")) && n.OnClick is not null);
+        Check(Texts(hb.Panels["sheet"].Content).Any(x => x.StartsWith("40' <") && x.Contains(" · 30' <")), "sheet: the speeds by load, under carrying");
+        // override: the scores as boxes, the final score typed
+        All(hb.Panels["sheet"].Content).First(n => n.Label == "override").OnClick!();
+        All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && n.Label == "STR").OnChange!(8.0);
         RaiseAll();
-        menu = Texts(hb.Panels["sheet"].Content);
+        menu = SheetLines(hb.Panels["sheet"].Content);
         Check(hb.Steps.Last() == "Mira's str 8" && menu.Contains("melee +1") && menu.Contains("load 51.1 / 130 lb"), $"barrowmaze: a stat typed by hand changes the numbers ({hb.Steps.Last()}, {string.Join(" / ", menu)})");
 
         // skills: a talent from the class's table, "which one" when it is a choice; it counts
@@ -11243,11 +11266,33 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         whichOne.OnChange!("+2 STR");
         SheetAll().First(n => n.Label == "add it").OnClick!();
         RaiseAll();
-        var strBox = All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith("STR"));
+        var strBox = All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && n.Label == "STR");
         var lastSkill = hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray().Last()!;
-        Check(lastSkill["to"]!.ToString() == "STR" && lastSkill["add"]!.ToString() == "2" && strBox.NumberValue == 8 && strBox.Label == "STR +0 (10)"
-            && Texts(hb.Panels["sheet"].Content).Contains("melee +2") && hb.Panels["sheet"].Footer is null,
-            $"sheet: +2 STR adds to the score (typed 8, shown 10) and so to melee ({strBox.Label} {lastSkill.ToJsonString()})");
+        Check(lastSkill["to"]!.ToString() == "STR" && lastSkill["add"]!.ToString() == "2" && strBox.NumberValue == 10
+            && SheetLines(hb.Panels["sheet"].Content).Contains("melee +2") && hb.Panels["sheet"].Footer is null,
+            $"sheet: +2 STR adds to the score (typed 8, shown 10) and so to melee ({strBox.NumberValue} {lastSkill.ToJsonString()})");
+        // overriding with a bonus: the final score typed, the bonus taken off for the stored one
+        strBox.OnChange!(12.0);
+        RaiseAll();
+        Check(hb.Campaign["characters"]!["mira"]!["stats"]!["str"]!.ToJsonString() == "10" && hb.Steps.Last() == "Mira's str 10", $"sheet: overriding types the final score; with +2 STR, 12 keeps 10 ({hb.Steps.Last()})");
+        strBox.OnChange!(10.0);
+        All(hb.Panels["sheet"].Content).First(n => n.Label == "done").OnClick!();
+        RaiseAll();
+        // the true scores; clicking one shows how it adds up
+        var strCell = SheetCell("STR");
+        Check(strCell.Text == "STR +0" && strCell.Sub == "10" && !All(hb.Panels["sheet"].Content).Any(n => n.Kind == "number" && n.Label == "STR"),
+            $"sheet: attributes show the true score ({strCell.Text} {strCell.Sub})");
+        strCell.OnClick!();
+        var mathFoot = Texts(hb.Panels["sheet"].Footer!);
+        Check(mathFoot.Contains("STR 10 (+0)") && mathFoot.Contains("typed") && mathFoot.Contains("+2 STR"), $"sheet: a score's math ({string.Join(" / ", mathFoot)})");
+        SheetCell("STR").OnClick!();
+        Check(hb.Panels["sheet"].Footer is null, "sheet: clicking it again takes the math away");
+        SheetCell("melee").OnClick!();
+        mathFoot = Texts(hb.Panels["sheet"].Footer!);
+        Check(mathFoot.Contains("melee +2") && mathFoot.Contains("STR mod"), $"sheet: melee's math ({string.Join(" / ", mathFoot)})");
+        SheetCell("AC").OnClick!();
+        Check(Texts(hb.Panels["sheet"].Footer!).Any(x => x.StartsWith("DEX mod")), "sheet: AC's math");
+        SheetCell("AC").OnClick!();
         // a custom bonus: damage on every weapon
         SheetAll().First(n => n.Label == "add a custom bonus").OnClick!();
         RaiseAll();
@@ -11260,11 +11305,28 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         SheetAll().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Blessed");
         SheetAll().First(n => n.Label == "add it").OnClick!();
         RaiseAll();
-        sheet = Texts(hb.Panels["sheet"].Content);
+        sheet = SheetLines(hb.Panels["sheet"].Content);
         Check(sheet.Any(x => x.StartsWith("Longsword | ") && x.Contains(" · 1d8+3 · Melee")) && sheet.Any(x => x.StartsWith("Shortbow | ") && x.Contains(" · 1d4+1 · 90'")),
             $"sheet: DMG adds to every weapon's damage ({string.Join(" / ", sheet.Where(x => x.StartsWith("Long") || x.StartsWith("Short")))})");
+        SheetCell("damage").OnClick!();
+        Check(Texts(hb.Panels["sheet"].Footer!).Contains("Blessed (all)"), $"sheet: damage's math names the bonus ({string.Join(" / ", Texts(hb.Panels["sheet"].Footer!))})");
         All(hb.Panels["sheet"].Content).Where(n => n.Kind == "list").SelectMany(n => n.Items).First(it => it.Text == "Blessed").OnClick!();
         SheetAll().First(n => n.Label == "remove it").OnClick!();
+        RaiseAll();
+        // spells: cells with the DC; a color and icon of the player's; lost is gray
+        DungeonMapper.PluginSupport.UiNode Spell() => All(hb.Panels["sheet"].Content).First(n => n.Kind == "item" && n.Text == "Light (from a ring)");
+        Spell().OnClick!();
+        SheetAll().First(n => n.Kind == "choice" && n.Label == "color").OnChange!("red");
+        RaiseAll();
+        SheetAll().First(n => n.Kind == "choice" && n.Label == "icon").OnChange!("flame");
+        RaiseAll();
+        Check(Spell().Fill == "#e05a50" && Spell().Icon == "flame" && Spell().Sub == "DC 11" && Texts(hb.Panels["sheet"].Footer!).Any(x => x.StartsWith("Light (from a ring) | DC 11")),
+            $"sheet: a spell is a cell with its DC, in its color and icon ({Spell().Fill} {Spell().Icon})");
+        SheetAll().First(n => n.Kind == "toggle" && n.Label == "lost").OnChange!(true);
+        RaiseAll();
+        Check(Spell().Fill is null && Spell().Icon is null && Spell().Dim && Spell().Sub == "DC 11 · lost" && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "red",
+            "sheet: a lost spell is gray, its color kept for later");
+        SheetAll().First(n => n.Kind == "toggle" && n.Label == "lost").OnChange!(false);
         RaiseAll();
 
         // equipment: the shield taken off
@@ -11941,7 +12003,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 matched++;
                 var pawn = pawns.First(p => p.TemplateId == tid);
                 All(hb.PawnSection!.Build(pawn)).First(n => n.Label == "open sheet").OnClick!();
-                var t = Texts(hb.Panels["sheet"].Content);
+                var t = SheetLines(hb.Panels["sheet"].Content);
                 string Sg(int n) => (n >= 0 ? "+" : "") + n;
                 var want = new List<string> { $"AC {e["ac"]}", $"melee {Sg((int)e["melee"]!)}", $"ranged {Sg((int)e["ranged"]!)}",
                     $"load {e["weight"]} / {e["capacity"]} lb", $"speed {e["speed"]}'" };
