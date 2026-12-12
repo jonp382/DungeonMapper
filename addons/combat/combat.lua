@@ -387,7 +387,7 @@ local function health_part(p)
     if from == "character" then
       local pf = pf2e()
       return {
-        { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max,
+        { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, relative = true,
           on_change = function(v) if pf then pf.set_hp(p.template, v) end end },
         { kind = "text", text = "from the character sheet" .. ((temp or 0) > 0 and (" · " .. temp .. " temp") or ""), style = "muted" },
       }
@@ -395,7 +395,7 @@ local function health_part(p)
     if not dm.is_dm() then
       if not is_player(p) then return { { kind = "text", text = "the DM keeps its health", style = "muted" } } end
       if not hp then return { { kind = "text", text = "no max hp yet (the DM sets it)", style = "muted" } } end
-      return { { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max,
+      return { { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, relative = true,
         on_change = function(v) dm.send("hp", { pawn = p.id, value = v }) end } }
     end
     local own = health_of(d, p, camp)
@@ -403,7 +403,7 @@ local function health_part(p)
       -- one of a kind: its own hp and max, kept with its type for every map
       local items = {}
       if hp then
-        items[#items + 1] = { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, on_change = function(v) set_hp(p, v) end }
+        items[#items + 1] = { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, relative = true, on_change = function(v) set_hp(p, v) end }
       else
         items[#items + 1] = { kind = "text", text = "give " .. p.name .. " a max hp", style = "hint" }
       end
@@ -419,7 +419,7 @@ local function health_part(p)
     local tmax = type_max(camp, p.template)
     local items = {}
     if hp then
-      items[#items + 1] = { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, on_change = function(v) set_hp(p, v) end }
+      items[#items + 1] = { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, relative = true, on_change = function(v) set_hp(p, v) end }
     else
       items[#items + 1] = { kind = "text", text = "give it a max hp: this pawn's, or every " .. tname .. "'s", style = "hint" }
     end

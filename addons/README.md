@@ -195,7 +195,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `row` | pieces side by side, as the row's list items (they wrap when there is no room) |
 | `column` | pieces stacked, as the column's list items; `width` fixes its width. Two columns in a row make a two-column panel |
 | `toggle` | `label`, `value`, `on_change(bool)` |
-| `number` | `label`, `value`, `min`, `max`, `on_change(n)` (runs on enter or leaving the box) |
+| `number` | `label`, `value`, `min`, `max`, `relative` (typing `-7` or `+5` changes the value by that much, kept within min and max: damage and healing), `on_change(n)` (runs on enter or leaving the box) |
 | `textbox` | `label`, `value`, `placeholder`, `on_change(text)` |
 | `choice` | `label`, `options`, `value`, `on_change(option)` |
 | `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |

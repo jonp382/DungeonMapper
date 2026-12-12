@@ -691,6 +691,7 @@ public sealed class LuaAddon
                 {
                     Kind = kind, Label = OptText(t, "label"), NumberValue = OptNumber(t, "value") ?? 0, Min = OptNumber(t, "min") ?? -999999,
                     Max = OptNumber(t, "max") ?? 999999, Tip = OptText(t, "tip"), OnChange = Change(t),
+                    Relative = t["relative"].Type == LuaValueType.Boolean && t["relative"].Read<bool>(),
                 },
                 "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t) },
                 "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t) },

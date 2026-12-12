@@ -229,8 +229,8 @@ local function hp_part(type_id, b, play)
   local items = {
     { kind = "section", title = "hit points", description = "max " .. maxhp },
     { kind = "row",
-      { kind = "number", label = "hp", value = play.hp or maxhp, min = 0, max = maxhp, on_change = change(type_id, "hp") },
-      { kind = "number", label = "temp", value = play.temp or 0, min = 0, max = 999, on_change = change(type_id, "temp") },
+      { kind = "number", label = "hp", value = play.hp or maxhp, min = 0, max = maxhp, relative = true, on_change = change(type_id, "hp") },
+      { kind = "number", label = "temp", value = play.temp or 0, min = 0, max = 999, relative = true, on_change = change(type_id, "temp") },
     },
   }
   if focus_max(b) > 0 then

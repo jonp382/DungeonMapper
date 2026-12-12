@@ -38,6 +38,9 @@ public sealed class UiNode
     public double NumberValue { get; init; }
     public double Min { get; init; } = -999999;
     public double Max { get; init; } = 999999;
+    /// a number box where "-7" or "+5" changes the value by that much
+    /// (hp: damage and healing), kept within min and max
+    public bool Relative { get; init; }
     public string? StringValue { get; init; }
     public List<string> Options { get; init; } = new();
     /// row: its pieces. list: its items (kind "item")

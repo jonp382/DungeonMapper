@@ -365,7 +365,7 @@ public partial class MainWindow
                 c = ToggleRow(n.Label ?? "", n.BoolValue, v => AddonCall(p, () => n.OnChange?.Invoke(v)));
                 break;
             case "number":
-                c = Labeled(n.Label, AddonNumberBox(n.NumberValue, n.Min, n.Max, v => AddonCall(p, () => n.OnChange?.Invoke(v))));
+                c = Labeled(n.Label, AddonNumberBox(n.NumberValue, n.Min, n.Max, v => AddonCall(p, () => n.OnChange?.Invoke(v)), n.Relative));
                 break;
             case "textbox":
             {
@@ -427,17 +427,32 @@ public partial class MainWindow
 
     // a number box for addons: decimals allowed, applies on enter or focus
     // loss, out of range is refused in red
-    private static TextBox AddonNumberBox(double value, double min, double max, Action<double> onChange)
+    /// what a number box's text means: a number from min to max, or with
+    /// relative, "-7" / "+5" from the current value (kept within min and
+    /// max). null when it is not a number it takes
+    public static double? NumberEntry(string? text, double current, double min, double max, bool relative)
+    {
+        var s = (text ?? "").Trim().Replace(" ", "");
+        bool change = relative && s.Length > 1 && (s[0] == '-' || s[0] == '+');
+        if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return null;
+        if (change) return Math.Clamp(current + v, min, max);
+        return v >= min && v <= max ? v : null;
+    }
+
+    private static TextBox AddonNumberBox(double value, double min, double max, Action<double> onChange, bool relative = false)
     {
         string Show(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
         var tb = new TextBox { Text = Show(value), Classes = { "field", "number" }, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 64 };
-        if (min > -999999 || max < 999999) ToolTip.SetTip(tb, $"{Show(min)} to {Show(max)}");
+        var range = min > -999999 || max < 999999 ? $"{Show(min)} to {Show(max)}" : null;
+        var tip = relative ? (range is null ? "" : range + ". ") + "type -7 or +5 to change it by that much" : range;
+        if (tip is not null) ToolTip.SetTip(tb, tip);
         double current = value;
         void Apply()
         {
-            if (double.TryParse(tb.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v >= min && v <= max)
+            if (NumberEntry(tb.Text, current, min, max, relative) is double v)
             {
                 tb.Classes.Remove("invalid");
+                tb.Text = Show(v);
                 if (v != current) { current = v; onChange(v); }
             }
             else tb.Classes.Add("invalid");

@@ -11006,6 +11006,27 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 
 
 
+
+// --- relative number boxes: "-7" is damage, "+5" healing ---
+{
+    var NE = DungeonMapper.Views.MainWindow.NumberEntry;
+    Check(NE("-7", 21, 0, 21, true) == 14 && NE("+5", 14, 0, 21, true) == 19 && NE("+50", 14, 0, 21, true) == 21 && NE("-30", 14, 0, 21, true) == 0,
+        "number entry: relative -7 and +5 change the value, kept within min and max");
+    Check(NE("12", 21, 0, 21, true) == 12 && NE(" - 3 ", 10, 0, 21, true) == 7 && NE("abc", 10, 0, 21, true) is null && NE("-", 10, 0, 21, true) is null,
+        "number entry: a plain number still sets it; nonsense is refused");
+    Check(NE("-7", 10, -99, 999, false) == -7 && NE("-7", 10, 0, 21, false) is null, "number entry: not relative, -7 is just -7 (initiative)");
+    _ = new CanvasHarness();
+    var got = new List<double>();
+    var box = (Avalonia.Controls.TextBox)typeof(DungeonMapper.Views.MainWindow).GetMethod("AddonNumberBox", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+        .Invoke(null, new object[] { 21.0, 0.0, 21.0, (Action<double>)(v => got.Add(v)), true })!;
+    box.Text = "-7";
+    box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+    Check(got.SequenceEqual(new[] { 14.0 }) && box.Text == "14", $"number entry: the box takes -7 and shows the new value ({string.Join(",", got)} / {box.Text})");
+    box.Text = "+3";
+    box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+    Check(got.Last() == 17 && box.Text == "17", "number entry: then +3 from there");
+}
+
 // --- combat health (addons/combat with pf2e optional): hp badges during
 // combat, a type's max with a pawn's own, a Player's character's hp from pf2e ---
 {
@@ -11054,6 +11075,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(Menu(ana).Any(n => n.Text == "from the character sheet") && Menu(g1).Any(n => n.Text == "give it a max hp: this pawn's, or every Gob's"),
             "health: the pawn menu says where hp comes from");
         Check(Menu(ana).Any(n => n.Text == "initiative") && Menu(ana).Any(n => n.Text == "health"), "health: one combat section with initiative and health");
+        Check(Number(ana, "hp").Relative && !Menu(ana).First(n => n.Kind == "number").Relative, "health: the hp box takes -7 as damage (initiative does not)");
 
         Number(g1, "every Gob's max").OnChange!(10.0);
         hc.Raise();
