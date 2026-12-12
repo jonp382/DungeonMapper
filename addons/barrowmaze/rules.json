@@ -1,0 +1,4942 @@
+{
+ "backgrounds": [
+  {
+   "description": "Frequently bedridden; never developed much physical strength",
+   "name": "Sickly Childhood",
+   "other": "",
+   "roll": 1,
+   "stats": {
+    "str": -1
+   }
+  },
+  {
+   "description": "Sensitive to illness and discomfort",
+   "name": "Weak Constitution",
+   "other": "",
+   "roll": 2,
+   "stats": {
+    "con": -1
+   }
+  },
+  {
+   "description": "Everything just seems a little bit blurry",
+   "name": "Weak Eyesight",
+   "other": "",
+   "roll": 3,
+   "stats": {
+    "int": -1
+   }
+  },
+  {
+   "description": "A lingering sprain or break never healed correctly",
+   "name": "Old Injury",
+   "other": "",
+   "roll": 4,
+   "stats": {
+    "dex": -1
+   }
+  },
+  {
+   "description": "Constant coughing, sneezing, or rashes",
+   "name": "Allergy-Prone",
+   "other": "",
+   "roll": 5,
+   "stats": {
+    "con": -1
+   }
+  },
+  {
+   "description": "Food was scarce, resulting in poor muscle growth",
+   "name": "Malnourished Upbringing",
+   "other": "",
+   "roll": 6,
+   "stats": {
+    "str": -1
+   }
+  },
+  {
+   "description": "You were known for tripping over everything",
+   "name": "Clumsy Reputation",
+   "other": "",
+   "roll": 7,
+   "stats": {
+    "dex": -1
+   }
+  },
+  {
+   "description": "You had difficulty connecting with others",
+   "name": "Socially Awkward",
+   "other": "",
+   "roll": 8,
+   "stats": {
+    "cha": -1
+   }
+  },
+  {
+   "description": "Little exposure to knowledge or new ideas",
+   "name": "Sheltered Life",
+   "other": "",
+   "roll": 9,
+   "stats": {
+    "int": -1
+   }
+  },
+  {
+   "description": "You acted first and regretted later",
+   "name": "Impulsive Past",
+   "other": "",
+   "roll": 10,
+   "stats": {
+    "wis": -1
+   }
+  },
+  {
+   "description": "You struggled with attention or academics",
+   "name": "Uninterested in Learning",
+   "other": "",
+   "roll": 11,
+   "stats": {
+    "int": -1
+   }
+  },
+  {
+   "description": "You developed a habit of alienating people",
+   "name": "Mean Streak",
+   "other": "",
+   "roll": 12,
+   "stats": {
+    "cha": -1
+   }
+  },
+  {
+   "description": "Learned to charm audiences but grew up physically weak",
+   "name": "Child Performer",
+   "other": "-STR +CHA",
+   "roll": 13,
+   "stats": {
+    "cha": 1,
+    "str": -1
+   }
+  },
+  {
+   "description": "Strengthened from hammering metal but neglected schooling",
+   "name": "Apprenticed Blacksmith",
+   "other": "-INT +STR",
+   "roll": 14,
+   "stats": {
+    "int": -1,
+    "str": 1
+   }
+  },
+  {
+   "description": "Strong from lifting cargo but socially rough",
+   "name": "Dock Worker’s Son",
+   "other": "-CHA +STR",
+   "roll": 15,
+   "stats": {
+    "cha": -1,
+    "str": 1
+   }
+  },
+  {
+   "description": "Ran errands quickly through streets but physically weak",
+   "name": "Courier’s Child",
+   "other": "-STR +DEX",
+   "roll": 16,
+   "stats": {
+    "dex": 1,
+    "str": -1
+   }
+  },
+  {
+   "description": "Developed resilience but blunt and abrasive",
+   "name": "Shipyard Apprentice",
+   "other": "-CHA +CON",
+   "roll": 17,
+   "stats": {
+    "cha": -1,
+    "con": 1
+   }
+  },
+  {
+   "description": "Pickpocketed skillfully but had little formal education",
+   "name": "Street Thief",
+   "other": "-INT +DEX",
+   "roll": 18,
+   "stats": {
+    "dex": 1,
+    "int": -1
+   }
+  },
+  {
+   "description": "Agile from constant movement but often distracted",
+   "name": "Messenger in a Busy City",
+   "other": "-WIS +DEX",
+   "roll": 19,
+   "stats": {
+    "dex": 1,
+    "wis": -1
+   }
+  },
+  {
+   "description": "Learned everyday wisdom but little scholarship",
+   "name": "Practical Trade Apprentice",
+   "other": "-INT +WIS",
+   "roll": 20,
+   "stats": {
+    "int": -1,
+    "wis": 1
+   }
+  },
+  {
+   "description": "Learned much but never developed physical strength",
+   "name": "Scholar’s Assistant",
+   "other": "-STR +INT",
+   "roll": 21,
+   "stats": {
+    "int": 1,
+    "str": -1
+   }
+  },
+  {
+   "description": "Learned persuasion but naive to deception",
+   "name": "Traveling Troupe Member",
+   "other": "-WIS +CHA",
+   "roll": 22,
+   "stats": {
+    "cha": 1,
+    "wis": -1
+   }
+  },
+  {
+   "description": "Trained in etiquette and charm but physically delicate",
+   "name": "Noble Orphan",
+   "other": "-CON +CHA",
+   "roll": 23,
+   "stats": {
+    "cha": 1,
+    "con": -1
+   }
+  },
+  {
+   "description": "Trained to fight early, grew strong but frequently ill",
+   "name": "Child Soldier",
+   "other": "-CON +STR",
+   "roll": 24,
+   "stats": {
+    "con": -1,
+    "str": 1
+   }
+  },
+  {
+   "description": "Learned to fight fiercely but rarely thought ahead",
+   "name": "Brawler in Alley Fights",
+   "other": "-WIS +STR",
+   "roll": 25,
+   "stats": {
+    "str": 1,
+    "wis": -1
+   }
+  },
+  {
+   "description": "Endured hard work but lacked formal learning",
+   "name": "Farmhand Tutor",
+   "other": "-INT +CON",
+   "roll": 26,
+   "stats": {
+    "con": 1,
+    "int": -1
+   }
+  },
+  {
+   "description": "Grew smart but physically frail",
+   "name": "Illness Interrupted Studies",
+   "other": "-CHA +INT",
+   "roll": 27,
+   "stats": {
+    "cha": -1,
+    "int": 1
+   }
+  },
+  {
+   "description": "Gained insight but remained fragile",
+   "name": "Sickly Child Taught Meditation",
+   "other": "-CON +WIS",
+   "roll": 28,
+   "stats": {
+    "con": -1,
+    "wis": 1
+   }
+  },
+  {
+   "description": "Quick and lively but socially awkward",
+   "name": "Child Actor in Street Plays",
+   "other": "-CHA +DEX",
+   "roll": 29,
+   "stats": {
+    "cha": -1,
+    "dex": 1
+   }
+  },
+  {
+   "description": "Survived disease and hunger, tough but weak",
+   "name": "Orphaned in Harsh Lands",
+   "other": "-STR +CON",
+   "roll": 30,
+   "stats": {
+    "con": 1,
+    "str": -1
+   }
+  },
+  {
+   "description": "Spent youth doing hard farm work, building muscle but clumsy",
+   "name": "Farm Laborer",
+   "other": "-DEX +STR",
+   "roll": 31,
+   "stats": {
+    "dex": -1,
+    "str": 1
+   }
+  },
+  {
+   "description": "Learned to observe people but moved awkwardly",
+   "name": "Trader’s Orphan",
+   "other": "-DEX +WIS",
+   "roll": 32,
+   "stats": {
+    "dex": -1,
+    "wis": 1
+   }
+  },
+  {
+   "description": "Skilled in social arts but neglected study",
+   "name": "Courtly Student",
+   "other": "-INT +CHA",
+   "roll": 33,
+   "stats": {
+    "cha": 1,
+    "int": -1
+   }
+  },
+  {
+   "description": "Survived in wilderness, keen senses but weak body",
+   "name": "Forest Dweller",
+   "other": "-STR +WIS",
+   "roll": 34,
+   "stats": {
+    "str": -1,
+    "wis": 1
+   }
+  },
+  {
+   "description": "Learned letters and numbers but clumsy with hands",
+   "name": "Street Scribe",
+   "other": "-DEX +INT",
+   "roll": 35,
+   "stats": {
+    "dex": -1,
+    "int": 1
+   }
+  },
+  {
+   "description": "Became observant but socially reserved",
+   "name": "Raised by Strict Parent",
+   "other": "-CHA +WIS",
+   "roll": 36,
+   "stats": {
+    "cha": -1,
+    "wis": 1
+   }
+  },
+  {
+   "description": "Developed charisma but often stumbled",
+   "name": "Street Entertainer",
+   "other": "-DEX +CHA",
+   "roll": 37,
+   "stats": {
+    "cha": 1,
+    "dex": -1
+   }
+  },
+  {
+   "description": "Received education but became socially awkward",
+   "name": "Tutor’s Ward",
+   "other": "-CHA +INT",
+   "roll": 38,
+   "stats": {
+    "cha": -1,
+    "int": 1
+   }
+  },
+  {
+   "description": "Learned survival but naive about people",
+   "name": "Raised by an Isolated Hermit",
+   "other": "-WIS +CON",
+   "roll": 39,
+   "stats": {
+    "con": 1,
+    "wis": -1
+   }
+  },
+  {
+   "description": "Nimble from daily practice but fragile health",
+   "name": "Dancer’s Apprentice",
+   "other": "-CON +DEX",
+   "roll": 40,
+   "stats": {
+    "con": -1,
+    "dex": 1
+   }
+  },
+  {
+   "description": "Built endurance but awkward from cramped spaces",
+   "name": "Child Coal Miner",
+   "other": "-DEX +CON",
+   "roll": 41,
+   "stats": {
+    "con": 1,
+    "dex": -1
+   }
+  },
+  {
+   "description": "Observed carefully but lacked practical sense",
+   "name": "Apprentice Librarian",
+   "other": "-WIS +INT",
+   "roll": 42,
+   "stats": {
+    "int": 1,
+    "wis": -1
+   }
+  },
+  {
+   "description": "Family life didn’t follow norms",
+   "name": "Nontraditional Household",
+   "other": "--",
+   "roll": 43,
+   "stats": {}
+  },
+  {
+   "description": "Watched over by an older sibling",
+   "name": "Protective Sibling",
+   "other": "--",
+   "roll": 44,
+   "stats": {}
+  },
+  {
+   "description": "Moved between many places",
+   "name": "Travelled Frequently",
+   "other": "--",
+   "roll": 45,
+   "stats": {}
+  },
+  {
+   "description": "Everyone knew your business",
+   "name": "Small-Town Gossip Magnet",
+   "other": "--",
+   "roll": 46,
+   "stats": {}
+  },
+  {
+   "description": "Grew up without parents",
+   "name": "Orphan",
+   "other": "--",
+   "roll": 47,
+   "stats": {}
+  },
+  {
+   "description": "Grew up in a bustling city",
+   "name": "City Native",
+   "other": "--",
+   "roll": 48,
+   "stats": {}
+  },
+  {
+   "description": "Grew up playing all sorts of games",
+   "name": "Loved Games",
+   "other": "--",
+   "roll": 49,
+   "stats": {}
+  },
+  {
+   "description": "Guided by an older generation",
+   "name": "Raised by Grandparents",
+   "other": "--",
+   "roll": 50,
+   "stats": {}
+  },
+  {
+   "description": "Competed with someone constantly",
+   "name": "Childhood Rival",
+   "other": "--",
+   "roll": 51,
+   "stats": {}
+  },
+  {
+   "description": "Helped others in community tasks",
+   "name": "Local Volunteer",
+   "other": "--",
+   "roll": 52,
+   "stats": {}
+  },
+  {
+   "description": "Couldn’t resist wandering",
+   "name": "Loved Exploring",
+   "other": "--",
+   "roll": 53,
+   "stats": {}
+  },
+  {
+   "description": "Grew up largely unnoticed",
+   "name": "Quiet Childhood",
+   "other": "--",
+   "roll": 54,
+   "stats": {}
+  },
+  {
+   "description": "Childhood shaped by coastal life",
+   "name": "Near the Sea",
+   "other": "--",
+   "roll": 55,
+   "stats": {}
+  },
+  {
+   "description": "Strong imagination shaped early years",
+   "name": "Imaginary Friend",
+   "other": "--",
+   "roll": 56,
+   "stats": {}
+  },
+  {
+   "description": "Often participated in celebrations",
+   "name": "Local Festivals",
+   "other": "--",
+   "roll": 57,
+   "stats": {}
+  },
+  {
+   "description": "Spent much of childhood isolated",
+   "name": "Time Alone",
+   "other": "--",
+   "roll": 58,
+   "stats": {}
+  },
+  {
+   "description": "Raised around numerous animals",
+   "name": "Had Many Pets",
+   "other": "--",
+   "roll": 59,
+   "stats": {}
+  },
+  {
+   "description": "Grew up struggling to make ends meet",
+   "name": "Lived in Poverty",
+   "other": "--",
+   "roll": 60,
+   "stats": {}
+  },
+  {
+   "description": "One of many siblings",
+   "name": "Big Family",
+   "other": "--",
+   "roll": 61,
+   "stats": {}
+  },
+  {
+   "description": "Raised among many people",
+   "name": "Big Community",
+   "other": "--",
+   "roll": 62,
+   "stats": {}
+  },
+  {
+   "description": "Often targeted by peers",
+   "name": "Bullied Child",
+   "other": "--",
+   "roll": 63,
+   "stats": {}
+  },
+  {
+   "description": "Gathered trinkets or objects",
+   "name": "Childhood Collector",
+   "other": "--",
+   "roll": 64,
+   "stats": {}
+  },
+  {
+   "description": "Life was predictable and stable",
+   "name": "Middle-Class Comfort",
+   "other": "--",
+   "roll": 65,
+   "stats": {}
+  },
+  {
+   "description": "Grew up far from neighbors",
+   "name": "Isolated Area",
+   "other": "--",
+   "roll": 66,
+   "stats": {}
+  },
+  {
+   "description": "Grew up without siblings",
+   "name": "Only Child",
+   "other": "--",
+   "roll": 67,
+   "stats": {}
+  },
+  {
+   "description": "Often understood more than expected",
+   "name": "Naturally Insightful",
+   "other": "",
+   "roll": 68,
+   "stats": {
+    "wis": 1
+   }
+  },
+  {
+   "description": "Strength honed through work",
+   "name": "Hard Labor Experience",
+   "other": "",
+   "roll": 69,
+   "stats": {
+    "str": 1
+   }
+  },
+  {
+   "description": "Mentors helped you study",
+   "name": "Encouraged Student",
+   "other": "",
+   "roll": 70,
+   "stats": {
+    "int": 1
+   }
+  },
+  {
+   "description": "Strong from early sports",
+   "name": "Natural Athlete",
+   "other": "",
+   "roll": 71,
+   "stats": {
+    "str": 1
+   }
+  },
+  {
+   "description": "Grew up constructing small contraptions",
+   "name": "Imaginative Inventor",
+   "other": "",
+   "roll": 72,
+   "stats": {
+    "int": 1
+   }
+  },
+  {
+   "description": "Lived and worked with creatures",
+   "name": "Raised Around Animals",
+   "other": "",
+   "roll": 73,
+   "stats": {
+    "con": 1
+   }
+  },
+  {
+   "description": "People praised your presence",
+   "name": "Beloved by Community",
+   "other": "",
+   "roll": 74,
+   "stats": {
+    "cha": 1
+   }
+  },
+  {
+   "description": "Enjoyed making things by hand",
+   "name": "Amateur Craft Maker",
+   "other": "",
+   "roll": 75,
+   "stats": {
+    "dex": 1
+   }
+  },
+  {
+   "description": "Encouraged to question and explore",
+   "name": "Curious Learner",
+   "other": "",
+   "roll": 76,
+   "stats": {
+    "int": 1
+   }
+  },
+  {
+   "description": "Grew agile through constant movement",
+   "name": "Played in the Forest",
+   "other": "",
+   "roll": 77,
+   "stats": {
+    "dex": 1
+   }
+  },
+  {
+   "description": "Taught reflection and awareness",
+   "name": "Early Spiritual Guidance",
+   "other": "",
+   "roll": 78,
+   "stats": {
+    "wis": 1
+   }
+  },
+  {
+   "description": "Early hardships built endurance",
+   "name": "Hardy Upbringing",
+   "other": "",
+   "roll": 79,
+   "stats": {
+    "con": 1
+   }
+  },
+  {
+   "description": "Frequently picked on others",
+   "name": "Neighborhood Bully",
+   "other": "",
+   "roll": 80,
+   "stats": {
+    "str": 1
+   }
+  },
+  {
+   "description": "Raised far from civilization",
+   "name": "Wilderness Upbringing",
+   "other": "",
+   "roll": 81,
+   "stats": {
+    "str": 1
+   }
+  },
+  {
+   "description": "Entertained others when young",
+   "name": "Childhood Performer",
+   "other": "",
+   "roll": 82,
+   "stats": {
+    "cha": 1
+   }
+  },
+  {
+   "description": "Influenced by spiritual teachings",
+   "name": "Religious Upbringing",
+   "other": "",
+   "roll": 83,
+   "stats": {
+    "wis": 1
+   }
+  },
+  {
+   "description": "Taught proper manners from youth",
+   "name": "Formal Etiquette",
+   "other": "",
+   "roll": 84,
+   "stats": {
+    "cha": 1
+   }
+  },
+  {
+   "description": "Long days of work toughened you",
+   "name": "Built Endurance Early",
+   "other": "",
+   "roll": 85,
+   "stats": {
+    "con": 1
+   }
+  },
+  {
+   "description": "Charismatic since childhood",
+   "name": "Natural Performer",
+   "other": "",
+   "roll": 86,
+   "stats": {
+    "cha": 1
+   }
+  },
+  {
+   "description": "Rules and discipline were constant",
+   "name": "Strict Household",
+   "other": "",
+   "roll": 87,
+   "stats": {
+    "wis": 1
+   }
+  },
+  {
+   "description": "Life spent in the countryside",
+   "name": "Rural Upbringing",
+   "other": "",
+   "roll": 88,
+   "stats": {
+    "con": 1
+   }
+  },
+  {
+   "description": "Performed daring leaps and tricks",
+   "name": "Street Acrobatics",
+   "other": "",
+   "roll": 89,
+   "stats": {
+    "dex": 1
+   }
+  },
+  {
+   "description": "Spent free time making things",
+   "name": "Childhood Hobbyist",
+   "other": "",
+   "roll": 90,
+   "stats": {
+    "dex": 1
+   }
+  },
+  {
+   "description": "Books accompanied your childhood",
+   "name": "Loved to Read",
+   "other": "",
+   "roll": 91,
+   "stats": {
+    "int": 1
+   }
+  },
+  {
+   "description": "A dead relative wrote you in their will",
+   "name": "Received a Small Inheritance",
+   "other": "+500 gp",
+   "roll": 92,
+   "stats": {}
+  },
+  {
+   "description": "Artifact passed down from guardian",
+   "name": "Artifact heir",
+   "other": "Magic Item",
+   "roll": 93,
+   "stats": {}
+  },
+  {
+   "description": "One interest consumed your mind",
+   "name": "Obsessive",
+   "other": "+2 any stat, -1 rest",
+   "roll": 94,
+   "stats": {}
+  },
+  {
+   "description": "Heroic moment shaped you",
+   "name": "Once Saved Someone’s Life",
+   "other": "+1 any stat",
+   "roll": 95,
+   "stats": {}
+  },
+  {
+   "description": "Wealth opened many opportunities",
+   "name": "Grew up Wealthy",
+   "other": "+1 any stat",
+   "roll": 96,
+   "stats": {}
+  },
+  {
+   "description": "Personally taught by a skilled expert",
+   "name": "Mentored by a Master",
+   "other": "+1 any stat",
+   "roll": 97,
+   "stats": {}
+  },
+  {
+   "description": "Recognized for natural talent",
+   "name": "Prodigy",
+   "other": "+1 any stat",
+   "roll": 98,
+   "stats": {}
+  },
+  {
+   "description": "Grew up in a family who loved and supported you",
+   "name": "Loving Parents",
+   "other": "+1 any stat",
+   "roll": 99,
+   "stats": {}
+  },
+  {
+   "description": "A supernatural entity blessed you as a baby",
+   "name": "Supernatural Gift",
+   "other": "+2 any stat",
+   "roll": 100,
+   "stats": {}
+  }
+ ],
+ "classes": [
+  {
+   "casting": "cha",
+   "hit_die": 6,
+   "name": "Bard"
+  },
+  {
+   "casting": null,
+   "hit_die": 8,
+   "name": "Fighter"
+  },
+  {
+   "casting": null,
+   "hit_die": 8,
+   "name": "Barbarian"
+  },
+  {
+   "casting": null,
+   "hit_die": 4,
+   "name": "Houndmaster"
+  },
+  {
+   "casting": "wis",
+   "hit_die": 6,
+   "name": "Priest"
+  },
+  {
+   "casting": "cha",
+   "hit_die": 6,
+   "name": "Necromancer"
+  },
+  {
+   "casting": "dex",
+   "hit_die": 4,
+   "name": "Thief"
+  },
+  {
+   "casting": "int",
+   "hit_die": 8,
+   "name": "Ranger"
+  },
+  {
+   "casting": "int",
+   "hit_die": 4,
+   "name": "Wizard"
+  },
+  {
+   "casting": null,
+   "hit_die": null,
+   "name": "MAA"
+  },
+  {
+   "casting": null,
+   "hit_die": null,
+   "name": "Torchbearer"
+  }
+ ],
+ "levels": [
+  {
+   "level": 1,
+   "xp": 0
+  },
+  {
+   "level": 2,
+   "xp": 2000
+  },
+  {
+   "level": 3,
+   "xp": 4000
+  },
+  {
+   "level": 4,
+   "xp": 8000
+  },
+  {
+   "level": 5,
+   "xp": 15000
+  },
+  {
+   "level": 6,
+   "xp": 30000
+  },
+  {
+   "level": 7,
+   "xp": 65000
+  },
+  {
+   "level": 8,
+   "xp": 125000
+  },
+  {
+   "level": 9,
+   "xp": 200000
+  },
+  {
+   "level": 10,
+   "xp": 350000
+  }
+ ],
+ "note": "A home-brewed version of Barrowmaze / Labyrinth Lord, made for a group of friends.",
+ "occupations": [
+  {
+   "description": "Hunts rats",
+   "name": "Rat-catcher",
+   "roll": 1
+  },
+  {
+   "description": "Cleans chimneys",
+   "name": "Chimney sweep",
+   "roll": 2
+  },
+  {
+   "description": "Empties cesspits",
+   "name": "Gong farmer",
+   "roll": 3
+  },
+  {
+   "description": "Lives on charity",
+   "name": "Beggar",
+   "roll": 4
+  },
+  {
+   "description": "Collects leeches",
+   "name": "Leech gatherer",
+   "roll": 5
+  },
+  {
+   "description": "Digs graves",
+   "name": "Gravedigger",
+   "roll": 6
+  },
+  {
+   "description": "Helps executions",
+   "name": "Executioner’s Assistant",
+   "roll": 7
+  },
+  {
+   "description": "Helps prepare meat",
+   "name": "Butcher’s Assistant",
+   "roll": 8
+  },
+  {
+   "description": "Processes hides",
+   "name": "Tannery worker",
+   "roll": 9
+  },
+  {
+   "description": "Washes dishes",
+   "name": "Scullery maid",
+   "roll": 10
+  },
+  {
+   "description": "General field labor",
+   "name": "Farmhand",
+   "roll": 11
+  },
+  {
+   "description": "Separates grain",
+   "name": "Thresher",
+   "roll": 12
+  },
+  {
+   "description": "Heavy farm work",
+   "name": "Field laborer",
+   "roll": 13
+  },
+  {
+   "description": "Tends pigs",
+   "name": "Pig herder",
+   "roll": 14
+  },
+  {
+   "description": "Steals from graves",
+   "name": "Grave robber",
+   "roll": 15
+  },
+  {
+   "description": "Cleans streets",
+   "name": "Street sweeper",
+   "roll": 16
+  },
+  {
+   "description": "Cleans stables",
+   "name": "Stable muckraker",
+   "roll": 17
+  },
+  {
+   "description": "Loads cargo",
+   "name": "Dock porter",
+   "roll": 18
+  },
+  {
+   "description": "Helps fishing",
+   "name": "Fisherman’s Assistant",
+   "roll": 19
+  },
+  {
+   "description": "Carries grain/flour",
+   "name": "Miller’s runner",
+   "roll": 20
+  },
+  {
+   "description": "Washes clothes",
+   "name": "Washerwoman",
+   "roll": 21
+  },
+  {
+   "description": "Collects ashes",
+   "name": "Ash collector",
+   "roll": 22
+  },
+  {
+   "description": "Helps make barrels",
+   "name": "Cooper’s Assistant",
+   "roll": 23
+  },
+  {
+   "description": "Hauls bricks",
+   "name": "Brick carrier",
+   "roll": 24
+  },
+  {
+   "description": "Makes charcoal",
+   "name": "Charcoal burner",
+   "roll": 25
+  },
+  {
+   "description": "Works small plots",
+   "name": "Peasant farmer",
+   "roll": 26
+  },
+  {
+   "description": "Collects firewood",
+   "name": "Wood gatherer",
+   "roll": 27
+  },
+  {
+   "description": "Digs ditches",
+   "name": "Ditch digger",
+   "roll": 28
+  },
+  {
+   "description": "Helps make candles",
+   "name": "Candle maker’s Assistant",
+   "roll": 29
+  },
+  {
+   "description": "Bound laborer",
+   "name": "Serf / Villein",
+   "roll": 30
+  },
+  {
+   "description": "Tends sheep",
+   "name": "Shepherd",
+   "roll": 31
+  },
+  {
+   "description": "Keeps hives",
+   "name": "Beekeeper",
+   "roll": 32
+  },
+  {
+   "description": "Spins fibers",
+   "name": "Spinner",
+   "roll": 33
+  },
+  {
+   "description": "Weaves cloth",
+   "name": "Weaver",
+   "roll": 34
+  },
+  {
+   "description": "Dyes fabric",
+   "name": "Dyer",
+   "roll": 35
+  },
+  {
+   "description": "Repairs shoes",
+   "name": "Cobbler",
+   "roll": 36
+  },
+  {
+   "description": "Makes leather",
+   "name": "Tanner",
+   "roll": 37
+  },
+  {
+   "description": "Prepares meat",
+   "name": "Butcher",
+   "roll": 38
+  },
+  {
+   "description": "Bakes bread",
+   "name": "Baker",
+   "roll": 39
+  },
+  {
+   "description": "Makes ale/beer",
+   "name": "Brewer",
+   "roll": 40
+  },
+  {
+   "description": "Distills spirits",
+   "name": "Distiller",
+   "roll": 41
+  },
+  {
+   "description": "Builds woodwork",
+   "name": "Carpenter",
+   "roll": 42
+  },
+  {
+   "description": "Makes wheels",
+   "name": "Wheelwright",
+   "roll": 43
+  },
+  {
+   "description": "Makes barrels",
+   "name": "Cooper",
+   "roll": 44
+  },
+  {
+   "description": "Makes pottery",
+   "name": "Potter",
+   "roll": 45
+  },
+  {
+   "description": "Catches fish",
+   "name": "Fisherman",
+   "roll": 46
+  },
+  {
+   "description": "Works on ships",
+   "name": "Sailor",
+   "roll": 47
+  },
+  {
+   "description": "Builds ships",
+   "name": "Shipwright",
+   "roll": 48
+  },
+  {
+   "description": "Builds with stone",
+   "name": "Mason",
+   "roll": 49
+  },
+  {
+   "description": "Cuts stone",
+   "name": "Stonecutter",
+   "roll": 50
+  },
+  {
+   "description": "Builds roofs",
+   "name": "Thatcher / Roofer",
+   "roll": 51
+  },
+  {
+   "description": "Applies wall plaster",
+   "name": "Plasterer",
+   "roll": 52
+  },
+  {
+   "description": "Prepares healing herbs",
+   "name": "Herbalist",
+   "roll": 53
+  },
+  {
+   "description": "Makes medicines",
+   "name": "Apothecary",
+   "roll": 54
+  },
+  {
+   "description": "Assists childbirth",
+   "name": "Midwife",
+   "roll": 55
+  },
+  {
+   "description": "Minor surgery & grooming",
+   "name": "Barber-surgeon",
+   "roll": 56
+  },
+  {
+   "description": "Makes arrows",
+   "name": "Fletcher",
+   "roll": 57
+  },
+  {
+   "description": "Crafts bows",
+   "name": "Bowyer",
+   "roll": 58
+  },
+  {
+   "description": "Repairs locks",
+   "name": "Locksmith",
+   "roll": 59
+  },
+  {
+   "description": "Forges metalwork",
+   "name": "Blacksmith",
+   "roll": 60
+  },
+  {
+   "description": "Shoes horses",
+   "name": "Farrier",
+   "roll": 61
+  },
+  {
+   "description": "Crafts silver goods",
+   "name": "Silversmith",
+   "roll": 62
+  },
+  {
+   "description": "Crafts gold goods",
+   "name": "Goldsmith",
+   "roll": 63
+  },
+  {
+   "description": "Cuts gemstones",
+   "name": "Gemcutter",
+   "roll": 64
+  },
+  {
+   "description": "Sells jewelry",
+   "name": "Jeweler",
+   "roll": 65
+  },
+  {
+   "description": "Paints art/murals",
+   "name": "Painter",
+   "roll": 66
+  },
+  {
+   "description": "Runs lodging house",
+   "name": "Innkeeper",
+   "roll": 67
+  },
+  {
+   "description": "Trades goods",
+   "name": "Merchant",
+   "roll": 68
+  },
+  {
+   "description": "Manages trade",
+   "name": "Trader / Factor",
+   "roll": 69
+  },
+  {
+   "description": "Moves illegal goods",
+   "name": "Smuggler / Fence",
+   "roll": 70
+  },
+  {
+   "description": "Announces news",
+   "name": "Town crier",
+   "roll": 71
+  },
+  {
+   "description": "Delivers messages",
+   "name": "Courier",
+   "roll": 72
+  },
+  {
+   "description": "Draws maps",
+   "name": "Mapmaker",
+   "roll": 73
+  },
+  {
+   "description": "Writes documents",
+   "name": "Scribe",
+   "roll": 74
+  },
+  {
+   "description": "Decorates manuscripts",
+   "name": "Illuminator",
+   "roll": 75
+  },
+  {
+   "description": "Keeps books",
+   "name": "Librarian",
+   "roll": 76
+  },
+  {
+   "description": "Studies knowledge",
+   "name": "Scholar",
+   "roll": 77
+  },
+  {
+   "description": "Teaches children",
+   "name": "Tutor",
+   "roll": 78
+  },
+  {
+   "description": "Ponders ideas",
+   "name": "Philosopher",
+   "roll": 79
+  },
+  {
+   "description": "Experiments with substances",
+   "name": "Alchemist",
+   "roll": 80
+  },
+  {
+   "description": "Interprets stars",
+   "name": "Astrologer",
+   "roll": 81
+  },
+  {
+   "description": "Treats illness",
+   "name": "Physician",
+   "roll": 82
+  },
+  {
+   "description": "Guards streets",
+   "name": "Town watchman",
+   "roll": 83
+  },
+  {
+   "description": "Professional soldier",
+   "name": "Man-at-arms",
+   "roll": 84
+  },
+  {
+   "description": "Bow soldier",
+   "name": "Archer",
+   "roll": 85
+  },
+  {
+   "description": "Uses crossbow",
+   "name": "Crossbowman",
+   "roll": 86
+  },
+  {
+   "description": "Trains under knight",
+   "name": "Squire",
+   "roll": 87
+  },
+  {
+   "description": "Armored noble warrior",
+   "name": "Knight",
+   "roll": 88
+  },
+  {
+   "description": "Announces nobles",
+   "name": "Herald",
+   "roll": 89
+  },
+  {
+   "description": "Oversees law",
+   "name": "Magistrate",
+   "roll": 90
+  },
+  {
+   "description": "Enforces lord’s will",
+   "name": "Bailiff",
+   "roll": 91
+  },
+  {
+   "description": "Manages estate labor",
+   "name": "Reeve",
+   "roll": 92
+  },
+  {
+   "description": "Collects taxes",
+   "name": "Tax collector",
+   "roll": 93
+  },
+  {
+   "description": "Counsel to rulers",
+   "name": "Advisor",
+   "roll": 94
+  },
+  {
+   "description": "Leads monastery",
+   "name": "Abbot / Abbess",
+   "roll": 95
+  },
+  {
+   "description": "High church leader",
+   "name": "Bishop",
+   "roll": 96
+  },
+  {
+   "description": "Influences court",
+   "name": "Noble courtier",
+   "roll": 97
+  },
+  {
+   "description": "Lesser noble",
+   "name": "Baron",
+   "roll": 98
+  },
+  {
+   "description": "High-ranking noble",
+   "name": "Duke",
+   "roll": 99
+  },
+  {
+   "description": "Supreme ruler",
+   "name": "King / Queen",
+   "roll": 100
+  }
+ ],
+ "races": [
+  {
+   "ability": "+2 HP at LVL 1, Roll HP with advantage",
+   "description": "Stout, Long Beard",
+   "height": "4ft",
+   "languages": "Common, Dwarvish",
+   "name": "Dwarf"
+  },
+  {
+   "ability": "+1 bonus to attack or casting",
+   "description": "Slender, elegant features, smooth faces, pointed ears",
+   "height": "6ft",
+   "languages": "Common, Elvish, Sylvan",
+   "name": "Elf"
+  },
+  {
+   "ability": "Once per day, you can reroll an attack or spellcasting check",
+   "description": "Slender, pointed ears",
+   "height": "3ft",
+   "languages": "Common, Gnomish",
+   "name": "Gnome"
+  },
+  {
+   "ability": "Roll talents twice and choose result",
+   "description": "Mixture of Elf and Human",
+   "height": "6ft",
+   "languages": "Common, Elvish",
+   "name": "Half-Elf"
+  },
+  {
+   "ability": "After each long rest, gain a luck token",
+   "description": "Curly hair, big hairy feet",
+   "height": "3ft",
+   "languages": "Common",
+   "name": "Halfling"
+  },
+  {
+   "ability": "You gain one additional talent roll at 1st LVL",
+   "description": "Wide range of features",
+   "height": "5-6ft",
+   "languages": "Common, One Common Language",
+   "name": "Human"
+  }
+ ],
+ "shop": [
+  {
+   "cost": 10,
+   "kind": "weapon",
+   "name": "Bastard sword",
+   "stats": {
+    "atk": 0,
+    "damage": "1d8/1d10",
+    "properties": "Versatile",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 6
+  },
+  {
+   "cost": 0.05,
+   "kind": "weapon",
+   "name": "Club",
+   "stats": {
+    "atk": 0,
+    "damage": "1d4",
+    "properties": "Simple",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 8,
+   "kind": "weapon",
+   "name": "Crossbow",
+   "stats": {
+    "atk": 0,
+    "damage": "1d6",
+    "properties": "2 Handed, Loading",
+    "range": "120'",
+    "skill": "DEX"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 1,
+   "kind": "weapon",
+   "name": "Dagger",
+   "stats": {
+    "atk": 0,
+    "damage": "1d4",
+    "properties": "Finesse, Simple",
+    "range": "Melee/Th 30'",
+    "skill": "DEX"
+   },
+   "weight": 1
+  },
+  {
+   "cost": 10,
+   "kind": "weapon",
+   "name": "Greataxe",
+   "stats": {
+    "atk": 0,
+    "damage": "1d8/1d10",
+    "properties": "Versatile",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 7
+  },
+  {
+   "cost": 12,
+   "kind": "weapon",
+   "name": "Greatsword",
+   "stats": {
+    "atk": 0,
+    "damage": "1d12",
+    "properties": "2 Handed",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 8
+  },
+  {
+   "cost": 10,
+   "kind": "weapon",
+   "name": "Halberd",
+   "stats": {
+    "atk": 0,
+    "damage": "1d10",
+    "properties": "2 Handed, Reach",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 6
+  },
+  {
+   "cost": 1,
+   "kind": "weapon",
+   "name": "Handaxe",
+   "stats": {
+    "atk": 0,
+    "damage": "1d6",
+    "properties": "Thrown",
+    "range": "Melee/Th 30'",
+    "skill": "STR"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 0.5,
+   "kind": "weapon",
+   "name": "Javelin",
+   "stats": {
+    "atk": 0,
+    "damage": "1d4",
+    "properties": "Thrown",
+    "range": "Melee/Th 60'",
+    "skill": "DEX"
+   },
+   "weight": 2
+  },
+  {
+   "cost": 8,
+   "kind": "weapon",
+   "name": "Longbow",
+   "stats": {
+    "atk": 0,
+    "damage": "1d8",
+    "properties": "2 Handed",
+    "range": "120'",
+    "skill": "DEX"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 24,
+   "kind": "weapon",
+   "name": "Longbow, Artisan",
+   "stats": {
+    "atk": 0,
+    "damage": "1d8",
+    "properties": "2 Handed",
+    "range": "120'",
+    "skill": "DEX"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 9,
+   "kind": "weapon",
+   "name": "Longsword",
+   "stats": {
+    "atk": 0,
+    "damage": "1d8",
+    "properties": "",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 5,
+   "kind": "weapon",
+   "name": "Mace",
+   "stats": {
+    "atk": 0,
+    "damage": "1d6",
+    "properties": "",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 6,
+   "kind": "weapon",
+   "name": "Shortbow",
+   "stats": {
+    "atk": 0,
+    "damage": "1d4",
+    "properties": "2 Handed",
+    "range": "90'",
+    "skill": "STR"
+   },
+   "weight": 2
+  },
+  {
+   "cost": 7,
+   "kind": "weapon",
+   "name": "Shortsword",
+   "stats": {
+    "atk": 0,
+    "damage": "1d6",
+    "properties": "",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 2
+  },
+  {
+   "cost": 1,
+   "kind": "weapon",
+   "name": "Spear",
+   "stats": {
+    "atk": 0,
+    "damage": "1d6",
+    "properties": "Reach",
+    "range": "Close",
+    "skill": "STR"
+   },
+   "weight": 6
+  },
+  {
+   "cost": 0.5,
+   "kind": "weapon",
+   "name": "Staff",
+   "stats": {
+    "atk": 0,
+    "damage": "1d4",
+    "properties": "2 Handed, Simple",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 10,
+   "kind": "weapon",
+   "name": "Warhammer",
+   "stats": {
+    "atk": 0,
+    "damage": "1d10",
+    "properties": "2 Handed",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 5
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Magic Longsword +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d8",
+    "properties": "(magical)",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Returning Dagger +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d4",
+    "properties": "Finesse, Simple (magical)",
+    "range": "Melee/Th 30'",
+    "skill": "DEX"
+   },
+   "weight": 1
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Magic Staff +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d4",
+    "properties": "2 Handed, Simple (magical)",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Magic Mace +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d6",
+    "properties": "(magical)",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Magic Sword +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d8",
+    "properties": "Can Cast Light (magical)",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Spider Silk Bow +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d8",
+    "properties": "2 Handed, reroll 1 nat1 per attack (magical)",
+    "range": "120'",
+    "skill": "DEX"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Magic Battle Axe +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d8/1d10",
+    "properties": "Versatile (magical)",
+    "range": "Melee",
+    "skill": "STR"
+   },
+   "weight": 7
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Magic Crossbow +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d6",
+    "properties": "2 Handed, Loading (magical)",
+    "range": "120'",
+    "skill": "DEX"
+   },
+   "weight": 4
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Hand Axe +1",
+   "stats": {
+    "atk": 1,
+    "damage": "1d6",
+    "properties": "Can cast light (magical)",
+    "range": "Melee/Th 30'",
+    "skill": "STR"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 0,
+   "kind": "weapon",
+   "name": "Glock +2",
+   "stats": {
+    "atk": 2,
+    "damage": "1d8",
+    "properties": "2 Handed, reroll 1 nat1 per attack (magical)",
+    "range": "120'",
+    "skill": "DEX"
+   },
+   "weight": 3
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "No Armour",
+   "stats": {
+    "ac": "10",
+    "dex_cap": null,
+    "mod": 10,
+    "properties": ""
+   },
+   "weight": 0
+  },
+  {
+   "cost": 10,
+   "kind": "armour",
+   "name": "Leather Armour",
+   "stats": {
+    "ac": "11 + DEX mod",
+    "dex_cap": null,
+    "mod": 11,
+    "properties": ""
+   },
+   "weight": 15
+  },
+  {
+   "cost": 60,
+   "kind": "armour",
+   "name": "Chainmail",
+   "stats": {
+    "ac": "13 + DEX mod (Max 2)",
+    "dex_cap": 2,
+    "mod": 13,
+    "properties": "Disadvantage on stealth, swim"
+   },
+   "weight": 30
+  },
+  {
+   "cost": 250,
+   "kind": "armour",
+   "name": "Plate mail",
+   "stats": {
+    "ac": "16",
+    "dex_cap": 0,
+    "mod": 16,
+    "properties": "Disadvantage on stealth, no swim"
+   },
+   "weight": 50
+  },
+  {
+   "cost": 15,
+   "kind": "armour",
+   "name": "Shield",
+   "stats": {
+    "ac": "AC + 2",
+    "dex_cap": null,
+    "mod": 2,
+    "properties": "Occupies one hand"
+   },
+   "weight": 10
+  },
+  {
+   "cost": 240,
+   "kind": "armour",
+   "name": "Mithral Chainmail",
+   "stats": {
+    "ac": "13 + DEX mod (Max 2)",
+    "dex_cap": 2,
+    "mod": 13,
+    "properties": "No penalty to stealth or swim"
+   },
+   "weight": 30
+  },
+  {
+   "cost": 1000,
+   "kind": "armour",
+   "name": "Mithral Plate mail",
+   "stats": {
+    "ac": "16",
+    "dex_cap": 0,
+    "mod": 16,
+    "properties": "No penalty to stealth or swim"
+   },
+   "weight": 50
+  },
+  {
+   "cost": 60,
+   "kind": "armour",
+   "name": "Magical Chainmail +1",
+   "stats": {
+    "ac": "14 + DEX mod (Max 2)",
+    "dex_cap": 2,
+    "mod": 14,
+    "properties": "Disadvantage on stealth, swim"
+   },
+   "weight": 30
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Magical Plate mail +1",
+   "stats": {
+    "ac": "17",
+    "dex_cap": 0,
+    "mod": 17,
+    "properties": ""
+   },
+   "weight": 50
+  },
+  {
+   "cost": 15,
+   "kind": "armour",
+   "name": "Magical Shield +1",
+   "stats": {
+    "ac": "AC + 3",
+    "dex_cap": null,
+    "mod": 3,
+    "properties": "Occupies one hand"
+   },
+   "weight": 10
+  },
+  {
+   "cost": 15,
+   "kind": "armour",
+   "name": "Magical Helmet +1",
+   "stats": {
+    "ac": "AC + 1",
+    "dex_cap": null,
+    "mod": 1,
+    "properties": "Can cast levitation"
+   },
+   "weight": 5
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Gauntlets of Dexterity",
+   "stats": {
+    "ac": "",
+    "dex_cap": null,
+    "mod": 0,
+    "properties": "18 Dex while wearing"
+   },
+   "weight": 0.1
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Green Man's Robe",
+   "stats": {
+    "ac": "",
+    "dex_cap": null,
+    "mod": 0,
+    "properties": "0.5 dmg from cold sources"
+   },
+   "weight": 0.1
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Ring of Protection",
+   "stats": {
+    "ac": "AC + 1",
+    "dex_cap": null,
+    "mod": 1,
+    "properties": ""
+   },
+   "weight": 0
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Gauntlets of Swimming and Climbing",
+   "stats": {
+    "ac": "",
+    "dex_cap": null,
+    "mod": 0,
+    "properties": "Advantage on Swimming and Climbing"
+   },
+   "weight": 0.1
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Cloak of Protection",
+   "stats": {
+    "ac": "AC + 1",
+    "dex_cap": null,
+    "mod": 1,
+    "properties": ""
+   },
+   "weight": 0
+  },
+  {
+   "cost": 0,
+   "kind": "armour",
+   "name": "Bracer of Defense",
+   "stats": {
+    "ac": "18",
+    "dex_cap": 0,
+    "mod": 18,
+    "properties": "AC set to 18"
+   },
+   "weight": 0.1
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Arrows (20)",
+   "weight": 3
+  },
+  {
+   "cost": 2,
+   "kind": "item",
+   "name": "Backpack (empty)",
+   "weight": 2
+  },
+  {
+   "cost": 0.6,
+   "kind": "item",
+   "name": "Bedroll & Blanket",
+   "weight": 3
+  },
+  {
+   "cost": 5,
+   "kind": "item",
+   "name": "Block and tackle",
+   "weight": 5
+  },
+  {
+   "cost": 2,
+   "kind": "item",
+   "name": "Bottle, wine, glass",
+   "weight": 0
+  },
+  {
+   "cost": 0.1,
+   "kind": "item",
+   "name": "Candles (10)",
+   "weight": 0
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Case, map or scroll",
+   "weight": 0.5
+  },
+  {
+   "cost": 30,
+   "kind": "item",
+   "name": "Chain (10 ft.)",
+   "weight": 2
+  },
+  {
+   "cost": 2,
+   "kind": "item",
+   "name": "Crowbar",
+   "weight": 5
+  },
+  {
+   "cost": 0.03,
+   "kind": "item",
+   "name": "Flask (empty)",
+   "weight": 1.5
+  },
+  {
+   "cost": 2,
+   "kind": "item",
+   "name": "Flint and steel",
+   "weight": 0
+  },
+  {
+   "cost": 5,
+   "kind": "item",
+   "name": "Garlic (3 cloves)",
+   "weight": 0
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Grappling hook",
+   "weight": 4
+  },
+  {
+   "cost": 0.5,
+   "kind": "item",
+   "name": "Hammer",
+   "weight": 2
+  },
+  {
+   "cost": 25,
+   "kind": "item",
+   "name": "Holy symbol, silver",
+   "weight": 1
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Holy symbol, wooden",
+   "weight": 0
+  },
+  {
+   "cost": 25,
+   "kind": "item",
+   "name": "Holy water (flask)",
+   "weight": 1
+  },
+  {
+   "cost": 8,
+   "kind": "item",
+   "name": "Ink (1 oz. vial)",
+   "weight": 0
+  },
+  {
+   "cost": 0.05,
+   "kind": "item",
+   "name": "Ladder, 10-foot",
+   "weight": 20
+  },
+  {
+   "cost": 9,
+   "kind": "item",
+   "name": "Lantern",
+   "weight": 3
+  },
+  {
+   "cost": 20,
+   "kind": "item",
+   "name": "Lock",
+   "weight": 1
+  },
+  {
+   "cost": 15,
+   "kind": "item",
+   "name": "Manacles",
+   "weight": 2
+  },
+  {
+   "cost": 10,
+   "kind": "item",
+   "name": "Mirror, small steel",
+   "weight": 0.5
+  },
+  {
+   "cost": 0.1,
+   "kind": "item",
+   "name": "Oil (1-pint flask) (24 turns)",
+   "weight": 1
+  },
+  {
+   "cost": 0.4,
+   "kind": "item",
+   "name": "Paper (sheet)",
+   "weight": 0
+  },
+  {
+   "cost": 0.2,
+   "kind": "item",
+   "name": "Parchment (sheet)",
+   "weight": 0
+  },
+  {
+   "cost": 3,
+   "kind": "item",
+   "name": "Pick, miner’s",
+   "weight": 10
+  },
+  {
+   "cost": 0.2,
+   "kind": "item",
+   "name": "Pole, 10-foot wooden",
+   "weight": 8
+  },
+  {
+   "cost": 0.1,
+   "kind": "item",
+   "name": "Pouch, small",
+   "weight": 0.5
+  },
+  {
+   "cost": 0.1,
+   "kind": "item",
+   "name": "Quill pen",
+   "weight": 0
+  },
+  {
+   "cost": 0.5,
+   "kind": "item",
+   "name": "Rations, trail (per day, preserved)",
+   "weight": 1
+  },
+  {
+   "cost": 0.2,
+   "kind": "item",
+   "name": "Rations, unpreserved (per day)",
+   "weight": 1
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Rope, hemp (50 ft.)",
+   "weight": 10
+  },
+  {
+   "cost": 10,
+   "kind": "item",
+   "name": "Rope, silk (50 ft.)",
+   "weight": 5
+  },
+  {
+   "cost": 0.2,
+   "kind": "item",
+   "name": "Sack, large (empty)",
+   "weight": 0.5
+  },
+  {
+   "cost": 25,
+   "kind": "item",
+   "name": "Saddle",
+   "weight": 25
+  },
+  {
+   "cost": 0.1,
+   "kind": "item",
+   "name": "Saddle bag",
+   "weight": 0.5
+  },
+  {
+   "cost": 2,
+   "kind": "item",
+   "name": "Shovel",
+   "weight": 8
+  },
+  {
+   "cost": 5,
+   "kind": "item",
+   "name": "Sledgehammer",
+   "weight": 8
+  },
+  {
+   "cost": 15,
+   "kind": "item",
+   "name": "Spell book (blank)",
+   "weight": 3
+  },
+  {
+   "cost": 0.1,
+   "kind": "item",
+   "name": "Spike, iron",
+   "weight": 0.6
+  },
+  {
+   "cost": 1000,
+   "kind": "item",
+   "name": "Spyglass",
+   "weight": 1
+  },
+  {
+   "cost": 0.02,
+   "kind": "item",
+   "name": "Stake, wooden",
+   "weight": 0.3
+  },
+  {
+   "cost": 30,
+   "kind": "item",
+   "name": "Thieves’ tools",
+   "weight": 1
+  },
+  {
+   "cost": 0.04,
+   "kind": "item",
+   "name": "Torch (6 turns)",
+   "weight": 1
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Vial (for ink, potion, or holy water)",
+   "weight": 0.1
+  },
+  {
+   "cost": 1,
+   "kind": "item",
+   "name": "Waterskin/Wineskin",
+   "weight": 4
+  },
+  {
+   "cost": 0.5,
+   "kind": "item",
+   "name": "Wine (1 pint)",
+   "weight": 0.25
+  },
+  {
+   "cost": 12.1,
+   "kind": "item",
+   "name": "Adventuring Pack",
+   "weight": 26.6
+  },
+  {
+   "cost": 31,
+   "kind": "item",
+   "name": "MAA Starter",
+   "weight": 25
+  },
+  {
+   "cost": 0,
+   "kind": "item",
+   "name": "Health Potion",
+   "weight": 0.5
+  },
+  {
+   "cost": 0.05,
+   "kind": "item",
+   "name": "Arrow",
+   "weight": 0.15
+  }
+ ],
+ "slots": [
+  {
+   "class": "Priest/Necro",
+   "level": 1,
+   "slots": [
+    2,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 2,
+   "slots": [
+    3,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 3,
+   "slots": [
+    3,
+    1,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 4,
+   "slots": [
+    3,
+    2,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 5,
+   "slots": [
+    3,
+    2,
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 6,
+   "slots": [
+    3,
+    2,
+    2,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 7,
+   "slots": [
+    3,
+    3,
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 8,
+   "slots": [
+    3,
+    3,
+    2,
+    2,
+    0
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 9,
+   "slots": [
+    3,
+    3,
+    2,
+    2,
+    1
+   ]
+  },
+  {
+   "class": "Priest/Necro",
+   "level": 10,
+   "slots": [
+    3,
+    3,
+    3,
+    2,
+    2
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 1,
+   "slots": [
+    3,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 2,
+   "slots": [
+    4,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 3,
+   "slots": [
+    4,
+    1,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 4,
+   "slots": [
+    4,
+    2,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 5,
+   "slots": [
+    4,
+    2,
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 6,
+   "slots": [
+    4,
+    3,
+    2,
+    0,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 7,
+   "slots": [
+    4,
+    3,
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 8,
+   "slots": [
+    4,
+    4,
+    2,
+    2,
+    0
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 9,
+   "slots": [
+    4,
+    4,
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "class": "Wizard",
+   "level": 10,
+   "slots": [
+    4,
+    4,
+    4,
+    2,
+    2
+   ]
+  }
+ ],
+ "source": "Barrowmaze.xlsm",
+ "spell_dcs": [
+  {
+   "class": "Bard",
+   "dc": 14,
+   "spell": "Inspire"
+  },
+  {
+   "class": "Bard",
+   "dc": 14,
+   "spell": "Fascinate"
+  },
+  {
+   "class": "Ranger",
+   "dc": 12,
+   "spell": "Salve"
+  },
+  {
+   "class": "Ranger",
+   "dc": 13,
+   "spell": "Stimulant"
+  },
+  {
+   "class": "Ranger",
+   "dc": 14,
+   "spell": "Berserk"
+  },
+  {
+   "class": "Ranger",
+   "dc": 15,
+   "spell": "Restorative"
+  },
+  {
+   "class": "Ranger",
+   "dc": 16,
+   "spell": "Curative"
+  },
+  {
+   "class": "Ranger",
+   "dc": 9,
+   "spell": "Salve-"
+  },
+  {
+   "class": "Ranger",
+   "dc": 10,
+   "spell": "Stimulant-"
+  },
+  {
+   "class": "Ranger",
+   "dc": 11,
+   "spell": "Berserk-"
+  },
+  {
+   "class": "Ranger",
+   "dc": 12,
+   "spell": "Restorative-"
+  },
+  {
+   "class": "Ranger",
+   "dc": 13,
+   "spell": "Curative-"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 11,
+   "spell": "Protection from Evil"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 11,
+   "spell": "Seal Soul"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 11,
+   "spell": "Sleep"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 11,
+   "spell": "Turn Undead"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 11,
+   "spell": "Undeath"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 11,
+   "spell": "Withermark"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 12,
+   "spell": "Bane"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 12,
+   "spell": "Command Undead"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 12,
+   "spell": "Final Toll"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 12,
+   "spell": "Ghoul Touch"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 12,
+   "spell": "Lamentation"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 12,
+   "spell": "Silence"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 13,
+   "spell": "Animate Dead"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 13,
+   "spell": "Drain Life"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 13,
+   "spell": "Lay to Rest"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 13,
+   "spell": "Read Memory"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 13,
+   "spell": "Reap the Soul"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 13,
+   "spell": "Speak with Dead"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 14,
+   "spell": "Ashes to Ashes"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 14,
+   "spell": "Excoriate"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 14,
+   "spell": "Necronomicon"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 14,
+   "spell": "Revenant"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 14,
+   "spell": "Tether Essence"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 14,
+   "spell": "Vision"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 15,
+   "spell": "Anchor in Death"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 15,
+   "spell": "Create Undead"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 15,
+   "spell": "Dust to Dust"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 15,
+   "spell": "Ghost Form"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 15,
+   "spell": "Raise Dead"
+  },
+  {
+   "class": "Necromancer",
+   "dc": 15,
+   "spell": "Summon Soul"
+  },
+  {
+   "class": "Priest",
+   "dc": 11,
+   "spell": "Cure Wounds"
+  },
+  {
+   "class": "Priest",
+   "dc": 11,
+   "spell": "Holy Weapon"
+  },
+  {
+   "class": "Priest",
+   "dc": 11,
+   "spell": "Light"
+  },
+  {
+   "class": "Priest",
+   "dc": 11,
+   "spell": "Protection from Evil"
+  },
+  {
+   "class": "Priest",
+   "dc": 11,
+   "spell": "Shield of Faith"
+  },
+  {
+   "class": "Priest",
+   "dc": 11,
+   "spell": "Turn Undead"
+  },
+  {
+   "class": "Priest",
+   "dc": 12,
+   "spell": "Augury"
+  },
+  {
+   "class": "Priest",
+   "dc": 12,
+   "spell": "Bless"
+  },
+  {
+   "class": "Priest",
+   "dc": 12,
+   "spell": "Blind/Deafen"
+  },
+  {
+   "class": "Priest",
+   "dc": 12,
+   "spell": "Cleansing Weapon"
+  },
+  {
+   "class": "Priest",
+   "dc": 12,
+   "spell": "Smite"
+  },
+  {
+   "class": "Priest",
+   "dc": 12,
+   "spell": "Zone Of Truth"
+  },
+  {
+   "class": "Priest",
+   "dc": 13,
+   "spell": "Command"
+  },
+  {
+   "class": "Priest",
+   "dc": 13,
+   "spell": "Lay To Rest"
+  },
+  {
+   "class": "Priest",
+   "dc": 13,
+   "spell": "Mass Cure"
+  },
+  {
+   "class": "Priest",
+   "dc": 13,
+   "spell": "Rebuke Unholy"
+  },
+  {
+   "class": "Priest",
+   "dc": 13,
+   "spell": "Restoration"
+  },
+  {
+   "class": "Priest",
+   "dc": 13,
+   "spell": "Speak with Dead"
+  },
+  {
+   "class": "Priest",
+   "dc": 14,
+   "spell": "Commune"
+  },
+  {
+   "class": "Priest",
+   "dc": 14,
+   "spell": "Control Water"
+  },
+  {
+   "class": "Priest",
+   "dc": 14,
+   "spell": "Flame Strike"
+  },
+  {
+   "class": "Priest",
+   "dc": 14,
+   "spell": "Pillar Of Salt"
+  },
+  {
+   "class": "Priest",
+   "dc": 14,
+   "spell": "Regenerate"
+  },
+  {
+   "class": "Priest",
+   "dc": 14,
+   "spell": "Wrath"
+  },
+  {
+   "class": "Priest",
+   "dc": 15,
+   "spell": "Divine Vengeance"
+  },
+  {
+   "class": "Priest",
+   "dc": 15,
+   "spell": "Dominion"
+  },
+  {
+   "class": "Priest",
+   "dc": 15,
+   "spell": "Heal"
+  },
+  {
+   "class": "Priest",
+   "dc": 15,
+   "spell": "Judgment"
+  },
+  {
+   "class": "Priest",
+   "dc": 15,
+   "spell": "Plane Shift"
+  },
+  {
+   "class": "Priest",
+   "dc": 15,
+   "spell": "Prophecy"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Alarm"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Burning Hands"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Charm Person"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Detect Magic"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Feather Fall"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Floating Disk"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Hold Portal"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Light"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Mage Armor"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Magic Missile"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Protection From Evil"
+  },
+  {
+   "class": "Wizard",
+   "dc": 11,
+   "spell": "Sleep"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Acid Arrow"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Alter Self"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Detect Thoughts"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Fixed Object"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Hold Person"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Invisibility"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Knock"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Levitate"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Mirror Image"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Misty Step"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Silence"
+  },
+  {
+   "class": "Wizard",
+   "dc": 12,
+   "spell": "Web"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Animate Dead"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Dispel Magic"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Fabricate"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Fireball"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Fly"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Gaseous Form"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Illusion"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Lightning Bolt"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Magic Circle"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Protection From Energy"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Sending"
+  },
+  {
+   "class": "Wizard",
+   "dc": 13,
+   "spell": "Speak With Dead"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Arcane Eye"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Cloudkill"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Confusion"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Control Water"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Dimension Door"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Divination"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Passwall"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Polymorph"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Resilient Sphere"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Stoneskin"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Telekinesis"
+  },
+  {
+   "class": "Wizard",
+   "dc": 14,
+   "spell": "Wall Of Force"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Antimagic Shell"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Create Undead"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Disintegrate"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Hold Monster"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Plane Shift"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Power Word Kill"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Prismatic Orb"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Scrying"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Shapechange"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Summon Extraplanar"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Teleport"
+  },
+  {
+   "class": "Wizard",
+   "dc": 15,
+   "spell": "Wish"
+  }
+ ],
+ "spells": [
+  {
+   "description": "You touch one object, such as a door threshold, setting a magical alarm on it. If any creature you do not designate while casting the spell touches or crosses past the object, a magical bell sounds in your head.",
+   "duration": "1 day",
+   "list": "Wizard",
+   "name": "Alarm",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "You spread your fingers with thumbs touching, unleashing a circle of flame that roars out to a close area around where you stand. Creatures within the area of effect take 1d6 damage, and flammable objects catch fire.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Burning Hands",
+   "range": "5'",
+   "tier": 1
+  },
+  {
+   "description": "You magically beguile one humanoid of level 2 or less within near range, who regards you as a friend. The spell ends if you or your allies do anything harmful to the target. The target knows it was magically charmed after the spell ends.",
+   "duration": "1d8 days",
+   "list": "Wizard",
+   "name": "Charm Person",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You can sense the presence of magic within near range for the spell's duration. If you focus for two rounds, you discern its general properties. Full barriers block this spell.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Detect Magic",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You may make an attempt to cast this spell when you fall. Your rate of descent slows so that you land safely on your feet.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Feather Fall",
+   "range": "Self",
+   "tier": 1
+  },
+  {
+   "description": "You create a floating, circular disk of force with a concave center. It can carry up to 20 gear slots. It hovers at waist level and automatically stays within near of you. It can't cross over drop-offs or pits taller than a human.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Floating Disk",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You magically hold a portal closed for the duration. A creature must make a successful STR check vs. your spellcasting check to open the portal. The knock spell ends this spell.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Hold Portal",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "One object you touch glows with bright, heatless light, illuminating out to a near distance for 1 hour of real time.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Light",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "An invisible layer of magical force protects your vitals. Your armor class becomes 14 (18 on a critical spellcasting check) for the spell's duration.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Mage Armor",
+   "range": "Self",
+   "tier": 1
+  },
+  {
+   "description": "You have advantage on your check to cast this spell. A glowing bolt of force streaks from your open hand, dealing 1d4 damage to one target.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Magic Missile",
+   "range": "120'",
+   "tier": 1
+  },
+  {
+   "description": "Chaotic beings have disadvantage on attack rolls and hostile spellcasting checks against the target. These beings also can't possess, compel, or beguile it. When cast on an already-possessed target, the possessing entity makes a CHA check vs. the last spellcasting check. On a failure, the entity is expelled.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Protection From Evil",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "You weave a lulling spell that fills a 30' sphere extending from you. Living creatures in the area of effect fall into a deep sleep if they are LV 2 or less. Vigorous shaking or being injured wakes them.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Sleep",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You conjure a corrosive bolt that hits one foe, dealing 1d6 damage a round. The bolt remains in the target for as long as you focus.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Acid Arrow",
+   "range": "120'",
+   "tier": 2
+  },
+  {
+   "description": "You magically change your physical form, gaining one feature that modifies your existing anatomy. For example, you can grow functional gills on your neck or bear claws on your fingers. This spell can't grow wings or limbs.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Alter Self",
+   "range": "Self",
+   "tier": 2
+  },
+  {
+   "description": "You peer into the mind of one creature you can see within range. Each round, you learn the target's immediate thoughts. On its turn, the target makes a WIS check vs. your last spellcasting check. If the target succeeds, it notices your presence in its mind and the spell ends.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Detect Thoughts",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "An object you touch that weighs no more than 5 pounds becomes fixed in its current location. It can support up to 5,000 pounds of weight.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Fixed Object",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "You magically paralyze one humanoid creature of LV 4 or less you can see within range.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Hold Person",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "A creature you touch becomes invisible for the spell's duration. The spell ends if the target attacks or casts a spell.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Invisibility",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "A door, window, gate, chest, or portal you can see within range instantly opens, defeating all mundane locks and barriers. This spell creates a loud knock audible to all within earshot.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Knock",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "You can float 30' distance vertically per round on your turn. You can also push against solid objects to move horizontally.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Levitate",
+   "range": "Self",
+   "tier": 2
+  },
+  {
+   "description": "You create a number of illusory duplicates of yourself equal to half your level rounded down (minimum 1). The duplicates surround you and mimic you. Each time a creature attacks you, the attack misses and causes one of the duplicates to evaporate. If all the illusions have disappeared, the spell ends.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Mirror Image",
+   "range": "Self",
+   "tier": 2
+  },
+  {
+   "description": "In a puff of smoke, you teleport 30' distance to an area you can see.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Misty Step",
+   "range": "Self",
+   "tier": 2
+  },
+  {
+   "description": "You magically mute sound in a 30' sphere within the spell's range. Creatures inside the area are deafened, and any sounds they create cannot be heard.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Silence",
+   "range": "120'",
+   "tier": 2
+  },
+  {
+   "description": "You create a 30' sphere of sticky, dense spider web within the spell's range. A creature stuck in the web can't move and must succeed on a STR check vs. your spellcasting check to free itself.",
+   "duration": "6 rounds",
+   "list": "Wizard",
+   "name": "Web",
+   "range": "120'",
+   "tier": 2
+  },
+  {
+   "description": "You touch one humanoid's remains, and it rises as a zombie or skeleton under your control. The remains must have at least three limbs and its head intact. The undead creature acts on your turn. After 1 day, the creature collapses into grave dust.",
+   "duration": "1 day",
+   "list": "Wizard",
+   "name": "Animate Dead",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "End one spell that affects one target you can see in range.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Dispel Magic",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "This spell can't target creatures. You turn a tree-sized collection of raw materials into a finished work. For example, you convert a pile of bricks or rocks into a bridge. The finished work converts back to raw materials when the spell ends.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Fabricate",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "You hurl a small flame that erupts into a fiery blast. All creatures in a 30' sphere around where the flame lands take 4d6 damage.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Fireball",
+   "range": "120'",
+   "tier": 3
+  },
+  {
+   "description": "Your feet lift from the ground, and you take to the air like a hummingbird. You can fly 40' as your movement for the spell's duration and are able to hover in place.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Fly",
+   "range": "Self",
+   "tier": 3
+  },
+  {
+   "description": "You and your gear turn into a cloud of smoke for the spell's duration. You can fly and pass through any gap that smoke could. You can sense the terrain and any movement around you out to a 30' away. You can't cast spells while in this form.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Gaseous Form",
+   "range": "Self",
+   "tier": 3
+  },
+  {
+   "description": "You create a convincing visible and audible illusion that fills up to a near-sized sphere in range. The illusion cannot cause harm, but creatures who believe the illusion is real react to it as though it were. A creature who inspects the illusion from afar must pass a WIS check vs. your last spellcasting check to perceive the false nature of the illusion. Touching the illusion also reveals its false nature.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Illusion",
+   "range": "120'",
+   "tier": 3
+  },
+  {
+   "description": "You shoot a blue-white ray of lightning from your hands, hitting all creatures in a straight line out to a far distance. Creatures struck by the lightning take 2d12 damage.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Lightning Bolt",
+   "range": "120'",
+   "tier": 3
+  },
+  {
+   "description": "You conjure a circle of runes out to near-sized cube centered on yourself and name a type of creature (for example, demons). For the spell's duration, creatures of the chosen type cannot attack or cast a hostile spell on anyone inside the circle. The chosen creatures also can't possess, compel, or beguile anyone inside the circle.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Magic Circle",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "One creature you touch becomes impervious to the wild fury of the elements. Choose fire, cold, or electricity. For the spell's duration, the target is immune to harm from energy of the chosen type.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Protection From Energy",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "You send a brief, mental message to any creature with whom you are familiar who is on the same plane.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Sending",
+   "range": "Unlimited",
+   "tier": 3
+  },
+  {
+   "description": "A dead body you touch answers your questions in a distant, wheezing voice. You can ask the dead body up to three yes or no questions (one at a time). The GM truthfully answers \"yes\" or \"no\" to each. If you cast this spell more than once in 24 hours, treat a failed spellcasting check for it as a critical failure instead.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Speak With Dead",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "You conjure an invisible, grape-sized eye within range. You can see through the eye. It can see in the dark out to 30', fly 40' on your turn, and squeeze through openings as narrow as a keyhole.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Arcane Eye",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "A putrid cloud of yellow poison fills a 30' sphere within range. It spreads around corners. Creatures inside the cloud are blinded and take 2d6 damage at the beginning of their turns. A creature of LV 9 or less that ends its turn fully inside the cloud dies.",
+   "duration": "6 rounds",
+   "list": "Wizard",
+   "name": "Cloudkill",
+   "range": "120'",
+   "tier": 4
+  },
+  {
+   "description": "You mesmerize one creature you can see in range. The target can't take actions, and it moves in a random direction on its turn. If the target is LV 9+, it may make a WIS check vs. your last spellcasting check at the start of its turn to end the spell.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Confusion",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "You move and shape water. You can cause a section of water up to 100 feet in width and depth to change shape, defy gravity, or flow in a different direction.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Control Water",
+   "range": "120'",
+   "tier": 4
+  },
+  {
+   "description": "You teleport yourself and up to one other willing creature to any point you can see.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Dimension Door",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "You throw the divining bones or peer into the blackness between the stars, seeking a portent. You can ask the GM one yes or no question. The GM truthfully answers \"yes\" or \"no.\" If you cast this spell more than once in 24 hours, treat a failed spellcasting check for it as a critical failure, instead.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Divination",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "A tunnel of your height opens in a barrier you touch and lasts for the duration. The passage can be up to 30' in length and must be in a straight line.",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Passwall",
+   "range": "Touch",
+   "tier": 4
+  },
+  {
+   "description": "You transform a creature you touch into another natural creature you choose of equal or smaller size. Any gear the target carries melds into its new form. The target gains the creature's phyiscal statistics, but it retains its non-physical statistics. If the target goes to 0 hit points, it reverts to its true form at half its prior hit points. You can target any willing creature with this spell, or an unwilling creature whose level is less than or equal to half your level rounded down (minimum 1).",
+   "duration": "6 rounds",
+   "list": "Wizard",
+   "name": "Polymorph",
+   "range": "Touch",
+   "tier": 4
+  },
+  {
+   "description": "You conjure a weightless, glassy sphere around you that extends out to close range. For the spell's duration, nothing can pass through or crush the sphere. You can roll the sphere equal to your movement on your turn.",
+   "duration": "6 rounds",
+   "list": "Wizard",
+   "name": "Resilient Sphere",
+   "range": "Touch",
+   "tier": 4
+  },
+  {
+   "description": "Your skin becomes like granite. For the spell's duration, your armor class becomes 17 (20 on a critical spellcasting check).",
+   "duration": "6 turns",
+   "list": "Wizard",
+   "name": "Stoneskin",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "Lift a creature or object weighing 1,000 pounds or less and move it in any direction or hold it in place.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Telekinesis",
+   "range": "120'",
+   "tier": 4
+  },
+  {
+   "description": "You lift your hands, conjuring a transparent wall of force. The thin wall must be contiguous and can cover a near-sized area in width and length. You choose its shape. Nothing on the same plane can physically pass through the wall.",
+   "duration": "6 rounds",
+   "list": "Wizard",
+   "name": "Wall Of Force",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "An invisible, 30' sphere of null-magic appears centered on you. Within the cube, no spells can be cast. Magic items and spells have no effect in the zone, and no magic can enter. The cube moves with you. Spells such as dispel magic have no effect on it. Another antimagic shell does not affect this one.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Antimagic Shell",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "You conjure a vengeful undead creature to do your bidding. When you cast this spell, you choose to summon either a wight or wraith. It appears next to you and is under your control. The undead creature acts on your turn. After 1 day, it melts away into smoke.",
+   "duration": "1 day",
+   "list": "Wizard",
+   "name": "Create Undead",
+   "range": "Touch",
+   "tier": 5
+  },
+  {
+   "description": "A green ray shoots from your finger and turns a creature or object into ash. A target creature of LV 5 or less instantly dies. If it is LV 6+, it takes 4d8 damage, instead. A non-magical object up to the size of a large tree is destroyed.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Disintegrate",
+   "range": "120'",
+   "tier": 5
+  },
+  {
+   "description": "You paralyze one creature you can see within range. If the target is LV 9+, it may make a STR check vs. your last spellcasting check at the start of its turn to end the spell.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Hold Monster",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "You fold space and time, transporting yourself and all willing creatures within close range to a location on another plane of your choice. Unless you have been to your intended location before, you appear in a random place on the destination plane.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Plane Shift",
+   "range": "Touch",
+   "tier": 5
+  },
+  {
+   "description": "Utter the Word of Doom. One creature you target of LV 9 or less dies if it hears you. Treat a failed spellcasting check for this spell as a critical failure, and roll the mishap with disadvantage.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Power Word Kill",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "Send a strobing orb of energy streaking toward a target within range. Choose an energy type from fire, cold, or electricity. The orb deals 3d8 damage and delivers a concussive blast of the chosen energy type. The orb deals double damage if the damage type opposes the creatures nature.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Prismatic Orb",
+   "range": "120'",
+   "tier": 5
+  },
+  {
+   "description": "You look into a crystal ball or reflecting pool, calling up images of a distant place. For the spell's duration, you can see and hear a creature or location you choose that is on the same plane. This spell is DC 18 to cast if you try to scry on a creature or location that is unfamiliar to you. Each round, creatures you view may make a WIS check vs. your last spellcasting check. On a success, they become aware of your magical observation.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Scrying",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "You transform yourself and any gear you carry into another natural creature you've seen of LV 10 or less. You assume the creature's physical statistics, but you retain your non-physical stats. If you go to 0 HP while under the effects of this spell, you revert to your true form at 1 hit point.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Shapechange",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "You reach into the outer planes, summoning forth a creature: You summon an elemental or outsider of LV 7 or less. The creature is under your control and acts on your turn. If you lose focus on this spell, you lose control of the creature and it becomes hostile toward you and your allies. You must pass a spellcasting check on your turn to return the creature to the outer planes.",
+   "duration": "Focus",
+   "list": "Wizard",
+   "name": "Summon Extraplanar",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "You and any willing creatures you choose within 5' of you teleport to a location you specify on your same plane. You can travel to a known teleportation sigil or to a location you've been before. Otherwise you have a 50% chance of arriving off-target.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Teleport",
+   "range": "5'",
+   "tier": 5
+  },
+  {
+   "description": "This mighty spell alters reality. Your wish is granted, as interpreted by the DM. Treat a failed spellcasting check for this spell as a critical failure, and roll the mishap with disadvantage.",
+   "duration": "Instant",
+   "list": "Wizard",
+   "name": "Wish",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "Your touch restores ebbing life. Roll a number of d6s equal to 1 + half your level (rounded down). One target you touch regains that many hit points.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Cure Wounds",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "One weapon you touch is imbued with a sacred blessing. The weapon becomes magical and has +1 to attack and damage rolls for the duration.",
+   "duration": "6 rounds",
+   "list": "Priest",
+   "name": "Holy Weapon",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "One object you touch glows with bright, heatless light, illuminating out to a 30' distance.",
+   "duration": "6 turns",
+   "list": "Priest",
+   "name": "Light",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "Chaotic beings have disadvantage on attack rolls and hostile spellcasting checks against the target. These beings also can't possess, compel, or beguile it. When cast on an already-possessed target, the possessing entity makes a CHA check vs. the last spellcasting check. On a failure, the entity is expelled.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Protection from Evil",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "A protective force wrought of your holy conviction surrounds you. You gain a +2 bonus to your armor class.",
+   "duration": "6 turns",
+   "list": "Priest",
+   "name": "Shield of Faith",
+   "range": "Self",
+   "tier": 1
+  },
+  {
+   "description": "You rebuke undead creatures, forcing them to flee. You must present a holy symbol to cast this spell. Undead creatures within 30' of you must make a LVL check vs. your spellcasting check. If a creature fails by 10+ points and is equal to or less than your level, it is destroyed. Otherwise, on a fail, it is frightened for 6 rounds.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Turn Undead",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You interpret the meaning of supernatural portents and omens. Ask the GM one question about a specific course of action. The GM says whether the action will lead to \"weal\", \"woe\" or \"weal and woe\".",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Augury",
+   "range": "Self",
+   "tier": 2
+  },
+  {
+   "description": "One creature you touch gains a luck token.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Bless",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "You utter a divine censure, blinding or deafening one creature you can see in range. The creature has disadvantage on tasks requiring the lost sense.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Blind/Deafen",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "One weapon you touch is wreathed in purifying flames. It deals an additional 1d4 damage (1d6 vs. undead). (Magical Damage)",
+   "duration": "6 rounds",
+   "list": "Priest",
+   "name": "Cleansing Weapon",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "You call down punishing flames on a creature you can see within range. It takes 1d6 damage.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Smite",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "You compel a creature you can see to speak the truth. It can't utter a deliberate lie while within range.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Zone Of Truth",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "You issue a verbal command to one creature in range who can understand you. The command must be one word, such as \"kneel.\" The target obeys the command for as long as you focus. If your command is ever directly harmful to the creature, the spell ends.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Command",
+   "range": "120'",
+   "tier": 3
+  },
+  {
+   "description": "You instantly send an undead creature you touch to its final afterlife, destroying it utterly. A target creature of LV 5 or less instantly dies, if it is LV 6+, it takes 4d8 damage instead",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Lay To Rest",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "All allies within 30' of you regain 2d6 hit points.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Mass Cure",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "You rebuke creatures who oppose your alignment, forcing them to flee. You must present a holy symbol to cast this spell. If you are lawful or neutral, this spell affects demons, devils, and outsiders. If you are chaotic, this spell affects angels and natural creatures of the wild. Affected creatures within 30' of you must make a LV check vs. your spellcasting check. If a creature fails by 10+ points and is equal to or less than your level, it is destroyed. Otherwise, on a fail, it is frightened for 6 rounds.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Rebuke Unholy",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "With the touch of your hands, you expunge curses and illnesses. One curse, illness, or affliction of your choice affecting the target creature ends.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Restoration",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "A dead body you touch answers your questions in a distant, wheezing voice. You can ask the dead body up to three yes or no questions (one at a time). The GM truthfully answers \"yes\" or \"no\" to each. If you cast this spell more than once in 24 hours, treat a failed spellcasting check for it as a critical failure, instead.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Speak with Dead",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "You seek your god's counsel. Ask the GM up to three yes or no questions (one each round). The GM truthfully answers \"yes\" or \"no\" to each. If you cast this spell more than once in 24 hours, treat a failed spellcasting check for it as a critical failure, instead.",
+   "duration": "3 rounds",
+   "list": "Priest",
+   "name": "Commune",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "You move and shape water. You can cause a section of water up to 100 feet in width and depth to change shape, defy gravity, or flow in a different direction.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Control Water",
+   "range": "120'",
+   "tier": 4
+  },
+  {
+   "description": "You call down a holy pillar of fire, immolating one creature you can see within range. The target takes 2d6 damage.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Flame Strike",
+   "range": "120'",
+   "tier": 4
+  },
+  {
+   "description": "A creature you target turns into a statue made of hardened salt. You can target a creature you can see of LV 5 or less. If you successfully focus on this spell for 3 rounds in a row, the transformation becomes permanent.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Pillar Of Salt",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "A creature you touch regains 1d4 hit points on your turn for the duration. This spell also regrows lost body parts.",
+   "duration": "Focus",
+   "list": "Priest",
+   "name": "Regenerate",
+   "range": "Touch",
+   "tier": 4
+  },
+  {
+   "description": "Your weapons become magical +2 and deal an additional d8 damage for the spell's duration.",
+   "duration": "6 rounds",
+   "list": "Priest",
+   "name": "Wrath",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "You become the divine avatar of your god's wrath, wreathed in holy flames or a black aura of smoldering corruption. For the spell's duration, you can fly a 40' distance, your weapons are magical, and you have a +4 bonus to your weapon attacks and damage.",
+   "duration": "6 rounds",
+   "list": "Priest",
+   "name": "Divine Vengeance",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "Mighty beings come to your aid. The beings must have a combined total of 16 levels or less. Chaotic PCs summon demons/devils, and lawful or neutral PCs summon angels. The beings act of free will to aid you on your turn. After 6 rounds, they return to their realms. You cannot cast this spell again until you complete penance.",
+   "duration": "6 rounds",
+   "list": "Priest",
+   "name": "Dominion",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "One creature you touch is healed to full hit points. You cannot cast this spell again until you complete a rest.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Heal",
+   "range": "Touch",
+   "tier": 5
+  },
+  {
+   "description": "You instantly banish a creature you touch, sending it and all possessions it carries to face the judgment of your god. You can banish an intelligent creature of LV 10 or less. When the creature returns in 5 rounds, it has been healed to full hit points if its deeds pleased your god. It has been reduced to 1 hit point if its deeds angered your god. If your god can't judge its actions, it is unchanged.",
+   "duration": "6 rounds",
+   "list": "Priest",
+   "name": "Judgment",
+   "range": "Touch",
+   "tier": 5
+  },
+  {
+   "description": "You fold space and time, transporting yourself and all willing creatures within 5' to a location on another plane of your choice. Unless you have been to your intended location before, you appear in a random place on the destination plane.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Plane Shift",
+   "range": "5'",
+   "tier": 5
+  },
+  {
+   "description": "Commune directly with your god for guidance. Ask the GM one question. The GM answers the question truthfully using the knowledge your god possesses. You cannot cast this spell again until you complete penance.",
+   "duration": "Instant",
+   "list": "Priest",
+   "name": "Prophecy",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "For the spell’s duration, chaotic beings have disadvantage on attack rolls and hostile spellcasting checks against the target. These beings also can’t possess, compel, or beguile it. When cast on an already possessed target, the possessing entity makes a CHA check vs. the last spellcasting check. On a failure, the entity is expelled.",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Protection from Evil",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "One dead body you touch becomes sealed against necromantic energy. This body cannot be used to create an undead creature or be possessed by a dead spirit.",
+   "duration": "Permanent",
+   "list": "Necromancer",
+   "name": "Seal Soul",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "You weave a lulling spell that fills a 30' sphere extending from you. Living creatures in the area of effect fall into a deep sleep if they are LV 2 or less. Vigorous shaking or being injured wakes them.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Sleep",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You rebuke undead creatures, forcing them to flee. You must present a holy symbol to cast this spell. Undead creatures within 30' of you must make a LVL check vs. your spellcasting check. If a creature fails by 10+ points and is equal to or less than your level, it is destroyed. Otherwise, on a fail, it is frightened for 6 rounds.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Turn Undead",
+   "range": "30'",
+   "tier": 1
+  },
+  {
+   "description": "You touch one humanoid’s remains, and it rises as a zombie or skeleton under your control. The remains must have at least three limbs and its head intact. The creature acts on your turn. You can only create one undead creature with this spell at a time. When the spell ends, the corpse collapses into grave dust.",
+   "duration": "6 rounds",
+   "list": "Necromancer",
+   "name": "Undeath",
+   "range": "Touch",
+   "tier": 1
+  },
+  {
+   "description": "You fling a dark rune of necrotic energy at a target in range. The target takes 1d4 damage. Undead creatures are unharmed by this spell.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Withermark",
+   "range": "120'",
+   "tier": 1
+  },
+  {
+   "description": "One weapon you touch is empowered with necrotic energy. It deals an additional 1d6 damage against living creatures for the duration.",
+   "duration": "6 rounds",
+   "list": "Necromancer",
+   "name": "Bane",
+   "range": "Close",
+   "tier": 2
+  },
+  {
+   "description": "You issue a verbal command to one undead creature of LV 5 or less in range. The command must be one word, such as “stop.” The target obeys the command for as long as you focus. If your command is directly harmful to the creature, the spell ends",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Command Undead",
+   "range": "120'",
+   "tier": 2
+  },
+  {
+   "description": "One undead you touch of LV 2 or less instantly crumbles to dust.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Final Toll",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "You strike at the life force of a living creature, dealing it 1d6 damage. If the target is LV 4 or less, it becomes paralyzed for 1d4 rounds.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Ghoul Touch",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "You must present your holy symbol to cast this spell. You sing a haunting death dirge about one creature in range. The target must be of a level equal to or less than your own. The target cannot act on its turn unless it passes a CHA check equal to your last spellcasting check.",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Lamentation",
+   "range": "30'",
+   "tier": 2
+  },
+  {
+   "description": "You magically mute sound in a 30' sphere within the spell's range. Creatures inside the area are deafened, and any sounds they create cannot be heard.",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Silence",
+   "range": "120'",
+   "tier": 2
+  },
+  {
+   "description": "You touch one humanoid’s remains, and it rises as a zombie or skeleton under your control. The remains must have at least three limbs and its head intact. The undead creature acts on your turn. After 1 day, the creature collapses into grave dust.",
+   "duration": "1 day",
+   "list": "Necromancer",
+   "name": "Animate Dead",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "One living creature you touch takes 2d6 damage. You regain HP equal to half the damage you dealt (round down). If you target an undead creature with this spell, you take damage and it regains HP instead",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Drain Life",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "You instantly send an undead creature you touch to its final afterlife, destroying it utterly. A target creature of LV 5 or less instantly dies. If it is LV 6+, it takes 4d8 damage instead.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Lay to Rest",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "You must present your holy symbol to cast this spell. You read the mind of a creature within range, learning one of its memories of your choosing.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Read Memory",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "You draw life force from one creature in range that was killed within the last round. You gain HP and a bonus to your next attack roll or spellcasting check equal to the target's level.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Reap the Soul",
+   "range": "30'",
+   "tier": 3
+  },
+  {
+   "description": "A dead body you touch answers your questions in a distant, wheezing voice. You can ask the dead body up to three yes or no questions (one at a time). The GM truthfully answers \"yes\" or \"no\" to each. If you cast this spell more than once in 24 hours, treat a failed spellcasting check for it as a critical failure instead.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Speak with Dead",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "A living creature you target begins to crumble into ash. You can target a creature you can see of LV 5 or less. If you successfully focus on this spell for 3 rounds in a row, the target dies and crumbles into a pile ash.",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Ashes to Ashes",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "You burn the life force away from one living creature in range, dealing it 1d10 damage per round. Undead creatures are healed by this spell instead.",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Excoriate",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "You draw on your knowledge of the Book of the Dead to divine portents. You can ask the GM up to three yes or no questions (one each round). The GM truthfully answers \"yes\" or \"no\" to each. If you cast this spell more than once a week, treat a failed spellcasting check for it as a critical failure instead.",
+   "duration": "3 rounds",
+   "list": "Necromancer",
+   "name": "Necronomicon",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "You bolster an undead creature, infusing it with potent energy. Transform an undead creature you touch into another undead creature that is up to three levels higher. Any given creature may only be transformed once.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Revenant",
+   "range": "Touch",
+   "tier": 4
+  },
+  {
+   "description": "Two creatures of your choice have their life essence linked together. When damage is dealt to one of them, the same damage is dealt to the other one. This is also true for healing. If either creature is reduced to 0HP, the spell ends",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Tether Essence",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "You gaze into the eldritch waters of the ocean of death, calling up images of a distant place. For the spell's duration, you can see and hear a creature or location you choose in life. Treat a failed spellcasting check for this spell as a critical failure.",
+   "duration": "6 rounds",
+   "list": "Necromancer",
+   "name": "Vision",
+   "range": "Self",
+   "tier": 4
+  },
+  {
+   "description": "One creature you see of LV 10 or less starts being bound by a black thread. If you successfully focus on this spell for 3 rounds in a row, the target becomes comatose and immune to all harm while under the effects of this spell. It lasts until dispelled, or the threads are severed by a magic blade.",
+   "duration": "Focus",
+   "list": "Necromancer",
+   "name": "Anchor in Death",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "You conjure a vengeful undead creature to do your bidding. When you cast this spell, you choose to summon either a wight or wraith. It appears next to you and is under your control. You can only create one undead creature with this spell at a time. The undead creature acts on your turn. After 1 day, it melts away into smoke.",
+   "duration": "1 day",
+   "list": "Necromancer",
+   "name": "Create Undead",
+   "range": "5'",
+   "tier": 5
+  },
+  {
+   "description": "You command the spirits of the dead to seek their final rest. You must present your holy symbol to cast this spell. All undead creatures of LV 10 or less within range must make a DC 15 CHA check. On a failure, they are destroyed.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Dust to Dust",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "For the spell's duration, you can fly a distance of 40' Now, and at the start of each turn you can choose to become corporeal or incorporeal. While incorporeal, you can only be damaged by magical sources, and your body phases through all solid objects creatures, and walls.",
+   "duration": "6 rounds",
+   "list": "Necromancer",
+   "name": "Ghost Form",
+   "range": "Self",
+   "tier": 5
+  },
+  {
+   "description": "You pull back the essence of a creature back to its mortal coil. A creature you touch that has been dead for no longer than 1 minute is raised from the dead. The remains must have at least 3 limbs and its head intact. The revived creature has their CON permanently reduced by 3. Treat a failed spellcasting check for this spell as a critical failure and roll the mishap with disadvantage.",
+   "duration": "Instant",
+   "list": "Necromancer",
+   "name": "Raise Dead",
+   "range": "Touch",
+   "tier": 5
+  },
+  {
+   "description": "An undead being of LV 10 or less comes to your aid. You must know the being's name in order to summon it. The being joins within 30' of you. It acts of free will to aid you on your turn, treating you as an ally for the spell's duration. If you harm the being, the spell ends. After 10 rounds, the being departs. You cannot cast this spell again to summon the same being for a year's time.",
+   "duration": "10 rounds",
+   "list": "Necromancer",
+   "name": "Summon Soul",
+   "range": "30'",
+   "tier": 5
+  },
+  {
+   "description": "One target within 30' gains a luck token.",
+   "duration": "Instant",
+   "list": "Bard",
+   "name": "Inspire",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "Transfix all chosen targets of LV 4 or less within 30'. This holds the attention of creature until an aggressive action is made to them or any of their allies.",
+   "duration": "Focus",
+   "list": "Bard",
+   "name": "Fascinate",
+   "range": "30'",
+   "tier": 4
+  },
+  {
+   "description": "Heals 1 HP",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Salve",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "You can't be surprised for 6 turns",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Stimulant",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "Advantage on attacks and damage for 1d6 rounds",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Berserk",
+   "range": "Touch",
+   "tier": 4
+  },
+  {
+   "description": "Ends one poison or disease",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Restorative",
+   "range": "Touch",
+   "tier": 5
+  },
+  {
+   "description": "Equivalent to a Potion of Healing",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Curative",
+   "range": "Touch",
+   "tier": 6
+  },
+  {
+   "description": "Heals 1 HP",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Salve*",
+   "range": "Touch",
+   "tier": -1
+  },
+  {
+   "description": "You can't be surprised for 6 turns",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Stimulant*",
+   "range": "Touch",
+   "tier": 0
+  },
+  {
+   "description": "Advantage on attacks and damage for 1d6 rounds",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Berserk*",
+   "range": "Touch",
+   "tier": 2
+  },
+  {
+   "description": "Ends one poison or disease",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Restorative*",
+   "range": "Touch",
+   "tier": 3
+  },
+  {
+   "description": "Equivalent to a Potion of Healing",
+   "duration": "Instant",
+   "list": "Ranger",
+   "name": "Curative*",
+   "range": "Touch",
+   "tier": 4
+  }
+ ],
+ "talents": {
+  "Barbarian": {
+   "10": "+1 crit range",
+   "11": "+1 crit range",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "Gain an additional Brutal die",
+   "3": "+1 melee dmg",
+   "4": "+1 melee dmg",
+   "5": "+1 melee dmg",
+   "6": "+1 melee dmg",
+   "7": "+2 STR/CON",
+   "8": "+2 STR/CON",
+   "9": "+2 STR/CON"
+  },
+  "Bard": {
+   "10": "+1 HP die this level",
+   "11": "+1 HP die this level",
+   "12": "Choose a talent",
+   "2": "Random wand",
+   "3": "+1 all attacks or +1 Magical Dabbler rolls",
+   "4": "+1 all attacks or +1 Magical Dabbler rolls",
+   "5": "+1 all attacks or +1 Magical Dabbler rolls",
+   "6": "+1 all attacks or +1 Magical Dabbler rolls",
+   "7": "+2 distributable stats",
+   "8": "+2 distributable stats",
+   "9": "+2 distributable stats"
+  },
+  "Fighter": {
+   "10": "+1 AC from one chosen armour",
+   "11": "+1 AC from one chosen armour",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "Gain Weapon Mastery with one more weapon type",
+   "3": "+1 all attacks",
+   "4": "+1 all attacks",
+   "5": "+1 all attacks",
+   "6": "+1 all attacks",
+   "7": "+2 STR/DEX/CON",
+   "8": "+2 STR/DEX/CON",
+   "9": "+2 STR/DEX/CON"
+  },
+  "Houndmaster": {
+   "10": "+2 hounds' DEX/WIS",
+   "11": "+2 hounds' DEX/WIS",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "Your hounds' damage die becomes a d8 (reroll if duplicate)",
+   "3": "+1 all attacks",
+   "4": "+1 all attacks",
+   "5": "+1 all attacks",
+   "6": "+1 all attacks",
+   "7": "+2 STR/DEX/WIS",
+   "8": "+2 STR/DEX/WIS",
+   "9": "+2 STR/DEX/WIS"
+  },
+  "Necromancer": {
+   "10": "ADV on casting one known spell",
+   "11": "ADV on casting one known spell",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "On death, revive with full HP",
+   "3": "+1 spellcasting checks or +1 melee attacks",
+   "4": "+1 spellcasting checks or +1 melee attacks",
+   "5": "+1 spellcasting checks or +1 melee attacks",
+   "6": "+1 spellcasting checks or +1 melee attacks",
+   "7": "+2 STR/CON/CHA",
+   "8": "+2 STR/CON/CHA",
+   "9": "+2 STR/CON/CHA"
+  },
+  "Priest": {
+   "10": "+2 STR/WIS",
+   "11": "+2 STR/WIS",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "ADV on casting one known spell",
+   "3": "+1 all attacks",
+   "4": "+1 all attacks",
+   "5": "+1 all attacks",
+   "6": "+1 all attacks",
+   "7": "+1 spellcasting checks",
+   "8": "+1 spellcasting checks",
+   "9": "+1 spellcasting checks"
+  },
+  "Ranger": {
+   "10": "ADV on one chosen remedy",
+   "11": "ADV on one chosen remedy",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "d12 dmg with one chosen weapon type",
+   "3": "+1 all attacks and damage",
+   "4": "+1 all attacks and damage",
+   "5": "+1 all attacks and damage",
+   "6": "+1 all attacks and damage",
+   "7": "+2 STR/DEX/INT",
+   "8": "+2 STR/DEX/INT",
+   "9": "+2 STR/DEX/INT"
+  },
+  "Thief": {
+   "10": "+1 all attacks",
+   "11": "+1 all attacks",
+   "12": "Choose talent or +2 distributable stat",
+   "2": "ADV on Backstab attacks (reroll if duplicate)",
+   "3": "Backstab deals +1 dmg die",
+   "4": "Backstab deals +1 dmg die",
+   "5": "Backstab deals +1 dmg die",
+   "6": "Backstab deals +1 dmg die",
+   "7": "+2 STR/DEX/CHA",
+   "8": "+2 STR/DEX/CHA",
+   "9": "+2 STR/DEX/CHA"
+  },
+  "Wizard": {
+   "10": "Learn one additional wizard spell of any known tier",
+   "11": "Learn one additional wizard spell of any known tier",
+   "12": "Choose talent or +2 distributable stats",
+   "2": "Random magic item (ask GM)",
+   "3": "+2 INT or +1 spellcasting checks",
+   "4": "+2 INT or +1 spellcasting checks",
+   "5": "+2 INT or +1 spellcasting checks",
+   "6": "+2 INT or +1 spellcasting checks",
+   "7": "ADV on casting one known spell",
+   "8": "ADV on casting one known spell",
+   "9": "ADV on casting one known spell"
+  }
+ },
+ "titles": {
+  "Bad": {
+   "Barbarian": {
+    "1": "Brute",
+    "10": "Ravager",
+    "2": "Brute",
+    "3": "Pillager",
+    "4": "Pillager",
+    "5": "Savage",
+    "6": "Savage",
+    "7": "Marauder",
+    "8": "Marauder",
+    "9": "Ravager"
+   },
+   "Bard": {
+    "1": "Guttersnipe",
+    "10": "Doomspeaker",
+    "2": "Guttersnipe",
+    "3": "Charlatan",
+    "4": "Charlatan",
+    "5": "Satirist",
+    "6": "Satirist",
+    "7": "Silvertongue",
+    "8": "Silvertongue",
+    "9": "Doomspeaker"
+   },
+   "Fighter": {
+    "1": "Knave",
+    "10": "Warlord",
+    "2": "Knave",
+    "3": "Bandit",
+    "4": "Bandit",
+    "5": "Brigand",
+    "6": "Brigand",
+    "7": "Reaver",
+    "8": "Reaver",
+    "9": "Warlord"
+   },
+   "Houndmaster": {
+    "1": "Nabber",
+    "10": "Kennel Master",
+    "2": "Nabber",
+    "3": "Chainer",
+    "4": "Chainer",
+    "5": "Dog Fighter",
+    "6": "Dog Fighter",
+    "7": "Cager",
+    "8": "Cager",
+    "9": "Kennel Master"
+   },
+   "Necromancer": {
+    "1": "Grave Robber",
+    "10": "Reaper Lord",
+    "2": "Grave Robber",
+    "3": "Grim Waker",
+    "4": "Grim Waker",
+    "5": "Reanimator",
+    "6": "Reanimator",
+    "7": "Soul Reaper",
+    "8": "Soul Reaper",
+    "9": "Reaper Lord"
+   },
+   "Priest": {
+    "1": "Initiate",
+    "10": "Oathbreaker",
+    "2": "Initiate",
+    "3": "Zealot",
+    "4": "Zealot",
+    "5": "Cultist",
+    "6": "Cultist",
+    "7": "Scourge",
+    "8": "Scourge",
+    "9": "Oathbreaker"
+   },
+   "Ranger": {
+    "1": "Hood",
+    "10": "Pariah",
+    "2": "Hood",
+    "3": "Outlaw",
+    "4": "Outlaw",
+    "5": "Fugitive",
+    "6": "Fugitive",
+    "7": "Exile",
+    "8": "Exile",
+    "9": "Pariah"
+   },
+   "Thief": {
+    "1": "Robber",
+    "10": "Bandit King",
+    "2": "Robber",
+    "3": "Outlaw",
+    "4": "Outlaw",
+    "5": "Rogue",
+    "6": "Rogue",
+    "7": "Renegade",
+    "8": "Renegade",
+    "9": "Bandit King"
+   },
+   "Wizard": {
+    "1": "Adept",
+    "10": "Sorcerer",
+    "2": "Adept",
+    "3": "Channeler",
+    "4": "Channeler",
+    "5": "Warlock",
+    "6": "Warlock",
+    "7": "Diabolist",
+    "8": "Diabolist",
+    "9": "Sorcerer"
+   }
+  },
+  "Good": {
+   "Barbarian": {
+    "1": "Skirmisher",
+    "10": "Chieftain",
+    "2": "Skirmisher",
+    "3": "Warrior",
+    "4": "Warrior",
+    "5": "Battlerager",
+    "6": "Battlerager",
+    "7": "Warchief",
+    "8": "Warchief",
+    "9": "Chieftain"
+   },
+   "Bard": {
+    "1": "Storyteller",
+    "10": "Master Poet",
+    "2": "Storyteller",
+    "3": "Balladeer",
+    "4": "Balladeer",
+    "5": "Philosopher",
+    "6": "Philosopher",
+    "7": "Poet",
+    "8": "Poet",
+    "9": "Master Poet"
+   },
+   "Fighter": {
+    "1": "Squire",
+    "10": "Lord",
+    "2": "Squire",
+    "3": "Cavalier",
+    "4": "Cavalier",
+    "5": "Knight",
+    "6": "Knight",
+    "7": "Thane",
+    "8": "Thane",
+    "9": "Lord"
+   },
+   "Houndmaster": {
+    "1": "Sitter",
+    "10": "Dog Whisperer",
+    "2": "Sitter",
+    "3": "Trainer",
+    "4": "Trainer",
+    "5": "Handler",
+    "6": "Handler",
+    "7": "Houndsman",
+    "8": "Houndsman",
+    "9": "Dog Whisperer"
+   },
+   "Necromancer": {
+    "1": "Grave Keeper",
+    "10": "Lord Shephard",
+    "2": "Grave Keeper",
+    "3": "Grave Warden",
+    "4": "Grave Warden",
+    "5": "Conduit",
+    "6": "Conduit",
+    "7": "Soul Shepard",
+    "8": "Soul Shepard",
+    "9": "Lord Shephard"
+   },
+   "Priest": {
+    "1": "Acolyte",
+    "10": "Paladin",
+    "2": "Acolyte",
+    "3": "Crusader",
+    "4": "Crusader",
+    "5": "Templar",
+    "6": "Templar",
+    "7": "Champion",
+    "8": "Champion",
+    "9": "Paladin"
+   },
+   "Ranger": {
+    "1": "Wanderer",
+    "10": "Sentinel",
+    "2": "Wanderer",
+    "3": "Strider",
+    "4": "Strider",
+    "5": "Warden",
+    "6": "Warden",
+    "7": "Guardian",
+    "8": "Guardian",
+    "9": "Sentinel"
+   },
+   "Thief": {
+    "1": "Footpad",
+    "10": "Boss",
+    "2": "Footpad",
+    "3": "Burglar",
+    "4": "Burglar",
+    "5": "Rook",
+    "6": "Rook",
+    "7": "Underboss",
+    "8": "Underboss",
+    "9": "Boss"
+   },
+   "Wizard": {
+    "1": "Apprentice",
+    "10": "Archmage",
+    "2": "Apprentice",
+    "3": "Conjurer",
+    "4": "Conjurer",
+    "5": "Arcanist",
+    "6": "Arcanist",
+    "7": "Mage",
+    "8": "Mage",
+    "9": "Archmage"
+   }
+  },
+  "Neutral": {
+   "Barbarian": {
+    "1": "Nomad",
+    "10": "Clanbreaker",
+    "2": "Nomad",
+    "3": "Wilder",
+    "4": "Wilder",
+    "5": "Berserker",
+    "6": "Berserker",
+    "7": "Warhowler",
+    "8": "Warhowler",
+    "9": "Clanbreaker"
+   },
+   "Bard": {
+    "1": "Seeker",
+    "10": "Truthbearer",
+    "2": "Seeker",
+    "3": "Witness",
+    "4": "Witness",
+    "5": "Speaker",
+    "6": "Speaker",
+    "7": "Voice",
+    "8": "Voice",
+    "9": "Truthbearer"
+   },
+   "Fighter": {
+    "1": "Sell-Sword",
+    "10": "Commander",
+    "2": "Sell-Sword",
+    "3": "Mercenary",
+    "4": "Mercenary",
+    "5": "Legionnaire",
+    "6": "Legionnaire",
+    "7": "Captain",
+    "8": "Captain",
+    "9": "Commander"
+   },
+   "Houndmaster": {
+    "1": "Mutter",
+    "10": "Pack Leader",
+    "2": "Mutter",
+    "3": "Leasher",
+    "4": "Leasher",
+    "5": "Walker",
+    "6": "Walker",
+    "7": "Tracker",
+    "8": "Tracker",
+    "9": "Pack Leader"
+   },
+   "Necromancer": {
+    "1": "Intercessor",
+    "10": "Lord Judge",
+    "2": "Intercessor",
+    "3": "Arbiter",
+    "4": "Arbiter",
+    "5": "Magister",
+    "6": "Magister",
+    "7": "Soul Judge",
+    "8": "Soul Judge",
+    "9": "Lord Judge"
+   },
+   "Priest": {
+    "1": "Seeker",
+    "10": "Oracle",
+    "2": "Seeker",
+    "3": "Invoker",
+    "4": "Invoker",
+    "5": "Haruspex",
+    "6": "Haruspex",
+    "7": "Mystic",
+    "8": "Mystic",
+    "9": "Oracle"
+   },
+   "Ranger": {
+    "1": "Stranger",
+    "10": "Hermit",
+    "2": "Stranger",
+    "3": "Wayfarer",
+    "4": "Wayfarer",
+    "5": "Outlander",
+    "6": "Outlander",
+    "7": "Recluse",
+    "8": "Recluse",
+    "9": "Hermit"
+   },
+   "Thief": {
+    "1": "Thug",
+    "10": "Wraith",
+    "2": "Thug",
+    "3": "Cutthroat",
+    "4": "Cutthroat",
+    "5": "Shadow",
+    "6": "Shadow",
+    "7": "Assassin",
+    "8": "Assassin",
+    "9": "Wraith"
+   },
+   "Wizard": {
+    "1": "Shaman",
+    "10": "Druid",
+    "2": "Shaman",
+    "3": "Seer",
+    "4": "Seer",
+    "5": "Warden",
+    "6": "Warden",
+    "7": "Sage",
+    "8": "Sage",
+    "9": "Druid"
+   }
+  }
+ },
+ "weapon_classes": {
+  "Bastard sword": [
+   "Barbarian",
+   "Fighter",
+   "Priest"
+  ],
+  "Chainmail": [
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Necromancer",
+   "Priest",
+   "Ranger"
+  ],
+  "Club": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Necromancer",
+   "Priest",
+   "Ranger",
+   "Thief",
+   "Wizard"
+  ],
+  "Crossbow": [
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Necromancer",
+   "Priest",
+   "Ranger",
+   "Thief"
+  ],
+  "Dagger": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Necromancer",
+   "Priest",
+   "Ranger",
+   "Thief",
+   "Wizard"
+  ],
+  "Greataxe": [
+   "Barbarian",
+   "Fighter"
+  ],
+  "Greatsword": [
+   "Barbarian",
+   "Fighter"
+  ],
+  "Halberd": [
+   "Barbarian",
+   "Fighter"
+  ],
+  "Handaxe": [
+   "Barbarian",
+   "Fighter",
+   "Houndmaster",
+   "Ranger"
+  ],
+  "Javelin": [
+   "Fighter"
+  ],
+  "Leather Armour": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Necromancer",
+   "Priest",
+   "Ranger",
+   "Thief"
+  ],
+  "Longbow": [
+   "Fighter",
+   "Ranger"
+  ],
+  "Longsword": [
+   "Barbarian",
+   "Fighter",
+   "Necromancer",
+   "Priest",
+   "Ranger"
+  ],
+  "Mace": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Necromancer",
+   "Priest"
+  ],
+  "Mithral Chainmail": [
+   "Fighter",
+   "Priest",
+   "Thief"
+  ],
+  "Mithral Plate mail": [
+   "Fighter",
+   "Priest"
+  ],
+  "Plate mail": [
+   "Fighter",
+   "Priest"
+  ],
+  "Shield": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Priest"
+  ],
+  "Shortbow": [
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Ranger",
+   "Thief"
+  ],
+  "Shortsword": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Priest",
+   "Ranger",
+   "Thief"
+  ],
+  "Spear": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Priest",
+   "Ranger"
+  ],
+  "Staff": [
+   "Barbarian",
+   "Bard",
+   "Fighter",
+   "Houndmaster",
+   "Necromancer",
+   "Priest",
+   "Ranger",
+   "Thief",
+   "Wizard"
+  ],
+  "Warhammer": [
+   "Barbarian",
+   "Fighter",
+   "Priest"
+  ]
+ }
+}

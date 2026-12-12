@@ -13,6 +13,9 @@
     <None Include="fixtures/*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../addons/combat/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/combat/%(Filename)%(Extension)" />
     <None Include="../addons/ui-demo/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/ui-demo/%(Filename)%(Extension)" />
+    <None Include="../addons/inventory/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/inventory/%(Filename)%(Extension)" />
+    <None Include="../addons/equipment/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/equipment/%(Filename)%(Extension)" />
+    <None Include="../addons/barrowmaze/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/barrowmaze/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <PropertyGroup>

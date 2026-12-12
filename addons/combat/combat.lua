@@ -86,8 +86,19 @@ end
 
 -- ---- health ----
 
--- the pf2e addon when it is on (asked each time: it can be switched off)
-local function pf2e() return dm.addon("pf2e") end
+-- the character addons that keep a character's hp (pf2e, barrowmaze), when
+-- they are on (asked each time: they can be switched off). the first with a
+-- character for the pawn's type is its hp
+local SHEETS = { "pf2e", "barrowmaze" }
+local function sheet_for(type_id)
+  for _, id in ipairs(SHEETS) do
+    local a = dm.addon(id)
+    if a then
+      local ok, hp = pcall(a.hp, type_id)
+      if ok and hp then return a end
+    end
+  end
+end
 
 local function is_player(p) return p.side == "Player" end
 
@@ -111,9 +122,9 @@ end
 -- a Player pawn's character: hp, max, temp (nil when it has none)
 local function character_hp(p)
   if not is_player(p) then return nil end
-  local pf = pf2e()
-  if not pf then return nil end
-  local ok, hp, max, temp = pcall(pf.hp, p.template)
+  local a = sheet_for(p.template)
+  if not a then return nil end
+  local ok, hp, max, temp = pcall(a.hp, p.template)
   if ok and hp then return hp, max, temp end
 end
 
@@ -254,7 +265,7 @@ dm.on("player_action", function(player, action, a)
     if not is_player(p) then return false, "that is not a player's pawn" end
     if type(a.value) ~= "number" then return false, "hp is a number" end
     if character_hp(p) then
-      local pf = pf2e()
+      local pf = sheet_for(p.template)
       if pf and pf.set_hp(p.template, a.value) then return true end
       return false, "it can not change that character's hp"
     end
@@ -385,7 +396,7 @@ local function health_part(p)
     local d, camp = data(), dm.campaign.data()
     local hp, max, temp, from = health(d, camp, p)
     if from == "character" then
-      local pf = pf2e()
+      local pf = sheet_for(p.template)
       return {
         { kind = "number", label = "hp (of " .. max .. ")", value = hp, min = 0, max = max, relative = true,
           on_change = function(v) if pf then pf.set_hp(p.template, v) end end },

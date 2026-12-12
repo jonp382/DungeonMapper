@@ -11140,6 +11140,371 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     finally { try { Directory.Delete(root, true); } catch { } }
 }
 
+
+// --- barrowmaze (addons/barrowmaze on inventory and equipment): the
+// workbook's character sheet, its numbers, the import, edits through the DM ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_bm_" + Guid.NewGuid().ToString("N")[..8]);
+    foreach (var id in new[] { "inventory", "equipment", "barrowmaze", "combat" })
+    {
+        Directory.CreateDirectory(Path.Combine(root, id));
+        foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
+            File.Copy(f, Path.Combine(root, id, Path.GetFileName(f)));
+    }
+    var said = new List<(string id, string text)>();
+    var hosts = new Dictionary<string, TestHost>();
+    IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
+        ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)));
+    List<string> Texts(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) => All(ns).Select(n => (n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub)).ToList();
+    void RaiseAll() { foreach (var h in hosts.Values.ToList()) h.Raise(); }
+    // a manager over the four addons, with these pawn types and pawns
+    DungeonMapper.PluginSupport.PluginManager Start(DungeonMapper.PluginSupport.PawnTypeInfo[] types, DungeonMapper.PluginSupport.PawnInfo[] pawns, string pick)
+    {
+        hosts.Clear();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said) { PawnTypes = types, PawnList = pawns, PickResult = (pick, "barrowmaze-import.json") });
+        m.Discover();
+        m.Enable(m.Plugins.First(p => p.Id == "barrowmaze"));
+        m.Enable(m.Plugins.First(p => p.Id == "combat"));
+        return m;
+    }
+    void Import()
+    {
+        var hb = hosts["barrowmaze"];
+        hb.Bar["barrowmaze"].OnClick!();
+        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "import from the workbook").OnClick!();
+        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "import").OnClick!();
+        RaiseAll();
+    }
+    try
+    {
+        var file = """
+            { "characters": [
+                { "name": "Mirra", "class": "Fighter", "xp": 5000, "hp": 10, "max_hp": 12, "follower": false, "gp": 250, "note": "",
+                  "stats": { "str": 15, "dex": 14, "con": 14, "int": 10, "wis": 12, "cha": 8 },
+                  "skills": [ { "name": "Weapon Mastery", "add": 1, "to": "Melee" }, { "name": "Racial", "add": 1, "to": "Attack" },
+                              { "name": "Keen", "add": "ADV", "to": "Perception" }, { "name": "Mastery", "add": 2, "to": "MEL DMG" } ],
+                  "spells": [ { "name": "Light (from a ring)", "lost": false } ],
+                  "items": [ { "name": "Chainmail", "group": "equipped" }, { "name": "Shield", "group": "equipped" }, { "name": "Longsword", "group": "equipped" },
+                             { "name": "Shortbow", "group": "equipped" }, { "name": "Arrow", "group": "equipped", "qty": 20 },
+                             { "name": "Gem", "group": "gear", "weight": 0.1, "cost": 50 } ],
+                  "bio": { "race": "Human", "alignment": "Good", "languages": [ "Common" ] } },
+                { "name": "Nobody", "class": "Thief", "xp": 0, "hp": 3, "max_hp": 3, "follower": true, "gp": 0, "note": "",
+                  "stats": {}, "skills": [], "spells": [], "items": [], "bio": {} } ],
+              "bank": { "group_pot": 5, "reserve": {} }, "found": [], "loot_log": [ { "date": "2026-01-01", "name": "Gold", "weight": 1, "cost": 100 } ],
+              "grave": [], "calendar": [] }
+            """;
+        var mira = new DungeonMapper.PluginSupport.PawnInfo("m1", 1, 1, "mira", "Mira", "Player", true, false, []);
+        var gob = new DungeonMapper.PluginSupport.PawnInfo("g1", 2, 1, "gob", "Gob", "Enemy", false, false, []);
+        var m = Start([new("mira", "Mira", "Player", true), new("bo", "Bo", "Player", true), new("gob", "Gob", "Enemy", false)], [mira, gob], file);
+        Check(m.Plugins.All(p => p.State == DungeonMapper.PluginSupport.PluginState.On), $"barrowmaze: starts on inventory and equipment ({string.Join(", ", m.Plugins.Select(p => p.Id + " " + p.State + " " + p.Error))})");
+        var hb = hosts["barrowmaze"]; var hi = hosts["inventory"];
+        hb.Bar["barrowmaze"].OnClick!();
+        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "import from the workbook").OnClick!();
+        var picks = All(hb.Panels["barrowmaze"].Content).Where(n => n.Kind == "choice").ToDictionary(n => n.Label!, n => n.StringValue);
+        Check(picks["Mirra (Fighter)"] == "Mira" && picks["Nobody (Thief)"] == "(skip)", $"barrowmaze import: matched by name, a typo apart; no match is skipped ({string.Join(", ", picks)})");
+        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "import").OnClick!();
+        RaiseAll();
+        Check(hb.Campaign["characters"]?["mira"]?["class"]?.ToString() == "Fighter" && hb.Campaign["characters"]?.AsObject().Count == 1
+            && hb.Campaign["loot_log"]?.AsArray().Count == 1 && hi.Campaign["holders"]?["t:mira"]?["items"]?.AsArray().Count == 6
+            && hi.Campaign["holders"]?["t:mira"]?["money"]?["gp"]?.ToJsonString() == "250" && hi.Campaign["config"]?["groups"]?.AsArray().Count == 3,
+            $"barrowmaze import: the character, its things and gp, the logs, the inventory rules ({hb.Steps.LastOrDefault()} / {hi.Steps.LastOrDefault()})");
+
+        var menu = Texts(hb.PawnSection!.Build(mira));
+        Check(menu.Contains("AC 17") && menu.Contains("melee +4") && menu.Contains("ranged +3") && menu.Contains("load 51.1/200") && menu.Contains("speed 40'"),
+            $"barrowmaze: the sheet's numbers, as the workbook works them out ({string.Join(" / ", menu)})");
+        All(hb.PawnSection!.Build(mira)).First(n => n.Label == "open sheet").OnClick!();
+        var sheet = Texts(hb.Panels["sheet"].Content);
+        Check(sheet.Contains("Longsword | +4 · 1d8+2 · Melee") && sheet.Any(x => x.StartsWith("Shortbow | +4 · 1d4 · 90'")),
+            $"barrowmaze: attacks: to hit by the weapon's skill, damage + MEL DMG on melee only ({string.Join(" / ", sheet.Where(x => x.StartsWith("Long") || x.StartsWith("Short")))})");
+        Check(sheet.Contains("Light (from a ring) | DC 11") && sheet.Contains("next level at 8000 xp") && sheet.Any(x => x.Contains("ADV on Perception (Keen)")),
+            "barrowmaze: spell DC from the table (the name before \" (\"), the next level, ADV skills as notes");
+
+        All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith("STR")).OnChange!(8.0);
+        RaiseAll();
+        menu = Texts(hb.PawnSection!.Build(mira));
+        Check(hb.Steps.Last() == "Mira's str 8" && menu.Contains("melee +1") && menu.Contains("load 51.1/130"), $"barrowmaze: a stat typed by hand changes the numbers ({hb.Steps.Last()}, {string.Join(" / ", menu)})");
+
+        // equipment: the shield taken off
+        var he = hosts["equipment"];
+        All(he.PawnSection!.Build(mira)).First(n => n.Text == "Shield").Right[0].OnChange!(false);
+        RaiseAll();
+        Check(hi.Steps.Last() == "Mira moves Shield to gear" && Texts(hb.PawnSection!.Build(mira)).Contains("AC 15"), $"equipment: unequipping moves it to gear, and it no longer counts ({hi.Steps.Last()})");
+
+        // players, through the DM
+        System.Text.Json.Nodes.JsonObject J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s)!.AsObject();
+        Check(hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":5}")) is null && hb.Steps.Last() == "Dee: Mira's hp 5",
+            "barrowmaze: a player changes their character through the DM");
+        Check(hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"share\",\"value\":2}")) == "only the DM changes that"
+            && hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"gob\",\"field\":\"hp\",\"value\":2}")) == "that is not a player's character",
+            "barrowmaze: never the shares, never another side");
+        Check(hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":99}")) is null && hb.Campaign["characters"]?["mira"]?["hp"]?.ToJsonString() == "12",
+            "barrowmaze: hp stops at the max");
+
+        // the inventory
+        All(hi.PawnSection!.Build(mira)).First(n => n.Label == "open inventory").OnClick!();
+        // adding: its own panel, where it goes first, then the item, then add
+        void AddItem(string name, string? group = null, double? weight = null, double? cost = null)
+        {
+            All(hi.Panels["inventory"].Content).First(n => n.Label == "add item").OnClick!();
+            var add = () => All(hi.Panels["inventory-add"].Content).ToList();
+            if (group is not null) add().First(n => n.Kind == "choice" && n.Label == "add to").OnChange!(group);
+            add().First(n => n.Kind == "textbox" && n.Label == "item").OnChange!(name);
+            if (weight is { } w) add().First(n => n.Kind == "number" && n.Label == "weight each").OnChange!(w);
+            if (cost is { } c) add().First(n => n.Kind == "number" && n.Label == "value each").OnChange!(c);
+            add().First(n => n.Label == "add").OnClick!();
+            RaiseAll();
+        }
+        All(hi.Panels["inventory"].Content).First(n => n.Label == "add item").OnClick!();
+        var adder = All(hi.Panels["inventory-add"].Content).ToList();
+        Check(adder.First(n => n.Kind == "choice").StringValue == "gear" && adder.First(n => n.Kind == "choice").Options.SequenceEqual(new[] { "equipped", "gear", "loot" })
+            && adder.IndexOf(adder.First(n => n.Kind == "choice")) < adder.IndexOf(adder.First(n => n.Kind == "textbox")) && !adder.First(n => n.Label == "add").Enabled,
+            "inventory: add item: where it goes (equipped, gear, loot) comes first, nothing to add yet");
+        adder.First(n => n.Kind == "textbox" && n.Label == "item").OnChange!("torch (6 turns)");
+        adder = All(hi.Panels["inventory-add"].Content).ToList();
+        Check(adder.First(n => n.Kind == "textbox").StringValue == "Torch (6 turns)" && adder.Any(n => n.Text == "in the catalog: 1 lb · 0.04 gp")
+            && adder.First(n => n.Label == "weight each").NumberValue == 1, "inventory: add item: a catalog item fills in its weight and value");
+        adder.First(n => n.Label == "add").OnClick!();
+        RaiseAll();
+        var it = Texts(hi.Panels["inventory"].Content);
+        Check(hi.Steps.Last() == "Mira gets Torch (6 turns)" && it.Any(x => x.StartsWith("carrying 52.1 lb")) && it.Contains("Torch (6 turns) | 1 lb · 0.04 gp")
+            && hi.Campaign["holders"]?["t:mira"]?["items"]?.AsArray().Last()?["weight"] is null,
+            $"inventory: added with the catalog's weight and value, kept as the catalog's ({hi.Steps.Last()}; {it.FirstOrDefault(x => x.StartsWith("carrying"))})");
+        Check(it.Contains("gear | 3 items · 11.1 lb · worth 65.04 gp") && it.Contains("Gem | 0.1 lb · 50 gp"), $"inventory: groups with their weight and worth ({string.Join(" / ", it.Where(x => x.StartsWith("gear")))})");
+        AddItem("Silver idol", "loot", 2, 120);
+        it = Texts(hi.Panels["inventory"].Content);
+        Check(hi.Steps.Last() == "Mira gets Silver idol" && it.Contains("loot | 1 item · 2 lb · worth 120 gp") && it.Contains("Silver idol | 2 lb · 120 gp · not in the catalog") == false
+            && it.Contains("Silver idol | 2 lb · 120 gp"), $"inventory: found loot with its own weight and value ({string.Join(" / ", it.Where(x => x.Contains("idol") || x.StartsWith("loot")))})");
+        AddItem("rope hemp (50ft.)");
+        Check(hi.Steps.Last() == "Mira gets Rope, hemp (50 ft.)", $"inventory: a catalog name typed without its exact spaces and commas is the catalog's item ({hi.Steps.Last()})");
+        All(hi.Panels["inventory"].Content).First(n => n.Text == "Torch (6 turns)").OnClick!();
+        var detail = All(hi.Panels["inventory"].Content).ToList();
+        Check(!detail.Any(n => n.Label == "weight each") && detail.Any(n => n.Label == "move to") && detail.Any(n => n.Label == "give to") && detail.Any(n => n.Label == "drop it"),
+            "inventory: a catalog item: move, give or drop it (its weight and value are the catalog's)");
+        detail.First(n => n.Label == "move to").OnChange!("equipped");
+        Check(hi.Steps.Last() == "Mira moves Torch (6 turns) to equipped", $"inventory: moving between groups ({hi.Steps.Last()})");
+        // clicking another pawn: the open windows follow it
+        void Opened(string id, DungeonMapper.PluginSupport.PawnInfo pw)
+        {
+            var inst = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(m.Plugins.First(x => x.Id == id))!;
+            inst.FirePawnOpened(pw);
+            RaiseAll();
+        }
+        All(hi.Panels["inventory"].Content).First(n => n.Label == "add item").OnClick!();
+        All(hb.PawnSection!.Build(mira)).First(n => n.Label == "open sheet").OnClick!();
+        Opened("inventory", gob); Opened("barrowmaze", gob);
+        Check(hi.Panels["inventory"].Title == "Gob's things" && hi.Panels["inventory-add"].Title == "add to Gob's things" && hi.Shown.Contains("inventory")
+            && hb.Panels["sheet"].Title == "Mira" && hb.Shown.Contains("sheet"),
+            $"inventory: clicking another pawn switches the open inventory to it; the sheet stays on a character ({hi.Panels["inventory"].Title} / {hb.Panels["sheet"].Title})");
+        Opened("inventory", mira);
+        Check(hi.Panels["inventory"].Title == "Mira's things", "inventory: and back");
+        All(hi.Panels["inventory"].Content).First(n => n.Text == "Gem").OnClick!();
+        All(hi.Panels["inventory"].Content).First(n => n.Kind == "choice" && n.Label == "give to").OnChange!("Bo");
+        Check(hi.Campaign["holders"]?["t:bo"]?["items"]?[0]?["name"]?.ToString() == "Gem" && hi.Steps.Last() == "Mira gives Gem to Bo",
+            "inventory: giving an item to another character");
+        All(hi.Panels["inventory"].Content).First(n => n.Kind == "number" && n.Label == "gp").OnChange!(200.0);
+        Check(hi.Campaign["holders"]?["t:mira"]?["money"]?["gp"]?.ToJsonString() == "200", "inventory: money");
+        Check(hi.PlayerActionHandler!("Dee", "change", J("{\"op\":\"add\",\"key\":\"p:g1\",\"name\":\"Sword\"}")) == "that is not a player's"
+            && hi.PlayerActionHandler!("Dee", "change", J("{\"op\":\"add\",\"key\":\"t:mira\",\"name\":\"Rope\"}")) is null && hi.Steps.Last() == "Dee: Mira gets Rope",
+            "inventory: players change only players' things, through the DM");
+        All(hi.PawnSection!.Build(gob)).Count();
+        Check(hi.PlayerActionHandler!("Dee", "change", J("{\"op\":\"give\",\"key\":\"t:mira\",\"id\":1,\"to\":\"p:g1\"}")) == "players can only give to players' characters",
+            "inventory: players give only to players' characters");
+
+        // combat takes the sheet's hp
+        var hc = hosts["combat"];
+        Check(All(hc.PawnSection!.Build(mira)).Any(n => n.Text == "from the character sheet" ) && All(hc.PawnSection!.Build(mira)).Any(n => n.Label == "hp (of 12)"),
+            "barrowmaze: combat's health uses the sheet's hp");
+
+        // the real workbook, when its check file is in agent/ (not in the repo: it has the friends' campaign)
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "agent", "barrowmaze-check.json"))) dir = dir.Parent;
+        if (dir is not null)
+        {
+            var check = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(dir.FullName, "agent", "barrowmaze-check.json")))!;
+            // the map's hero pawn types, from the check file too
+            var names = check["pawns"]!.AsArray().Select(x => (x!["id"]!.ToString(), x["name"]!.ToString())).ToArray();
+            var types = names.Select(x => new DungeonMapper.PluginSupport.PawnTypeInfo(x.Item1, x.Item2, "Player", true)).ToArray();
+            var pawns = names.Select((x, i) => new DungeonMapper.PluginSupport.PawnInfo("w" + i, i, 0, x.Item1, x.Item2, "Player", true, false, [])).ToArray();
+            m.StopAll();
+            Start(types, pawns, check["state"]!.ToJsonString());
+            Import();
+            hb = hosts["barrowmaze"];
+            var wrong = new List<string>();
+            int matched = 0;
+            foreach (var e in check["expected"]!.AsArray())
+            {
+                var name = e!["name"]!.ToString();
+                var tid = hb.Campaign["characters"]!.AsObject().FirstOrDefault(kv => kv.Value?["sheet_name"]?.ToString() == name).Key;
+                if (tid is null) { wrong.Add(name + ": not matched to a pawn"); continue; }
+                matched++;
+                var pawn = pawns.First(p => p.TemplateId == tid);
+                All(hb.PawnSection!.Build(pawn)).First(n => n.Label == "open sheet").OnClick!();
+                var t = Texts(hb.Panels["sheet"].Content);
+                string Sg(int n) => (n >= 0 ? "+" : "") + n;
+                var want = new List<string> { $"AC {e["ac"]}", $"melee {Sg((int)e["melee"]!)}", $"ranged {Sg((int)e["ranged"]!)}",
+                    $"load {e["weight"]} / {e["capacity"]} lb", $"speed {e["speed"]}'" };
+                if ((int)e["next"]! > 0) want.Add($"next level at {e["next"]} xp");
+                foreach (var a in e["attacks"]!.AsArray()) want.Add($"{a![0]} | {Sg((int)a[1]!)} · {a[2]}");
+                foreach (var spl in e["spells"]!.AsArray()) want.Add($"{spl![0]} | DC {spl[1]}");
+                foreach (var w in want)
+                    if (!t.Any(x => x == w || x.StartsWith(w + " · "))) wrong.Add($"{name}: {w}");
+            }
+            Check(matched == 8 && wrong.Count == 0, $"barrowmaze, the real workbook: every character's numbers match the sheet ({matched} matched; {string.Join("; ", wrong.Take(12))})");
+        }
+        else Console.WriteLine("SKIP: barrowmaze, the real workbook (agent/barrowmaze-check.json is not here)");
+    }
+    catch (Exception ex) { Check(false, $"barrowmaze: test failed: {ex}"); }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
+
+
+// --- suggestion boxes (item names): a picked suggestion is what is given ---
+{
+    _ = new CanvasHarness();
+    var got = new List<string>();
+    var sugg = new List<string> { "Rope, hemp (50 ft.)", "Rope, silk (50 ft.)", "Torch (6 turns)" };
+    var other = new Avalonia.Controls.TextBox();
+    var panel = new Avalonia.Controls.StackPanel { Children = { other } };
+    var win = new Avalonia.Controls.Window { Width = 400, Height = 300, Content = panel };
+    win.Show();
+    void Pump() { for (int i = 0; i < 4; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+    Avalonia.Controls.AutoCompleteBox Box() { var b = DungeonMapper.Views.MainWindow.SuggestBox("", "add", sugg, v => got.Add(v)); panel.Children.Add(b); Pump(); return b; }
+    try
+    {
+        var box = Box();
+        box.Focus(); box.Text = "rope"; Pump();
+        other.Focus(); Pump();
+        Check(got.Count == 0, $"suggestions: leaving with half-typed text gives nothing ({string.Join(" | ", got)})");
+        box.Focus(); box.IsDropDownOpen = true; Pump();
+        box.SelectedItem = "Rope, hemp (50 ft.)"; box.IsDropDownOpen = false; Pump();
+        Check(got.SequenceEqual(new[] { "Rope, hemp (50 ft.)" }), $"suggestions: a picked suggestion is given ({string.Join(" | ", got)})");
+        got.Clear();
+        var box2 = Box();
+        box2.Focus(); box2.Text = "silk"; Pump();
+        box2.SelectedItem = "Rope, silk (50 ft.)";
+        box2.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        Pump();
+        Check(got.SequenceEqual(new[] { "Rope, silk (50 ft.)" }), $"suggestions: enter on a highlighted suggestion gives it ({string.Join(" | ", got)})");
+        got.Clear();
+        var box3 = Box();
+        box3.Focus(); box3.Text = "Lucky coin"; Pump();
+        box3.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        Pump();
+        Check(got.SequenceEqual(new[] { "Lucky coin" }), $"suggestions: enter gives a name of its own ({string.Join(" | ", got)})");
+        got.Clear();
+        var box4 = Box();
+        box4.Focus(); box4.Text = "torch (6 TURNS)"; Pump();
+        box4.IsDropDownOpen = false; other.Focus(); Pump();
+        Check(got.SequenceEqual(new[] { "Torch (6 turns)" }), $"suggestions: leaving with a whole suggestion typed gives it ({string.Join(" | ", got)})");
+    }
+    catch (Exception ex) { Check(false, $"suggestions: test failed: {ex}"); }
+    finally { win.Close(); }
+}
+
+// --- inventory in the window: catalog weights reach a character's items ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_invw_" + Guid.NewGuid().ToString("N")[..8]);
+    foreach (var id in new[] { "inventory", "equipment", "barrowmaze" })
+    {
+        Directory.CreateDirectory(Path.Combine(root, id));
+        foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
+            File.Copy(f, Path.Combine(root, id, Path.GetFileName(f)));
+    }
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        w.Show();
+        for (int i = 0; i < 3; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var m = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        lib.Pawns.Add(new PawnTemplate { Id = "x1", Name = "Xan", Affiliation = "Player", Hero = true });
+        var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        proj.PluginData["inventory"] = System.Text.Json.Nodes.JsonNode.Parse("{\"holders\":{\"t:x1\":{\"items\":[{\"id\":1,\"name\":\"Longsword\"}],\"money\":{\"gp\":0}}}}")!.AsObject();
+        var inv = m.Plugins.First(p => p.Id == "inventory");
+        var inst = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", flags)!.GetValue(inv)!;
+        var r = inst.CallExport("holder", new System.Text.Json.Nodes.JsonArray("t:x1"));
+        Check(m.Plugins.All(p => p.State == DungeonMapper.PluginSupport.PluginState.On) && r[0]?["items"]?[0]?["weight"]?.ToJsonString() == "4",
+            $"inventory window: a catalog item has its weight ({string.Join(", ", m.Plugins.Select(p => p.Id + " " + p.State + " " + p.Error))}; {r.ToJsonString()[..Math.Min(300, r.ToJsonString().Length)]})");
+    }
+    catch (Exception ex) { Check(false, $"inventory window: test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
+        try { Directory.Delete(root, true); } catch { }
+    }
+}
+
+
+// --- addon panels: rows with two lines do not overlap, the scroll stays
+// where it was when the addon redraws, a scroll bar that stays, a resize corner ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_pnl_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "pnl"));
+    File.WriteAllText(Path.Combine(root, "pnl", "plugin.json"), "{\"id\":\"pnl\",\"name\":\"pnl\",\"version\":\"1\",\"api\":\"1.0\",\"main\":\"a.lua\"}");
+    File.WriteAllText(Path.Combine(root, "pnl", "a.lua"), """
+        local dm = ...
+        local p = dm.panel { id = "p", title = "things", width = 360 }
+        local n = 0
+        local function draw()
+          n = n + 1
+          local list = {}
+          for i = 1, 40 do
+            list[i] = { text = "item " .. i, sub = "1 lb · 2 gp · drawn " .. n, right = { { kind = "number", value = i, min = 0, max = 99 } } }
+          end
+          p.set { { kind = "list", items = list } }
+        end
+        draw()
+        dm.bar.button { id = "b", label = "redraw", on_click = function() draw(); p.show() end }
+        """);
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    var w = new DungeonMapper.Views.MainWindow { Width = 1200, Height = 800 };
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        w.Show();
+        void Pump() { for (int i = 0; i < 4; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        Pump();
+        var bar = (Avalonia.Controls.StackPanel)t.GetField("PluginBar", flags)!.GetValue(w)!;
+        var redraw = bar.Children.OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "redraw");
+        void Click() { redraw.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent)); Pump(); }
+        Click();
+        var panels = (Avalonia.Controls.Panel)t.GetField("AddonPanels", flags)!.GetValue(w)!;
+        Avalonia.Controls.Border Frame() => panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pnl-p");
+        Avalonia.Controls.ScrollViewer Sv() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.ScrollViewer>().First(x => x.Tag as string == "addon-panel-scroll");
+        var rows = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.Border>().Where(b => b.Classes.Contains("row")).ToList();
+        bool apart = rows.Count == 40 && rows.Zip(rows.Skip(1)).All(x => x.First.Bounds.Bottom <= x.Second.Bounds.Top + 0.5)
+            && rows.All(r => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(r).OfType<Avalonia.Controls.TextBlock>().All(tb => tb.Bounds.Bottom <= r.Bounds.Height + 0.5));
+        Check(apart && rows[0].Bounds.Height > 24, $"addon panels: a two-line row is tall enough, rows do not overlap ({rows.Count} rows, first {rows[0].Bounds.Height:0.#} tall)");
+        Check(!Sv().AllowAutoHide && Sv().Extent.Height > Sv().Viewport.Height, "addon panels: a long panel scrolls, with a scroll bar that stays");
+        Sv().Offset = new Avalonia.Vector(0, 300);
+        Pump();
+        Click();
+        Pump();
+        Check(Math.Abs(Sv().Offset.Y - 300) < 1 && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.TextBlock>().Any(tb => tb.Text == "1 lb · 2 gp · drawn 3"),
+            $"addon panels: redrawn, it stays where it was scrolled to ({Sv().Offset.Y:0})");
+        var grip = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.Border>().FirstOrDefault(b => b.Tag as string == "addon-panel-grip");
+        var panelObj = ((System.Collections.IList)t.GetField("_addonPanels", flags)!.GetValue(w)!)[0]!;
+        t.GetMethod("ResizeAddonPanel", flags)!.Invoke(w, new object[] { panelObj, 500.0, 250.0 });
+        Click();
+        Pump();
+        Check(grip is not null && Math.Abs(Frame().Bounds.Width - 500) < 1 && Math.Abs(Sv().Bounds.Height - 250) < 1,
+            $"addon panels: a corner resizes it, and it keeps that size when redrawn ({Frame().Bounds.Width:0} x {Sv().Bounds.Height:0})");
+    }
+    catch (Exception ex) { Check(false, $"addon panels: test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        w.Close();
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
+        try { Directory.Delete(root, true); } catch { }
+    }
+}
+
 // --- addon dependencies (agent/plugins.md "Dependencies"): requires and
 // optional in plugin.json, start order, calls between addons ---
 {

@@ -47,7 +47,7 @@ local dm = ...
 | `dm.api_version`, `dm.app_version` | strings |
 | `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
 | `dm.is_dm()` | false while joined as a player |
-| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `stop()` |
+| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `stop()` |
 | `dm.provide{name = fn, ...}` | functions other addons may call (names like `max_hp`) |
 | `dm.addon(id)` | another addon's provided functions, or nil when it is off. Only addons named in `requires` or `optional` |
 | `dm.player_name()` | this player's name while joined, else "" |
@@ -62,6 +62,7 @@ local dm = ...
 | `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero }` (players: the ones they were sent) |
 | `dm.json.decode(text)` | json text to Lua tables (lists start at 1; a json null leaves a hole). Not json: `nil, why` |
 | `dm.json.encode(value)` | a table to json text |
+| `dm.files.bundled(name)` | the text of a file shipped in the addon's own folder (its rules tables, 2 MB at most), or `nil, why` |
 | `dm.files.open_text { title, extensions = { "json" }, on_open = fn(text, name) }` | asks the user for a text file (2 MB at most). The addon gets its text and name, never the path. Nothing happens if they cancel |
 | `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
 | `dm.map.badge({ [pawn id] = { text, color } })` | a short text (24 characters at most) in a dark pill on the middle of those pawns, in its color, on this app only; `{}` clears them |
@@ -196,7 +197,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `column` | pieces stacked, as the column's list items; `width` fixes its width. Two columns in a row make a two-column panel |
 | `toggle` | `label`, `value`, `on_change(bool)` |
 | `number` | `label`, `value`, `min`, `max`, `relative` (typing `-7` or `+5` changes the value by that much, kept within min and max: damage and healing), `on_change(n)` (runs on enter or leaving the box) |
-| `textbox` | `label`, `value`, `placeholder`, `on_change(text)` |
+| `textbox` | `label`, `value`, `placeholder`, `suggestions` (a list of names offered as the user types, like an item catalog), `on_change(text)` |
 | `choice` | `label`, `options`, `value`, `on_change(option)` |
 | `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
