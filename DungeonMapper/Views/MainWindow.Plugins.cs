@@ -112,6 +112,8 @@ public partial class MainWindow
         public IReadOnlyList<PawnTypeInfo> PawnTypes =>
             w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero)).ToList();
 
+        public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => w.FloatAddonPanelText(p, panelKey, text, color, anchor);
+
         public string? AddPawnType(string name, string side, bool hero)
         {
             if (w.Joined) return null;

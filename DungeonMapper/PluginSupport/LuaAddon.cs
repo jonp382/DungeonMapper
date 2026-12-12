@@ -532,6 +532,17 @@ public sealed class LuaAddon
                 Push();
                 return 0;
             });
+            // text that rises and fades over a piece with that key (a button),
+            // one at a time: panel.float(text, color, key)
+            h["float"] = Fn("float", c =>
+            {
+                int at = Self(c, h);
+                string text = Text(c, at, "panel.float's text");
+                string? color = c.ArgumentCount > at + 1 && c.GetArgument(at + 1).TryRead<string>(out var fc) ? Hex(fc) : null;
+                string? anchor = c.ArgumentCount > at + 2 && c.GetArgument(at + 2).TryRead<string>(out var fa) ? fa : null;
+                _host.FloatPanelText(key, text, color, anchor);
+                return 0;
+            });
             h["show"] = Fn("show", c => { _host.ShowPanel(key, true); return 0; });
             h["hide"] = Fn("hide", c => { _host.ShowPanel(key, false); return 0; });
             h["toggle"] = Fn("toggle", c => { _host.ShowPanel(key, !_host.PanelShown(key)); return 0; });
@@ -632,6 +643,7 @@ public sealed class LuaAddon
             var spec = TableArg(ctx, 0, "dm.pawn_menu.section's description");
             string title = OptText(spec, "title") ?? throw new DataError("a pawn menu section needs a title");
             var build = OptFunc(spec, "build") ?? throw new DataError("a pawn menu section needs build, a function(pawn) returning its content");
+            double order = OptNumber(spec, "order") ?? 100;
             _host.SetPawnSection(new PawnSectionSpec(title, pawn =>
             {
                 var r = Call(build, PawnToLua(pawn));
@@ -639,7 +651,7 @@ public sealed class LuaAddon
                 if (!r[0].TryRead<LuaTable>(out var t)) throw new AddonException($"the pawn menu section \"{title}\"'s build must return a table");
                 try { return Nodes(t, "the pawn menu section"); }
                 catch (DataError e) { throw new AddonException(e.Message); }
-            }));
+            }, order));
             return 0;
         });
         dm["pawn_menu"] = pawnMenu;
@@ -731,12 +743,23 @@ public sealed class LuaAddon
                     Color = OptText(t, "color") is { } tc && System.Text.RegularExpressions.Regex.IsMatch(tc, "^#[0-9a-fA-F]{6}$") ? tc
                         : throw new DataError("a tag's color is \"#rrggbb\""),
                 },
-                "section" => new UiNode { Kind = kind, Text = OptText(t, "title") ?? OptText(t, "text") ?? "", Sub = OptText(t, "description") },
+                "section" => new UiNode
+                {
+                    Kind = kind, Text = OptText(t, "title") ?? OptText(t, "text") ?? "", Sub = OptText(t, "description"), Key = OptText(t, "key"),
+                    Collapsible = OptBool(t, "collapsible"), Collapsed = OptBool(t, "collapsed"),
+                },
+                "icon" => new UiNode
+                {
+                    Kind = kind, Icon = OptText(t, "icon") is { } ic && AddonIcons.Paths.ContainsKey(ic) ? ic
+                        : throw new DataError($"no icon \"{OptText(t, "icon")}\" (there are: {string.Join(", ", AddonIcons.Names)})"),
+                    Text = OptText(t, "text"), Tip = OptText(t, "tip"), Color = Hex(OptText(t, "color")), Style = OptText(t, "style"),
+                },
                 "divider" => new UiNode { Kind = kind },
                 "button" => new UiNode
                 {
                     Kind = kind, Label = OptText(t, "label") ?? throw new DataError("a button needs a label"), Style = OptText(t, "style"),
                     Tip = OptText(t, "tip"), Enabled = t["enabled"].Type == LuaValueType.Nil || OptBool(t, "enabled"), OnClick = Click(t, "on_click"),
+                    Key = OptText(t, "key"),
                 },
                 "column" => new UiNode
                 {
@@ -777,6 +800,8 @@ public sealed class LuaAddon
         catch (DataError e) when (!e.Message.StartsWith(where, StringComparison.Ordinal)) { throw new DataError($"{where} ({kind}): {e.Message}"); }
     }
 
+    private static string? Hex(string? c) => c is not null && System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$") ? c : null;
+
     private List<UiNode> Items(LuaTable list, string where, int depth)
     {
         var items = new List<UiNode>();
@@ -787,7 +812,9 @@ public sealed class LuaAddon
             {
                 Kind = "item", Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),
                 Active = OptBool(t, "active"), Dim = OptBool(t, "dim"), OnClick = Click(t, "on_click"),
-                Color = OptText(t, "color") is { } ic && System.Text.RegularExpressions.Regex.IsMatch(ic, "^#[0-9a-fA-F]{6}$") ? ic : null,
+                Color = Hex(OptText(t, "color")), Fill = Hex(OptText(t, "fill")),
+                Icon = OptText(t, "icon") is { } ii && AddonIcons.Paths.ContainsKey(ii) ? ii : null,
+                Parts = t["parts"].TryRead<LuaTable>(out var pt) ? Nodes(pt, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
                 Right = t["right"].TryRead<LuaTable>(out var r) ? Nodes(r, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
             });
         }

@@ -14,7 +14,7 @@ namespace DungeonMapper.PluginSupport;
 /// UiNode.Kinds; each kind reads only the fields it needs
 public sealed class UiNode
 {
-    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag", "grid"];
+    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag", "grid", "icon"];
 
     public string Kind { get; init; } = "text";
     /// text, section title, list item text
@@ -53,6 +53,19 @@ public sealed class UiNode
     public double? Width { get; init; }
     /// a grid's columns (a calendar: 7)
     public int Columns { get; init; } = 7;
+    /// a name an addon gives a piece: a button floating text rises from
+    /// (panel.float), a collapsible section's remembered state
+    public string? Key { get; init; }
+    /// a section that folds (its pieces up to the next section), and whether
+    /// it starts folded
+    public bool Collapsible { get; init; }
+    public bool Collapsed { get; init; }
+    /// an icon (AddonIcons.Names): the icon piece's, a grid cell's corner
+    public string? Icon { get; init; }
+    /// a grid cell's background tint, "#rrggbb"
+    public string? Fill { get; init; }
+    /// a list item's second line made of pieces (icons with numbers), instead of Sub
+    public List<UiNode> Parts { get; init; } = new();
     /// a list item's controls at its right
     public List<UiNode> Right { get; init; } = new();
     /// a list item's empty text
@@ -88,4 +101,5 @@ public sealed class SettingSpec
 public sealed record SettingsCategorySpec(string Title, List<SettingSpec> Items);
 
 /// a section at the end of the pawn menu (a placed pawn's side panel)
-public sealed record PawnSectionSpec(string Title, Func<PawnInfo, List<UiNode>> Build);
+/// Order: lower comes first (default 100); equal ones in the order addons start
+public sealed record PawnSectionSpec(string Title, Func<PawnInfo, List<UiNode>> Build, double Order = 100);

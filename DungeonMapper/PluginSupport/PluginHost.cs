@@ -84,6 +84,8 @@ public interface IPluginHost
     /// adds a pawn type to the campaign as one undo step (a hired follower):
     /// its id, or null for a player
     string? AddPawnType(string name, string side, bool hero) => null;
+    /// floating text over a panel's piece with that key (or its title), queued
+    void FloatPanelText(string panelKey, string text, string? color, string? anchor) { }
 
     /// asks the user for a text file (an open dialog with title and
     /// extensions like "json"); done gets its text and file name, or nulls

@@ -169,6 +169,7 @@ b.set { label = "round 2", active = true }   b.remove()
 local p = dm.panel { id = "turns", title = "turns", width = 260 }
 p.set { ...pieces... }   p.show()   p.hide()   p.toggle()   p.shown()   p.title("t")   p.remove()
 p.footer { ...pieces... }   -- pinned under the content, out of its scrolling (what was clicked); p.footer(nil) clears it
+p.float("LEVEL 7!", "#f2c94c", "sell")  -- text that rises and fades over the piece with that key (or the title); queued, one at a time
 
 local s = dm.strip { id = "order" }      -- a row under the toolbar, centered, not movable
 s.set { ...pieces... }   s.show()   s.hide()   s.shown()   s.remove()
@@ -183,7 +184,7 @@ dm.settings.category { title = "my addon",
 }
 dm.settings.get("glow")
 
-dm.pawn_menu.section { title = "my addon", build = function(pawn) return { ...pieces... } end }
+dm.pawn_menu.section { title = "my addon", build = function(pawn) return { ...pieces... } end, order = 100 }  -- lower order comes first
 ```
 
 Bar buttons sit next to the map list. The ones that don't fit go behind ».
@@ -194,18 +195,19 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | kind | fields |
 |---|---|
 | `text` | `text`, `style` (`body`, `muted`, `strong`, `label`, `refusal`, `hint`) |
-| `section` | `title`, `description` |
-| `button` | `label`, `style` (`primary`, `danger`, `quiet`), `enabled`, `on_click` |
+| `section` | `title`, `description`, `collapsible` (a click folds the pieces after it, up to the next section; remembered), `collapsed` (starts folded), `key` (its name, if the title changes) |
+| `button` | `label`, `style` (`primary`, `danger`, `quiet`), `enabled`, `on_click`, `key` (for `p.float`) |
+| `icon` | `icon` (crosshair, sword, shield, star, coin, skull, house, alert, heart, moon, flame, bolt, book, eye), `text` (after it, like `+10`), `color`, `tip` |
 | `row` | pieces side by side, as the row's list items (they wrap when there is no room) |
 | `column` | pieces stacked, as the column's list items; `width` fixes its width. Two columns in a row make a two-column panel |
 | `toggle` | `label`, `value`, `on_change(bool)` |
 | `number` | `label`, `value`, `min`, `max`, `relative` (typing `-7` or `+5` changes the value by that much, kept within min and max: damage and healing), `on_change(n)` (runs on enter or leaving the box) |
 | `textbox` | `label`, `value`, `placeholder`, `suggestions` (a list of names offered as the user types, like an item catalog), `on_change(text)` |
 | `choice` | `label`, `options`, `value`, `on_change(option)`, `style = "dropdown"` (a dropdown instead of chips), `tip` |
-| `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
+| `list` | `items`, `empty`; each item: `text`, `sub`, `parts` (pieces as the second line, instead of `sub`: icons with numbers), `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
-| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month |
+| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month |
 | `tag` | `text`, `color` (`"#rrggbb"`), `tip`: a small pill in that color (a class, a race). Goes in rows and in a list item's `right` |
 
 Every piece can also have a `tip`.

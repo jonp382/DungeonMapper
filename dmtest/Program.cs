@@ -11154,7 +11154,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     var said = new List<(string id, string text)>();
     var hosts = new Dictionary<string, TestHost>();
     IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
-        ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)));
+        ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)).Concat(All(n.Parts)));
     List<string> Texts(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) => All(ns).Select(n => (n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub)).ToList();
     void RaiseAll() { foreach (var h in hosts.Values.ToList()) h.Raise(); }
     // a manager over the four addons, with these pawn types and pawns
@@ -11211,8 +11211,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"barrowmaze import: the character, its things and gp, the logs, the inventory rules ({hb.Steps.LastOrDefault()} / {hi.Steps.LastOrDefault()})");
 
         var menu = Texts(hb.PawnSection!.Build(mira));
-        Check(menu.Contains("AC 17") && menu.Contains("melee +4") && menu.Contains("ranged +3") && menu.Contains("load 51.1/200") && menu.Contains("speed 40'"),
-            $"barrowmaze: the sheet's numbers, as the workbook works them out ({string.Join(" / ", menu)})");
+        Check(menu.Contains("AC 17") && menu.Contains("speed 40'") && !menu.Any(x => x.StartsWith("melee") || x.StartsWith("load")) && hb.PawnSection.Order == 10,
+            $"barrowmaze: the pawn menu: AC and speed, first in the menu; to hit is equipment's, load the inventory's ({string.Join(" / ", menu)})");
+        var eqRows = All(hosts["equipment"].PawnSection!.Build(mira)).Where(n => n.Kind == "item").ToList();
+        var swordRow = eqRows.First(r => r.Text == "Longsword");
+        Check(swordRow.Parts.Count == 2 && swordRow.Parts[0].Icon == "crosshair" && swordRow.Parts[0].Text == "+4" && swordRow.Parts[1].Icon == "sword" && swordRow.Parts[1].Text == "1d8+2"
+            && (swordRow.Tip ?? "").Contains("range") && swordRow.Sub is null && eqRows.First(r => r.Text == "Shield").Parts[0].Icon == "shield",
+            $"equipment: a weapon shows to hit and damage with the character's bonuses, the rest on hover; armour its AC ({string.Join(" ", swordRow.Parts.Select(x => x.Icon + " " + x.Text))} / {swordRow.Tip})");
         All(hb.PawnSection!.Build(mira)).First(n => n.Label == "open sheet").OnClick!();
         var sheet = Texts(hb.Panels["sheet"].Content);
         Check(sheet.Contains("Longsword | +4 · 1d8+2 · Melee") && sheet.Any(x => x.StartsWith("Shortbow | +4 · 1d4 · 90'")),
@@ -11222,8 +11227,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 
         All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith("STR")).OnChange!(8.0);
         RaiseAll();
-        menu = Texts(hb.PawnSection!.Build(mira));
-        Check(hb.Steps.Last() == "Mira's str 8" && menu.Contains("melee +1") && menu.Contains("load 51.1/130"), $"barrowmaze: a stat typed by hand changes the numbers ({hb.Steps.Last()}, {string.Join(" / ", menu)})");
+        menu = Texts(hb.Panels["sheet"].Content);
+        Check(hb.Steps.Last() == "Mira's str 8" && menu.Contains("melee +1") && menu.Contains("load 51.1 / 130 lb"), $"barrowmaze: a stat typed by hand changes the numbers ({hb.Steps.Last()}, {string.Join(" / ", menu)})");
 
         // skills: a talent from the class's table, "which one" when it is a choice; it counts
         List<DungeonMapper.PluginSupport.UiNode> SheetAll() => All(hb.Panels["sheet"].Content).Concat(All(hb.Panels["sheet"].Footer ?? new())).ToList();
@@ -11241,7 +11246,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var strBox = All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith("STR"));
         var lastSkill = hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray().Last()!;
         Check(lastSkill["to"]!.ToString() == "STR" && lastSkill["add"]!.ToString() == "2" && strBox.NumberValue == 8 && strBox.Label == "STR +0 (10)"
-            && Texts(hb.PawnSection!.Build(mira)).Contains("melee +2") && hb.Panels["sheet"].Footer is null,
+            && Texts(hb.Panels["sheet"].Content).Contains("melee +2") && hb.Panels["sheet"].Footer is null,
             $"sheet: +2 STR adds to the score (typed 8, shown 10) and so to melee ({strBox.Label} {lastSkill.ToJsonString()})");
         // a custom bonus: damage on every weapon
         SheetAll().First(n => n.Label == "add a custom bonus").OnClick!();
@@ -11992,7 +11997,11 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
           for i = 1, 40 do
             list[i] = { text = "item " .. i, sub = "1 lb · 2 gp · drawn " .. n, right = { { kind = "number", value = i, min = 0, max = 99 } } }
           end
-          p.set { { kind = "list", items = list } }
+          p.set { { kind = "list", items = list },
+            { kind = "section", title = "extras", collapsible = true, collapsed = true }, { kind = "text", text = "hidden thing" },
+            { kind = "section", title = "more" }, { kind = "icon", icon = "crosshair", text = "+10" },
+            { kind = "grid", columns = 7, items = { { text = "1", fill = "#e05a50", icon = "star" } } },
+            { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           p.footer { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
             { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
         end
@@ -12015,7 +12024,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var panels = (Avalonia.Controls.Panel)t.GetField("AddonPanels", flags)!.GetValue(w)!;
         Avalonia.Controls.Border Frame() => panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pnl-p");
         Avalonia.Controls.ScrollViewer Sv() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.ScrollViewer>().First(x => x.Tag as string == "addon-panel-scroll");
-        var rows = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.Border>().Where(b => b.Classes.Contains("row")).ToList();
+        var rows = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.Border>().Where(b => b.Classes.Contains("row") && !b.Classes.Contains("grid-cell")).ToList();
         bool apart = rows.Count == 40 && rows.Zip(rows.Skip(1)).All(x => x.First.Bounds.Bottom <= x.Second.Bounds.Top + 0.5)
             && rows.All(r => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(r).OfType<Avalonia.Controls.TextBlock>().All(tb => tb.Bounds.Bottom <= r.Bounds.Height + 0.5));
         Check(apart && rows[0].Bounds.Height > 24, $"addon panels: a two-line row is tall enough, rows do not overlap ({rows.Count} rows, first {rows[0].Bounds.Height:0.#} tall)");
@@ -12037,6 +12046,33 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         if (combo is not null) { combo.SelectedItem = "DEX"; Pump(); }
         Check(combo is not null && combo.Items.Count == 2 && combo.SelectedItem as string == "DEX",
             "addon panels: a choice with style dropdown is a dropdown");
+        // a collapsible section starts folded; unfolded, it stays so when redrawn
+        IEnumerable<Avalonia.Visual> Desc() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame());
+        var hiddenTb = Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "hidden thing");
+        Check(!hiddenTb.IsEffectivelyVisible && Desc().OfType<Avalonia.Controls.DockPanel>().Any(d => d.Tag as string == "addon-collapsible"), "addon panels: a collapsible section can start folded");
+        ((Dictionary<string, bool>)t.GetField("_addonCollapsed", flags)!.GetValue(w)!)["pnl:extras"] = false;
+        Click();
+        Check(Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "hidden thing").IsEffectivelyVisible
+            && Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "+10").Parent is Avalonia.Controls.StackPanel isp && isp.Children[0] is Avalonia.Controls.Viewbox,
+            "addon panels: unfolded it stays unfolded; an icon with its number");
+        var cell = Desc().OfType<Avalonia.Controls.Border>().First(b => b.Classes.Contains("grid-cell"));
+        Check(cell.Background is Avalonia.Media.ISolidColorBrush cb && cb.Color == Avalonia.Media.Color.Parse("#e05a50") && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(cell).OfType<Avalonia.Controls.Viewbox>().Any(),
+            "addon panels: a grid cell with a color and a corner icon");
+        // floating text over a button, one at a time
+        DungeonMapper.Views.MainWindow.AddonFloatMs = 120;
+        var sellBtn = Desc().OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "sell");
+        sellBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Pump();
+        List<string> Floating() => panels.Children.OfType<Avalonia.Controls.TextBlock>().Where(x => x.Tag as string == "addon-float").Select(x => x.Text ?? "").ToList();
+        var firstFloat = Floating();
+        w.FinishAddonFloats();
+        Pump();
+        bool sawThird = Floating().SequenceEqual(new[] { "LEVEL 3!" });
+        w.FinishAddonFloats();
+        Pump();
+        Check(firstFloat.SequenceEqual(new[] { "LEVEL 2!" }) && sawThird && Floating().Count == 0,
+            $"addon panels: floating text over a button, queued one at a time, then gone ({string.Join(", ", firstFloat)}; third {sawThird})");
+        DungeonMapper.Views.MainWindow.AddonFloatMs = 1800;
         var grip = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.Border>().FirstOrDefault(b => b.Tag as string == "addon-panel-grip");
         var panelObj = ((System.Collections.IList)t.GetField("_addonPanels", flags)!.GetValue(w)!)[0]!;
         t.GetMethod("ResizeAddonPanel", flags)!.Invoke(w, new object[] { panelObj, 500.0, 250.0 });
@@ -12286,6 +12322,8 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public event Action<string, System.Text.Json.Nodes.JsonNode?>? SettingChanged;
     public void ChangeSetting(string key, System.Text.Json.Nodes.JsonNode v) { SettingValues[key] = v; SettingChanged?.Invoke(key, v); }
     public void SetPawnSection(DungeonMapper.PluginSupport.PawnSectionSpec? spec) => PawnSection = spec;
+    public List<(string Panel, string Text, string? Color, string? Anchor)> Floats = new();
+    public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => Floats.Add((panelKey, text, color, anchor));
     public TestPawnEdits Ticks = new();
     public Dictionary<string, List<DungeonMapper.PluginSupport.UiNode>> Strips = new();
     public void SetStrip(string key, List<DungeonMapper.PluginSupport.UiNode>? content) { if (content is null) Strips.Remove(key); else Strips[key] = content; }

@@ -20,7 +20,13 @@ local function gear(key, kind, all)
   return out
 end
 
+-- a ruleset's numbers for a holder's weapons: key -> { [item id] = { hit, damage } }
+-- (barrowmaze works them out with the character's bonuses)
+local ruled = {}
+
 dm.provide {
+  -- a ruleset: the numbers to show for a holder's weapons, by item id
+  show_numbers = function(key, by_item) ruled[key] = by_item; return true end,
   -- the equipped weapons of a holder (inventory key): items with their stats
   weapons = function(key) return gear(key, "weapon") end,
   armour = function(key) return gear(key, "armour") end,
@@ -48,11 +54,23 @@ dm.pawn_menu.section {
     if not dm.is_dm() and h.side ~= "Player" then return {} end
     local can = dm.is_dm() or h.side == "Player"
     local items = {}
+    local nums = ruled[key] or {}
     for _, k in ipairs(KINDS) do
       local kind, title = k[1], k[2]
       local list = {}
       for _, it in ipairs(gear(key, kind, true)) do
-        list[#list + 1] = { text = it.name, sub = stat_line(it.stats), dim = not it.equipped,
+        -- a weapon: to hit and damage; armour: its AC. the rest on hover (user)
+        local st = it.stats or {}
+        local parts
+        if kind == "weapon" then
+          local r = nums[tostring(it.id)]
+          local hit = r and r.hit or ((tonumber(st.atk) or 0) >= 0 and "+" or "") .. tostring(tonumber(st.atk) or 0)
+          local dmg = r and r.damage or tostring(st.damage or "?")
+          parts = { { kind = "icon", icon = "crosshair", text = hit, tip = "to hit" }, { kind = "icon", icon = "sword", text = dmg, tip = "damage" } }
+        else
+          parts = { { kind = "icon", icon = "shield", text = tostring(st.mod or st.ac or "?"), tip = "AC" } }
+        end
+        list[#list + 1] = { text = it.name, parts = parts, tip = stat_line(it.stats), dim = not it.equipped,
           right = can and { { kind = "toggle", label = "", value = it.equipped, tip = "equipped",
             on_change = function(v)
               local ok, why = inv.set(key, it.id, "group", v and inv.config().equipped or inv.standby_group())

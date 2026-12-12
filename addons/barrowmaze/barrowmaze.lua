@@ -213,7 +213,7 @@ local function numbers(type_id, c)
     local atk = st.atk or 0
     local melee = (st.range or ""):sub(1, 3) == "Mel"
     local extra = atk + bonus(c, "DMG") + (melee and bonus(c, "MEL DMG") or bonus(c, "RNG DMG"))
-    n.attacks[#n.attacks + 1] = { name = w.name, hit = ((st.skill == "STR") and n.melee or n.ranged) + atk,
+    n.attacks[#n.attacks + 1] = { id = w.id, name = w.name, hit = ((st.skill == "STR") and n.melee or n.ranged) + atk,
       damage = (st.damage or "?") .. (extra ~= 0 and signed(extra) or ""), range = st.range, properties = st.properties }
   end
   -- casting: skills "Casting" + the class's casting stat mod; DC = the spell's DC - that
@@ -790,14 +790,19 @@ dm.pawn_menu.section {
       return { { kind = "button", label = "make a character", on_click = function() make_character(p.template) end } }
     end
     local n = numbers(p.template, c)
+    -- the equipment section (drawn after this one) shows these: to hit and
+    -- damage with this character's bonuses (user: not repeated here)
+    local shown = {}
+    for _, a in ipairs(n.attacks) do if a.id then shown[tostring(a.id)] = { hit = signed(a.hit), damage = a.damage } end end
+    equip.show_numbers(inv.key_of_type(p.template), shown)
     return {
       header(p.template, c, n),
       hp_part(p.template, c),
-      { kind = "row", stat_text("AC", n.ac), stat_text("melee", signed(n.melee)), stat_text("ranged", signed(n.ranged)) },
-      { kind = "row", stat_text("load", fmt(n.weight) .. "/" .. fmt(n.capacity)), stat_text("speed", n.speed .. "'") },
+      { kind = "row", { kind = "icon", icon = "shield", text = "AC " .. n.ac, tip = "armour class" }, stat_text("speed", n.speed .. "'") },
       { kind = "button", label = "open sheet", style = "primary", on_click = function() open_sheet(p.template) end },
     }
   end,
+  order = 10, -- above inventory and equipment (user)
 }
 
 -- ---- importing the workbook (tools/barrowmaze_xlsm.py state) ----

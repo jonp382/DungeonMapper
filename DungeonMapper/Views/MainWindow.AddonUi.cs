@@ -238,6 +238,71 @@ public partial class MainWindow
         QueueAddonPanel(panel);
     }
 
+    // floating text over a panel: rises and fades over the piece with that key
+    // (or the panel's title), one after another
+    private readonly Dictionary<AddonPanel, Queue<(string Text, Color Color, string? Anchor)>> _addonFloats = new();
+
+    private void FloatAddonPanelText(PluginEntry p, string key, string text, string? color, string? anchor)
+    {
+        if (FindAddonPanel(p, key) is not { } panel) return;
+        var col = Color.TryParse(color, out var c) ? c : Color.Parse("#f2c94c");
+        if (!_addonFloats.TryGetValue(panel, out var q)) _addonFloats[panel] = q = new();
+        q.Enqueue((text, col, anchor));
+        if (q.Count == 1) Dispatcher.UIThread.Post(() => NextAddonFloat(panel), DispatcherPriority.Background);
+    }
+
+    public static int AddonFloatMs = 1800;
+    // the floats rising now: each ends at once (tests, a closing panel)
+    private readonly List<Action> _addonFloatEnds = new();
+
+    /// ends the floating texts now; the next queued ones start
+    public void FinishAddonFloats() { foreach (var end in _addonFloatEnds.ToList()) end(); }
+
+    private void NextAddonFloat(AddonPanel panel)
+    {
+        if (!_addonFloats.TryGetValue(panel, out var q) || q.Count == 0) return;
+        var (text, col, anchor) = q.Peek();
+        void Done()
+        {
+            if (q.Count > 0) q.Dequeue();
+            if (q.Count > 0) NextAddonFloat(panel);
+        }
+        if (!panel.Shown || !_addonPanels.Contains(panel)) { Done(); return; }
+        Control target = panel.Frame;
+        if (anchor is not null)
+            foreach (var v in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel.Frame))
+                if (v is Control ctl && Equals(ctl.Tag, "addon-key:" + anchor) && ctl.IsEffectivelyVisible) { target = ctl; break; }
+        var at = target.TranslatePoint(new Point(0, 0), AddonPanels) ?? new Point(panel.Frame.Margin.Left, panel.Frame.Margin.Top);
+        var label = new TextBlock
+        {
+            Text = text, Foreground = new SolidColorBrush(col), FontSize = 18, FontWeight = FontWeight.Bold, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Tag = "addon-float",
+            Effect = new DropShadowEffect { BlurRadius = 6, OffsetX = 0, OffsetY = 1, Color = Colors.Black, Opacity = 0.9 },
+        };
+        double x0 = at.X, y0 = at.Y - 26;
+        label.Margin = new Thickness(x0, y0, 0, 0);
+        AddonPanels.Children.Add(label);
+        var started = DateTime.UtcNow;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        Action? end = null;
+        end = () =>
+        {
+            timer.Stop();
+            _addonFloatEnds.Remove(end!);
+            AddonPanels.Children.Remove(label);
+            Done();
+        };
+        _addonFloatEnds.Add(end);
+        timer.Tick += (_, _) =>
+        {
+            double t = (DateTime.UtcNow - started).TotalMilliseconds / AddonFloatMs;
+            if (t >= 1) { end(); return; }
+            label.Margin = new Thickness(x0, y0 - 34 * t, 0, 0);
+            label.Opacity = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+        };
+        timer.Start();
+    }
+
     private void ShowAddonPanel(PluginEntry p, string key, bool shown)
     {
         if (FindAddonPanel(p, key) is not { } panel) return;
@@ -402,9 +467,60 @@ public partial class MainWindow
 
     // ---------- the pieces (UiNode) ----------
 
+    // a collapsible section's state, by addon and its key (or title), kept
+    // across redraws
+    private readonly Dictionary<string, bool> _addonCollapsed = new();
+
     private void RenderAddonNodes(PluginEntry p, List<UiNode> nodes, Panel into)
     {
-        foreach (var n in nodes) into.Children.Add(RenderAddonNode(p, n));
+        // a collapsible section hides what follows it, up to the next section
+        List<Control>? under = null;
+        bool hidden = false;
+        foreach (var n in nodes)
+        {
+            if (n.Kind == "section")
+            {
+                under = null;
+                hidden = false;
+                if (n.Collapsible)
+                {
+                    string id = $"{p.Id}:{n.Key ?? n.Text}";
+                    hidden = _addonCollapsed.TryGetValue(id, out var was) ? was : n.Collapsed;
+                    var list = new List<Control>();
+                    under = list;
+                    into.Children.Add(CollapsibleSection(n, hidden, folded =>
+                    {
+                        _addonCollapsed[id] = folded;
+                        foreach (var c in list) c.IsVisible = !folded;
+                    }));
+                    continue;
+                }
+            }
+            var ctl = RenderAddonNode(p, n);
+            if (under is not null) { under.Add(ctl); ctl.IsVisible = !hidden; }
+            into.Children.Add(ctl);
+        }
+    }
+
+    // a section title with an arrow: clicking it folds what is under it
+    private Control CollapsibleSection(UiNode n, bool folded, Action<bool> set)
+    {
+        var arrow = new TextBlock { Text = folded ? "▸" : "▾", Width = 12, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 2, 0), Opacity = 0.7 };
+        var sec = Section(n.Text ?? "", n.Sub);
+        var head = new DockPanel { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Tag = "addon-collapsible" };
+        DockPanel.SetDock(arrow, Dock.Left);
+        head.Children.Add(arrow);
+        head.Children.Add(sec);
+        ToolTip.SetTip(head, "click to fold or unfold");
+        bool now = folded;
+        head.PointerPressed += (_, e) =>
+        {
+            now = !now;
+            arrow.Text = now ? "▸" : "▾";
+            set(now);
+            e.Handled = true;
+        };
+        return head;
     }
 
     private Control RenderAddonNode(PluginEntry p, UiNode n)
@@ -415,6 +531,23 @@ public partial class MainWindow
             case "section":
                 c = Section(n.Text ?? "", n.Sub);
                 break;
+            case "icon":
+            {
+                // an icon, maybe with its number or word after it (+10, 1d8+5)
+                var brush = Color.TryParse(n.Color, out var icol) ? new SolidColorBrush(icol) : (IBrush)(this.FindResource("TextBrush") as IBrush ?? Brushes.White);
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
+                sp.Children.Add(AddonIcons.Make(n.Icon ?? "alert", brush, 13));
+                if (!string.IsNullOrEmpty(n.Text))
+                {
+                    var tb = new TextBlock { Text = n.Text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                    tb.Classes.Add(n.Style == "muted" ? "muted" : "body");
+                    if (n.Color is not null) tb.Foreground = brush;
+                    sp.Children.Add(tb);
+                }
+                if (!string.IsNullOrWhiteSpace(n.Tip)) ToolTip.SetTip(sp, n.Tip);
+                c = sp;
+                break;
+            }
             case "tag":
             {
                 // a colored pill: the color's text on a faint wash of it
@@ -436,6 +569,7 @@ public partial class MainWindow
                 var b = Btn(n.Label ?? "", primary: n.Style == "primary", danger: n.Style == "danger");
                 if (n.Style == "quiet") b.Classes.Add("quiet");
                 b.IsEnabled = n.Enabled && n.OnClick is not null;
+                if (n.Key is not null) b.Tag = "addon-key:" + n.Key;
                 b.Click += (_, _) => { AddonCall(p, n.OnClick); FocusCanvas(); };
                 c = b;
                 break;
@@ -513,8 +647,21 @@ public partial class MainWindow
                         if (tcol is { } tc2) title.Foreground = new SolidColorBrush(tc2);
                         stack.Children.Add(title);
                         if (!string.IsNullOrEmpty(it.Sub)) stack.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis });
-                        var box = new Border { Child = stack, Classes = { "row", "grid-cell" }, MinHeight = 40, Padding = new Thickness(4, 3), CornerRadius = new CornerRadius(4),
-                            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Colors.White, it.Active ? 0.9 : 0.12), Background = new SolidColorBrush(Colors.White, it.Active ? 0.12 : 0.03) };
+                        Control inner = stack;
+                        if (it.Icon is not null)
+                        {
+                            // the corner icon, in the cell's color or the text's
+                            var ib = Color.TryParse(it.Color ?? it.Fill, out var icc) ? new SolidColorBrush(icc) : new SolidColorBrush(Colors.White, 0.8);
+                            var ic = AddonIcons.Make(it.Icon, ib, 12);
+                            ic.HorizontalAlignment = HorizontalAlignment.Right;
+                            ic.VerticalAlignment = VerticalAlignment.Top;
+                            inner = new Grid { Children = { stack, ic } };
+                        }
+                        var fill = Color.TryParse(it.Fill, out var fc) ? fc : (Color?)null;
+                        var box = new Border { Child = inner, Classes = { "row", "grid-cell" }, MinHeight = 40, Padding = new Thickness(4, 3), CornerRadius = new CornerRadius(4),
+                            BorderThickness = new Thickness(1),
+                            BorderBrush = it.Active ? new SolidColorBrush(Colors.White, 0.9) : fill is { } f1 ? new SolidColorBrush(f1, 0.6) : new SolidColorBrush(Colors.White, 0.12),
+                            Background = fill is { } f2 ? new SolidColorBrush(f2, it.Active ? 0.4 : 0.25) : new SolidColorBrush(Colors.White, it.Active ? 0.12 : 0.03) };
                         if (it.Dim) box.Opacity = 0.5;
                         if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(box, it.Tip);
                         if (it.OnClick is { } go)
@@ -672,7 +819,13 @@ public partial class MainWindow
         if (pawn is not null && PanelLibrary.Find(pawn.TemplateId) is { } t) g.Children.Add(PawnIcon(t, 20, statuses: pawn.Statuses));
         var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         mid.Children.Add(new TextBlock { Text = it.Text, Classes = { "body" }, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (!string.IsNullOrEmpty(it.Sub)) mid.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (it.Parts.Count > 0)
+        {
+            var line = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 10, LineSpacing = 2 };
+            RenderAddonNodes(p, it.Parts, line);
+            mid.Children.Add(line);
+        }
+        else if (!string.IsNullOrEmpty(it.Sub)) mid.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(mid, 1);
         g.Children.Add(mid);
         Panel? right = null;
@@ -691,7 +844,7 @@ public partial class MainWindow
         var row = new Border { Child = g, Classes = { "row", "compact" }, Padding = new Thickness(4, 2), Background = Brushes.Transparent };
         // a second line or controls need more than the compact row's height
         // (user: the lines ran into the next item's)
-        if (!string.IsNullOrEmpty(it.Sub) || right is not null) { row.Height = double.NaN; row.MinHeight = 26; row.Padding = new Thickness(4, 3); }
+        if (!string.IsNullOrEmpty(it.Sub) || it.Parts.Count > 0 || right is not null) { row.Height = double.NaN; row.MinHeight = 26; row.Padding = new Thickness(4, 3); }
         if (it.Active) row.Classes.Add("selected");
         if (it.Dim) row.Opacity = 0.55;
         if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(row, it.Tip);
@@ -1081,7 +1234,8 @@ public partial class MainWindow
         if (!ToolPanel.Target.Children.Contains(host) || !PanelDoc.Pawns.Values.Contains(pawn)) { _addonPawnHost = null; _addonPawnFor = null; return; }
         host.Children.Clear();
         var info = PawnInfoOf(pawn);
-        foreach (var (p, spec) in _addonPawnSections.ToList())
+        // by the order an addon asked for (lower first), then as they started
+        foreach (var (p, spec) in _addonPawnSections.Select((x, i) => (x, i)).OrderBy(t => t.x.Spec.Order).ThenBy(t => t.i).Select(t => t.x).ToList())
         {
             List<UiNode>? nodes = null;
             AddonCall(p, () => nodes = spec.Build(info));
