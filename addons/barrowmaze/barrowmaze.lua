@@ -31,7 +31,17 @@ local dice = dm.addon("dice")
 local equip = dm.addon("equipment")
 
 local rules = assert(dm.json.decode(assert(dm.files.bundled("rules.json"))), "rules.json is not json")
-inv.register_catalog("barrowmaze", rules.shop)
+-- the stats of Barrowmaze's weapons and armour, for the DM's item catalog
+-- (the items themselves are the campaign's: the workbook import brings its shop)
+inv.item_fields("weapon", {
+  { key = "damage", label = "damage", type = "text" }, { key = "range", label = "range", type = "text" },
+  { key = "skill", label = "skill", type = "choice", options = { "STR", "DEX" } }, { key = "atk", label = "atk bonus", type = "number" },
+  { key = "properties", label = "properties", type = "text" },
+})
+inv.item_fields("armour", {
+  { key = "mod", label = "AC", type = "number" }, { key = "dex_cap", label = "dex cap", type = "optional number" },
+  { key = "properties", label = "properties", type = "text" },
+})
 
 local STATS = { "str", "dex", "con", "int", "wis", "cha" }
 local STAT_LABEL = { str = "STR", dex = "DEX", con = "CON", int = "INT", wis = "WIS", cha = "CHA" }
@@ -855,6 +865,8 @@ local function apply_import()
     d.calendar = data.calendar
   end)
   inv.set_config({ currencies = { "gp" }, coins_per_weight = 100, groups = { "equipped", "gear", "loot" }, equipped = "equipped", unit = "lb" }, "inventory rules for Barrowmaze")
+  inv.add_catalog_items(rules.shop, "the workbook's shop into the item catalog")
+  dm.campaign.edit("the shop is in the catalog", function(d) d.shop_copied = true end)
   inv.import(holders, "import the Barrowmaze inventories")
   local n = 0
   for _ in pairs(chars) do n = n + 1 end
@@ -873,6 +885,7 @@ local function draw_import()
     { kind = "button", label = "loot log", on_click = function() open_part("log") end },
     { kind = "button", label = "grave", on_click = function() open_part("grave") end },
     { kind = "button", label = "guild hall", on_click = function() open_part("guild") end } }
+  if dm.is_dm() then hub[#hub + 1] = { kind = "button", label = "magic item", on_click = function() open_part("magic") end } end
   if not dm.is_dm() then import_panel.set { hub }; return end
   local items = {
     hub,
@@ -1928,8 +1941,68 @@ local function draw_guild()
   p.footer(items)
 end
 
-local DRAW = { bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
-local TITLES = { bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
+-- ---- a magic item (the workbook's Boon): a new catalog item from a weapon
+-- or armour, with a bonus and properties, maybe given to someone ----
+
+local boon = { kind = "weapon", base = "", name = "", bonus = 1, props = "", give = "" }
+
+local function draw_magic()
+  local p = panels.magic
+  if not p then return end
+  if not dm.is_dm() then p.set { { kind = "text", text = "the DM makes magic items", style = "muted" } }; return end
+  local bases, by = {}, {}
+  for _, e in ipairs(inv.catalog_items()) do
+    if e.kind == boon.kind then bases[#bases + 1] = e.name; by[e.name] = e end
+  end
+  local heroes = { "(nobody)" }
+  local hero_id = {}
+  for _, t in ipairs(dm.campaign.pawn_types()) do
+    if t.hero and t.side == "Player" then heroes[#heroes + 1] = t.name; hero_id[t.name] = t.id end
+  end
+  local exists = boon.name ~= "" and inv.lookup(boon.name) ~= nil
+  local base = by[boon.base]
+  local items = {
+    { kind = "choice", label = "a magic", options = { "weapon", "armour" }, value = boon.kind,
+      on_change = function(v) boon.kind = v; boon.base = ""; draw_magic() end },
+    { kind = "choice", style = "dropdown", label = "made from", options = bases, value = boon.base,
+      tip = #bases == 0 and ("no " .. boon.kind .. " in the item catalog") or nil, on_change = function(v) boon.base = v; draw_magic() end },
+    { kind = "textbox", label = "name", value = boon.name, placeholder = boon.kind == "weapon" and "Longsword +1" or "Chainmail +1",
+      on_change = function(v) boon.name = v:match("^%s*(.-)%s*$"); draw_magic() end },
+    { kind = "row",
+      { kind = "number", label = boon.kind == "weapon" and "atk bonus" or "AC bonus", value = boon.bonus, min = -10, max = 10, on_change = function(v) boon.bonus = v end },
+      { kind = "textbox", label = "more properties", value = boon.props, placeholder = "sheds light", on_change = function(v) boon.props = v end } },
+    { kind = "choice", style = "dropdown", label = "give to", options = heroes, value = boon.give ~= "" and boon.give or "(nobody)",
+      on_change = function(v) boon.give = v == "(nobody)" and "" or v end },
+  }
+  if exists then items[#items + 1] = { kind = "text", text = "An item with this name already exists", style = "warning" } end
+  items[#items + 1] = { kind = "button", label = "add it", style = "primary", enabled = base ~= nil and boon.name ~= "" and not exists,
+    tip = base == nil and "pick what it is made from" or (boon.name == "" and "give it a name" or nil),
+    on_click = function()
+      local st = {}
+      for k, v in pairs(base.stats or {}) do st[k] = v end
+      local extra = boon.props ~= "" and boon.props or nil
+      if boon.kind == "weapon" then
+        st.atk = (tonumber(st.atk) or 0) + boon.bonus
+      else
+        st.mod = (tonumber(st.mod) or 0) + boon.bonus
+        if boon.bonus ~= 0 then extra = "AC + " .. boon.bonus .. (extra and (", " .. extra) or "") end
+      end
+      if extra then st.properties = ((st.properties or "") ~= "" and (st.properties .. ", ") or "") .. extra end
+      local id, why = inv.add_catalog_item({ name = boon.name, weight = base.weight, cost = base.cost, kind = boon.kind, stats = st },
+        "magic item: " .. boon.name)
+      if not id then report(false, why); return end
+      if boon.give ~= "" and hero_id[boon.give] then
+        report(inv.add(inv.key_of_type(hero_id[boon.give]), { item = id, group = "gear" }))
+      end
+      dm.status("added " .. boon.name .. (boon.give ~= "" and (" to " .. boon.give .. "'s gear") or " to the item catalog"), "success")
+      boon = { kind = boon.kind, base = "", name = "", bonus = 1, props = "", give = "" }
+      draw_magic()
+    end }
+  p.set(items)
+end
+
+local DRAW = { magic = draw_magic, bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
+local TITLES = { magic = { "magic item", 420 }, bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
 local function open(which)
   if not panels[which] then panels[which] = dm.panel { id = which, title = TITLES[which][1], width = TITLES[which][2] } end
   DRAW[which]()
@@ -1948,8 +2021,19 @@ local function keep_scores()
   end)
 end
 
+-- campaigns imported before the catalog was the DM's: their items were the
+-- workbook's shop, read at start. once, the shop goes into the catalog
+local function keep_shop()
+  if not dm.is_dm() then return end
+  local d = dm.campaign.data()
+  if d.shop_copied or not d.characters or next(d.characters) == nil then return end
+  inv.add_catalog_items(rules.shop, "the workbook's shop into the item catalog")
+  dm.campaign.edit("the shop is in the catalog", function(x) x.shop_copied = true end)
+end
+
 dm.on("map_changed", function()
   keep_scores()
+  keep_shop()
   for which, p in pairs(panels) do if p.shown() then DRAW[which]() end end
 end)
 dm.on("setting_changed", function()

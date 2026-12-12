@@ -29,6 +29,13 @@ The barrowmaze button opens the campaign's parts:
   a follower's character; every stat stays editable on the sheet. Talents
   that are a choice (A or B, or "this or that") are picked before hiring. Every roll
   goes in the dice log.
+- **magic item** (the DM): a new weapon or armour in the item catalog, made
+  from one already there with a bonus and more properties, maybe straight into
+  a character's gear.
+
+The items are the campaign's own: the DM adds and edits them in the
+inventory's item catalog (the inventory bar button). The workbook import
+brings the workbook's shop.
 
 Also requires the `dice` addon: roll in the app or type in real dice, and a
 log of every roll.

@@ -11198,6 +11198,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var m = Start([new("mira", "Mira", "Player", true), new("bo", "Bo", "Player", true), new("gob", "Gob", "Enemy", false)], [mira, gob], file);
         Check(m.Plugins.All(p => p.State == DungeonMapper.PluginSupport.PluginState.On), $"barrowmaze: starts on inventory and equipment ({string.Join(", ", m.Plugins.Select(p => p.Id + " " + p.State + " " + p.Error))})");
         var hb = hosts["barrowmaze"]; var hi = hosts["inventory"];
+        Check(hi.Campaign["catalog"] is null, "item catalog: a new campaign has no items (none built in)");
         hb.Bar["barrowmaze"].OnClick!();
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "import from the workbook").OnClick!();
         var picks = All(hb.Panels["barrowmaze"].Content).Where(n => n.Kind == "choice").ToDictionary(n => n.Label!, n => n.StringValue);
@@ -11358,7 +11359,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         hb.Campaign["characters"]!["bo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"class\":\"Fighter\",\"xp\":0,\"hp\":5,\"max_hp\":5,\"follower\":true,\"share\":0.5}");
         RaiseAll();
         hb.Bar["barrowmaze"].OnClick!();
-        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(7).SequenceEqual(new[] { "sell loot", "spending", "calendar", "loot log", "grave", "guild hall" }.Take(6).Concat(new[] { "import from the workbook" })),
+        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(8).SequenceEqual(new[] { "sell loot", "spending", "calendar", "loot log", "grave", "guild hall", "magic item", "import from the workbook" }),
             $"barrowmaze: the hub opens sell loot, spending, calendar, loot log, grave and the guild hall ({string.Join(", ", All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null))})");
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "sell loot").OnClick!();
         var lootNow = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().Where(x => x?["group"]?.ToString() == "loot").Select(x => x!["name"]!.ToString()).ToList();
@@ -11500,6 +11501,77 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var graveText = Texts(hb.Panels["grave"].Content);
         Check(hb.Campaign["characters"]!["bo"] is null && hb.Steps.Last() == "Bo goes to the grave" && graveText.Contains("Bo · Fighter 1 | Eaten (Giant Toad) · day 2, Mon Jun 2 · lived 5 days"),
             $"grave: a character goes to the grave from its sheet, with how and when it died ({string.Join(" / ", graveText)})");
+        // --- the item catalog: the DM's, every item editable ---
+        {
+            var torchHeld = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().First(x => x!["name"]!.ToString() == "Torch (6 turns)")!;
+            Check((torchHeld["item"]?.ToString() ?? "").StartsWith("c"), $"item catalog: a carried catalog item keeps the entry's id ({torchHeld.ToJsonString()})");
+            hi.Bar["inventory"].OnClick!();
+            All(hi.Panels["rules"].Content).First(n => n.Label == "item catalog").OnClick!();
+            List<DungeonMapper.PluginSupport.UiNode> CatP() => All(hi.Panels["catalog"].Content).Concat(All(hi.Panels["catalog"].Footer ?? new())).ToList();
+            List<DungeonMapper.PluginSupport.UiNode> Rows() => hi.Panels["catalog"].Content.First(n => n.Kind == "list").Items;
+            int total = hi.Campaign["catalog"]!.AsObject().Count;
+            Check(total > 50 && CatP().Any(n => n.Text == total + " of " + total + " items"), $"item catalog: the import brought the workbook's shop ({total})");
+            CatP().First(n => n.Kind == "textbox" && n.Label == "search").OnChange!("longsw");
+            Check(Rows().Select(r => r.Text).SequenceEqual(new[] { "Longsword", "Magic Longsword +1" }), $"item catalog: search ({string.Join(", ", Rows().Select(r => r.Text))})");
+            Rows()[0].OnClick!();
+            Check(CatP().Any(n => n.Kind == "textbox" && n.Label == "damage") && CatP().Any(n => n.Kind == "choice" && n.Label == "skill" && n.Style == "dropdown")
+                && CatP().Any(n => n.Kind == "number" && n.Label == "atk bonus"), "item catalog: a weapon shows its stats to edit (the ruleset's fields)");
+            CatP().First(n => n.Label == "done").OnClick!();
+            // a new item: added only with "add it", never a name already there
+            CatP().First(n => n.Label == "add an item").OnClick!();
+            CatP().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("longsword");
+            Check(CatP().Any(n => n.Text == "An item with this name already exists") && !CatP().First(n => n.Label == "add it").Enabled && hi.Campaign["catalog"]!.AsObject().Count == total,
+                "item catalog: a name already there can not be added");
+            CatP().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Lantern of Truth");
+            CatP().First(n => n.Kind == "number" && n.Label == "value (gp)").OnChange!(300.0);
+            CatP().First(n => n.Label == "add it").OnClick!();
+            RaiseAll();
+            var lantern = hi.Campaign["catalog"]!.AsObject().FirstOrDefault(kv => kv.Value!["name"]!.ToString() == "Lantern of Truth").Value;
+            Check(lantern is not null && Dn(lantern["cost"]) == 300 && hi.Steps.Last() == "catalog: add Lantern of Truth", $"item catalog: a new item ({lantern?.ToJsonString()})");
+            // renaming: whoever has it sees the new name; never a name already there
+            CatP().First(n => n.Kind == "textbox" && n.Label == "search").OnChange!("torch");
+            Rows().First(r => r.Text == "Torch (6 turns)").OnClick!();
+            CatP().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Torch");
+            RaiseAll();
+            Check(Texts(hi.Panels["inventory"].Content).Any(x => x.StartsWith("Torch | ")) && hi.Steps.Last() == "catalog: Torch", "item catalog: a renamed item is renamed for whoever has it");
+            CatP().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Longsword");
+            RaiseAll();
+            Check(said.Any(x => x.text.Contains("An item with this name already exists")) && hi.Steps.Last() == "catalog: Torch", "item catalog: renaming to a name already there is refused");
+            Check(CatP().Any(n => n.Text == "carried by Mira"), "item catalog: who carries it");
+            CatP().First(n => n.Label == "remove it").OnClick!();
+            RaiseAll();
+            var keptTorch = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().First(x => x!["name"]!.ToString() == "Torch")!;
+            Check(keptTorch["item"] is null && Dn(keptTorch["weight"]) == 1 && !hi.Campaign["catalog"]!.AsObject().Any(kv => kv.Value!["name"]!.ToString() == "Torch")
+                && Texts(hi.Panels["inventory"].Content).Any(x => x.StartsWith("Torch | 1 lb")),
+                $"item catalog: a removed item stays with whoever had it, with its weight and value ({keptTorch.ToJsonString()})");
+            // a magic item (the workbook's Boon)
+            All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "magic item").OnClick!();
+            List<DungeonMapper.PluginSupport.UiNode> Mag() => All(hb.Panels["magic"].Content).ToList();
+            Check(!Mag().First(n => n.Label == "add it").Enabled, "magic item: nothing to add yet");
+            Mag().First(n => n.Label == "made from").OnChange!("Longsword");
+            Mag().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Lantern of Truth");
+            Check(Mag().Any(n => n.Text == "An item with this name already exists") && !Mag().First(n => n.Label == "add it").Enabled, "magic item: never a name already there");
+            Mag().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Flame Tongue");
+            Mag().First(n => n.Kind == "number" && n.Label == "atk bonus").OnChange!(2.0);
+            Mag().First(n => n.Kind == "textbox" && n.Label == "more properties").OnChange!("sheds light");
+            Mag().First(n => n.Label == "give to").OnChange!("Mira");
+            Mag().First(n => n.Label == "add it").OnClick!();
+            RaiseAll();
+            var flame = hi.Campaign["catalog"]!.AsObject().FirstOrDefault(kv => kv.Value!["name"]!.ToString() == "Flame Tongue");
+            var flameHeld = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().LastOrDefault();
+            Check(flame.Value is not null && flame.Value["kind"]!.ToString() == "weapon" && Dn(flame.Value["stats"]!["atk"]) == 2 && flame.Value["stats"]!["damage"]!.ToString() == "1d8"
+                && flame.Value["stats"]!["properties"]!.ToString().EndsWith("sheds light") && flameHeld?["item"]?.ToString() == flame.Key && flameHeld["group"]!.ToString() == "gear",
+                $"magic item: a new weapon from the Longsword, +2 to hit and damage, in Mira's gear ({flame.Value?.ToJsonString()} / {flameHeld?.ToJsonString()})");
+            // an older campaign's catalog (by name) gets ids
+            var keepCat = hi.Campaign["catalog"]!.DeepClone();
+            hi.Campaign["catalog"] = JsonNode.Parse("{\"Old Thing\":{\"weight\":3}}");
+            RaiseAll();
+            var migrated = hi.Campaign["catalog"]!.AsObject().FirstOrDefault();
+            Check(migrated.Value?["name"]?.ToString() == "Old Thing" && migrated.Key.StartsWith("c") && Dn(migrated.Value["weight"]) == 3, $"item catalog: an older catalog by name gets ids ({hi.Campaign["catalog"]!.ToJsonString()})");
+            hi.Campaign["catalog"] = keepCat;
+            RaiseAll();
+        }
+
         // --- dice: rolls, real dice typed in, the log ---
         var hd = hosts["dice"];
         hd.Bar["dice"].OnClick!();
@@ -11887,7 +11959,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
         lib.Pawns.Add(new PawnTemplate { Id = "x1", Name = "Xan", Affiliation = "Player", Hero = true });
         var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
-        proj.PluginData["inventory"] = System.Text.Json.Nodes.JsonNode.Parse("{\"holders\":{\"t:x1\":{\"items\":[{\"id\":1,\"name\":\"Longsword\"}],\"money\":{\"gp\":0}}}}")!.AsObject();
+        proj.PluginData["inventory"] = System.Text.Json.Nodes.JsonNode.Parse("{\"catalog\":{\"c1\":{\"name\":\"Longsword\",\"weight\":4,\"kind\":\"weapon\"}},\"holders\":{\"t:x1\":{\"items\":[{\"id\":1,\"name\":\"Longsword\"}],\"money\":{\"gp\":0}}}}")!.AsObject();
         var inv = m.Plugins.First(p => p.Id == "inventory");
         var inst = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", flags)!.GetValue(inv)!;
         var r = inst.CallExport("holder", new System.Text.Json.Nodes.JsonArray("t:x1"));
