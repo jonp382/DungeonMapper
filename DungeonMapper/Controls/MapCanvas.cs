@@ -784,6 +784,9 @@ public sealed partial class MapCanvas : Control
 
     /// addons' glows behind pawns (pawn id -> color), this app only (MainWindow.AddonUi.cs)
     public Dictionary<string, Color> PawnMarks { get; } = new();
+    /// addons' badges on pawns (pawn id -> text and color), this app only
+    public Dictionary<string, (string Text, Color Color)> PawnBadges { get; } = new();
+    private readonly Dictionary<Color, IBrush> _badgeBrushes = new();
     private readonly Dictionary<Color, IBrush> _markBrushes = new();
 
     private IBrush MarkBrush(Color c)
@@ -1400,6 +1403,20 @@ public sealed partial class MapCanvas : Control
                     DrawNamePill(ctx, hp, ht.Name, fs, full: true);
         }
 
+        // addons' badges (the combat addon's health): a pill on the middle of
+        // the pawn, over its name
+        if (_preview is null && PawnBadges.Count > 0 && _scale >= 10)
+        {
+            double fs = Math.Clamp(_scale * 0.3, 9, 15);
+            foreach (var (c, p) in Document.Pawns)
+            {
+                if (!PawnBadges.TryGetValue(p.Id, out var badge)) continue;
+                if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
+                using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
+                    DrawBadge(ctx, c, badge.Text, badge.Color, fs);
+            }
+        }
+
         // locate ring: a yellow ring that shrinks onto the located cell and fades
         if (_locateCell is CellKey lc)
         {
@@ -1779,6 +1796,19 @@ public sealed partial class MapCanvas : Control
         double x = center.X - w / 2, y = center.Y + _scale * 0.26 - h / 2;
         // a whole name by the edge of the view stays inside it
         if (full && Bounds.Width > w + 4) x = Math.Clamp(x, 2, Bounds.Width - w - 2);
+        ctx.DrawRectangle(NamePillBg, null, new Rect(x, y, w, h), 3, 3);
+        ctx.DrawText(ft, new Point(x + 4, y + 1));
+    }
+
+    private void DrawBadge(DrawingContext ctx, CellKey c, string text, Color color, double fs)
+    {
+        if (!_badgeBrushes.TryGetValue(color, out var brush)) _badgeBrushes[color] = brush = new SolidColorBrush(color);
+        var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface("Inter", FontStyle.Normal, FontWeight.Bold), fs, brush) { MaxLineCount = 1 };
+        var center = WorldToScreen(c.X + 0.5, c.Y + 0.5);
+        double w = ft.Width + 8, h = ft.Height + 2;
+        // a little above the middle, so the name pill under it still shows
+        double x = center.X - w / 2, y = center.Y - _scale * 0.08 - h / 2;
         ctx.DrawRectangle(NamePillBg, null, new Rect(x, y, w, h), 3, 3);
         ctx.DrawText(ft, new Point(x + 4, y + 1));
     }

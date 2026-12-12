@@ -52,6 +52,7 @@ public static class CheckPlugins
         public void ShowStrip(string key, bool shown) { }
         public bool StripShown(string key) => false;
         public void SetPawnMarks(IReadOnlyDictionary<string, string> marks) { }
+        public void SetPawnBadges(IReadOnlyDictionary<string, PawnBadge> badges) { }
         public bool SetHotkey(string id, string? key, Action? onPress) => key is null || Enum.TryParse<Avalonia.Input.Key>(key, true, out _);
         public void SetTimedStatuses(bool on) { if (on) Console.WriteLine($"  {p.Id} counts status turns"); }
         public void SetPawnSection(PawnSectionSpec? spec) { if (spec is not null) Console.WriteLine($"  {p.Id} adds a pawn menu section: {spec.Title}"); }

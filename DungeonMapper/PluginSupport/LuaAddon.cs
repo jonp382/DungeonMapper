@@ -535,6 +535,23 @@ public sealed class LuaAddon
             return 0;
         });
 
+        dm["map"].Read<LuaTable>()["badge"] = Fn("badge", ctx =>
+        {
+            const string shape = "dm.map.badge takes { [pawn id] = { text = \"12\", color = \"#rrggbb\" } }";
+            var badges = new Dictionary<string, PawnBadge>();
+            if (Arg(ctx, 0).TryRead<LuaTable>(out var t))
+                foreach (var kv in t)
+                {
+                    if (kv.Key.Type != LuaValueType.String || !kv.Value.TryRead<LuaTable>(out var b)) throw new DataError(shape);
+                    var text = OptText(b, "text") ?? throw new DataError(shape);
+                    if (text.Length > 24) throw new DataError("dm.map.badge: a badge's text is 24 characters at most");
+                    var color = OptText(b, "color") ?? "#f0f0f5";
+                    badges[kv.Key.Read<string>()] = new PawnBadge(text, ColorText(color) ?? throw new DataError($"dm.map.badge: \"{color}\" is not a color like \"#ffb020\""));
+                }
+            _host.SetPawnBadges(badges);
+            return 0;
+        });
+
         dm["hotkey"] = Fn("hotkey", ctx =>
         {
             var spec = TableArg(ctx, 0, "dm.hotkey's description");

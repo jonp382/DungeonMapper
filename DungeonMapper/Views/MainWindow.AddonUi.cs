@@ -123,6 +123,7 @@ public partial class MainWindow
     {
         foreach (var x in _addonStrips.Where(x => x.Entry == p).ToList()) SetAddonStrip(p, x.Key, null);
         SetAddonMarks(p, new Dictionary<string, string>());
+        SetAddonBadges(p, new Dictionary<string, PawnBadge>());
         _addonHotkeys.RemoveAll(h => h.Entry == p);
         SetAddonTimedStatuses(p, false);
         foreach (var b in _addonBar.Where(b => b.Entry == p).ToList()) SetAddonBarButton(p, b.Key, null);
@@ -770,6 +771,19 @@ public partial class MainWindow
         foreach (var m in _addonMarks.Values)
             foreach (var (id, hex) in m)
                 if (Color.TryParse(hex, out var c)) Canvas.PawnMarks[id] = c;
+        Canvas.Refresh();
+    }
+
+    private readonly Dictionary<PluginEntry, Dictionary<string, PawnBadge>> _addonBadges = new();
+
+    private void SetAddonBadges(PluginEntry p, IReadOnlyDictionary<string, PawnBadge> badges)
+    {
+        if (badges.Count == 0) { if (!_addonBadges.Remove(p)) return; }
+        else _addonBadges[p] = badges.ToDictionary(k => k.Key, k => k.Value);
+        Canvas.PawnBadges.Clear();
+        foreach (var m in _addonBadges.Values)
+            foreach (var (id, b) in m)
+                if (Color.TryParse(b.Color, out var c)) Canvas.PawnBadges[id] = (b.Text, c);
         Canvas.Refresh();
     }
 

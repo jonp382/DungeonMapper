@@ -16,6 +16,9 @@ public static class AddonApi
 }
 
 /// a pawn type of the campaign (the pawn library) as an addon sees it
+/// a badge on a pawn: its text and "#rrggbb" color
+public sealed record PawnBadge(string Text, string Color);
+
 public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero);
 
 /// a pawn on the open map as an addon sees it (a copy). Id stays the same
@@ -133,6 +136,10 @@ public interface IPluginHost
     /// glows behind pawns on this app's map (pawn id -> "#rrggbb"); replaces
     /// what this addon marked before. never saved or sent
     void SetPawnMarks(IReadOnlyDictionary<string, string> marks);
+
+    /// a short text in a dark pill on the middle of pawns, in a color (the
+    /// combat addon's health); replaces this addon's badges. never saved or sent
+    void SetPawnBadges(IReadOnlyDictionary<string, PawnBadge> badges);
 
     /// a key (Avalonia key name: "N", "Space", "F5") pressed over the map runs
     /// it; null removes. false when it is not a key name

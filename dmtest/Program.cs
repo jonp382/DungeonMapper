@@ -6194,7 +6194,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         var gob2 = Put("gob", 4, 1);
         var orc = Put("orc", 5, 1);
         var ghost = Put("orc", 6, 3, hidden: true);
-        dmDoc.PluginData["combat"] = System.Text.Json.Nodes.JsonNode.Parse("{\"pawns\":{\"" + ana.Id + "\":{\"init\":20},\"" + gob1.Id + "\":{\"init\":15},\"" + gob2.Id + "\":{\"init\":15},\"" + orc.Id + "\":{\"init\":10},\"" + ghost.Id + "\":{\"init\":30}}}")!.AsObject();
+        ((MapProject)t.GetField("_project", flags)!.GetValue(dm)!).PluginData["combat"] = System.Text.Json.Nodes.JsonNode.Parse("{\"heroes\":{\"pc\":{\"max\":20,\"hp\":5}}}")!.AsObject();
+        dmDoc.PluginData["combat"] = System.Text.Json.Nodes.JsonNode.Parse("{\"dm\":{\"health\":{\"" + gob1.Id + "\":{\"max\":8}}},\"pawns\":{\"" + ana.Id + "\":{\"init\":20},\"" + gob1.Id + "\":{\"init\":15},\"" + gob2.Id + "\":{\"init\":15},\"" + orc.Id + "\":{\"init\":10},\"" + ghost.Id + "\":{\"init\":30}}}")!.AsObject();
         t.GetMethod("CommitStep", flags, new[] { typeof(string), typeof(MapDocument) })!.Invoke(dm, new object?[] { "setup", dmDoc });
         Pump();
 
@@ -6214,6 +6215,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(order.Select(o => o.name).SequenceEqual(new[] { "Ana", "Gob", "Gob", "Orc" }) && order[0].active && !order[1].active,
             $"combat: the strip shows the order, highest first, Ana's turn ({string.Join(", ", order)})");
         Check(dmCanvas.PawnMarks.Keys.SequenceEqual(new[] { ana.Id }), "combat: whose turn it is glows");
+        Check(dmCanvas.PawnBadges.Count == 2 && dmCanvas.PawnBadges[ana.Id].Text == "5" && dmCanvas.PawnBadges[gob1.Id].Text == "8",
+            $"combat: health shows on the pawns during combat ({string.Join(", ", dmCanvas.PawnBadges.Select(b => b.Value.Text))})");
         Avalonia.Controls.Button StripButton(Avalonia.Controls.StackPanel strips, string label) => All<Avalonia.Controls.Button>(strips).First(b => b.Content as string == label);
 
         step = "next";
@@ -6242,6 +6245,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         CallOn(dm, "PublishNow");
         var plStrips = (Avalonia.Controls.StackPanel)FieldOf(pl, "AddonStrips")!;
         Check(WaitFor(() => Order(plStrips).Count == 4) && Order(plStrips)[0].active, "combat: players see the order (never the hidden pawn)");
+        Check(WaitFor(() => plCanvas.PawnBadges.Count == 1) && plCanvas.PawnBadges.ContainsKey(ana.Id), "combat: players see only the Player pawn's health");
         Check(All<Avalonia.Controls.Button>(plStrips).Any(b => b.Content as string == "end turn") && !All<Avalonia.Controls.Button>(plStrips).Any(b => b.Content as string == "next turn"),
             "combat: on a hero's turn players get end turn, not the DM's buttons");
         Click(StripButton(plStrips, "end turn"));
@@ -6256,7 +6260,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         step = "end";
         Click(StripButton(dmStrips, "end combat"));
         CallOn(dm, "PublishNow");
-        Check(!dmStrips.Children.OfType<Avalonia.Controls.Border>().Any(b => b.IsVisible) && dmCanvas.PawnMarks.Count == 0, "combat: end combat hides the strip and the glow");
+        Check(!dmStrips.Children.OfType<Avalonia.Controls.Border>().Any(b => b.IsVisible) && dmCanvas.PawnMarks.Count == 0 && dmCanvas.PawnBadges.Count == 0, "combat: end combat hides the strip, the glow and health");
         Check(WaitFor(() => !plStrips.Children.OfType<Avalonia.Controls.Border>().Any(b => b.IsVisible)), "combat: for players too");
         CallOn(pl, "LeavePlayerMode", "test");
         CallOn(dm, "StopHosting");
@@ -6271,6 +6275,27 @@ try { Directory.Delete(imgDir, true); } catch { }
         DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
         try { Directory.Delete(root, true); } catch { }
     }
+}
+
+
+// --- pawn badges (dm.map.badge): a dark pill in the badge's color on the pawn ---
+{
+    var h = new CanvasHarness();
+    h.Canvas.Library.Pawns.Add(new PawnTemplate { Id = "a", Name = "A" });
+    h.Doc.AddRoom(0, 0, 4, 4);
+    var pawn = new Pawn { Cell = new CellKey(1, 1), TemplateId = "a" };
+    h.Doc.Pawns[pawn.Cell] = pawn;
+    h.Canvas.ViewScale = 80;
+    int Green(Avalonia.Media.Imaging.RenderTargetBitmap bmp)
+    {
+        int n = 0;
+        for (int y = 150; y < 250; y++) for (int x = 150; x < 250; x++) { var q = h.PixelAt(bmp, x, y); if (q.g > 190 && q.r < 90 && q.b < 120) n++; }
+        return n;
+    }
+    int before = Green(h.Render());
+    h.Canvas.PawnBadges[pawn.Id] = ("21", Avalonia.Media.Color.Parse("#3cc85a"));
+    int after = Green(h.Render());
+    Check(before == 0 && after > 10, $"badges: a badge draws its text in its color on the pawn ({before} -> {after} green pixels)");
 }
 
 // --- status turn timers ---
@@ -10980,6 +11005,119 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 }
 
 
+
+// --- combat health (addons/combat with pf2e optional): hp badges during
+// combat, a type's max with a pawn's own, a Player's character's hp from pf2e ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_health_" + Guid.NewGuid().ToString("N")[..8]);
+    foreach (var id in new[] { "combat", "pf2e" })
+    {
+        Directory.CreateDirectory(Path.Combine(root, id));
+        foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
+            File.Copy(f, Path.Combine(root, id, Path.GetFileName(f)));
+    }
+    try
+    {
+        var export = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "pathbuilder-champion.json"));
+        var said = new List<(string id, string text)>();
+        var hosts = new Dictionary<string, TestHost>();
+        var ana = new DungeonMapper.PluginSupport.PawnInfo("a1", 1, 1, "pc", "Ana", "Player", true, false, []);
+        var g1 = new DungeonMapper.PluginSupport.PawnInfo("g1", 2, 1, "gob", "Gob", "Enemy", false, false, []);
+        var g2 = new DungeonMapper.PluginSupport.PawnInfo("g2", 3, 1, "gob", "Gob", "Enemy", false, false, []);
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said)
+        {
+            PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("pc", "Ana", "Player", true), new DungeonMapper.PluginSupport.PawnTypeInfo("gob", "Gob", "Enemy", false)],
+            PawnList = [ana, g1, g2],
+            PickResult = (export, "champion.json"),
+        });
+        m.Discover();
+        var combat = m.Plugins.First(p => p.Id == "combat");
+        Check(m.Enable(combat) && m.Plugins.First(p => p.Id == "pf2e").State == DungeonMapper.PluginSupport.PluginState.On,
+            $"health: combat starts, pf2e (optional) first ({combat.Error})");
+        var hc = hosts["combat"];
+        var hp2 = hosts["pf2e"];
+        IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
+            ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)));
+        List<DungeonMapper.PluginSupport.UiNode> Menu(DungeonMapper.PluginSupport.PawnInfo p) => All(hc.PawnSection!.Build(p)).ToList();
+        DungeonMapper.PluginSupport.UiNode Number(DungeonMapper.PluginSupport.PawnInfo p, string label) => Menu(p).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith(label));
+        string? Badge(string id) => hc.Badges.TryGetValue(id, out var b) ? b.Text : null;
+        string? Color(string id) => hc.Badges.TryGetValue(id, out var b) ? b.Color : null;
+        void Both() { hp2.Raise(); hc.Raise(); }
+
+        All(hp2.PawnSection!.Build(ana)).First(n => n.Label == "import from Pathbuilder").OnClick!();
+        Both();
+        Check(hc.Badges.Count == 0, "health: no badges out of combat");
+        hc.Data = System.Text.Json.Nodes.JsonNode.Parse("{\"active\":true,\"round\":1}")!.AsObject();
+        hc.Raise();
+        Check(Badge("a1") == "21" && Color("a1") == "#3cc85a" && Badge("g1") is null,
+            $"health: in combat, the Player's character shows its hp in green; a pawn with no max shows none ({Badge("a1")} {Color("a1")})");
+        Check(Menu(ana).Any(n => n.Text == "from the character sheet") && Menu(g1).Any(n => n.Text == "give it a max hp: this pawn's, or every Gob's"),
+            "health: the pawn menu says where hp comes from");
+        Check(Menu(ana).Any(n => n.Text == "initiative") && Menu(ana).Any(n => n.Text == "health"), "health: one combat section with initiative and health");
+
+        Number(g1, "every Gob's max").OnChange!(10.0);
+        hc.Raise();
+        Check(hc.Steps.Last() == "Gob's max hp 10" && hc.Campaign["dm"]?["types"]?["gob"]?["max"]?.ToJsonString() == "10" && hc.Campaign["types"] is null,
+            "health: a type's max hp is kept for the campaign (an Enemy's for the DM only)");
+        Check(Badge("g1") == "10" && Badge("g2") == "10", "health: every pawn of the type starts full");
+        Number(g1, "hp").OnChange!(3.0);
+        hc.Raise();
+        Check(hc.Steps.Last() == "Gob's hp 3" && hc.Data["dm"]?["health"]?["g1"]?["hp"]?.ToJsonString() == "3" && hc.Data["health"] is null && Badge("g1") == "3" && Badge("g2") == "10",
+            "health: one pawn's hp, kept for the DM only");
+        Check(Color("g1") != "#3cc85a" && Color("g1") != Color("g2"), $"health: hurt is another color ({Color("g1")})");
+        Number(g1, "hp").OnChange!(0.0);
+        hc.Raise();
+        Check(Badge("g1") == "0" && Color("g1") == "#e0403a", "health: none left is red (and nothing else happens)");
+        Number(g2, "this pawn's max").OnChange!(20.0);
+        hc.Raise();
+        Check(Badge("g2") == "20" && Badge("g1") == "0", "health: a pawn's own max overrides its type's");
+        Menu(g2).First(n => n.Label == "use Gob's").OnClick!();
+        hc.Raise();
+        Check(Badge("g2") == "10" && hc.Data["dm"]?["health"]?["g2"] is null, "health: and it can go back to the type's");
+
+        Number(ana, "hp").OnChange!(12.0);
+        Both();
+        Check(hp2.Campaign["characters"]?["pc"]?["play"]?["hp"]?.ToJsonString() == "12" && Badge("a1") == "12", "health: a character's hp changes on its sheet (pf2e)");
+        Check(hc.PlayerActionHandler!("Dee", "hp", System.Text.Json.Nodes.JsonNode.Parse("{\"pawn\":\"g1\",\"value\":5}")!.AsObject()) == "that is not a player's pawn",
+            "health: players never change another side's health");
+        Check(hc.PlayerActionHandler!("Dee", "hp", System.Text.Json.Nodes.JsonNode.Parse("{\"pawn\":\"a1\",\"value\":7}")!.AsObject()) is null
+            && hp2.Campaign["characters"]?["pc"]?["play"]?["hp"]?.ToJsonString() == "7", "health: a player's change to their character goes to its sheet");
+
+        m.Disable(m.Plugins.First(p => p.Id == "pf2e"));
+        hc.Raise();
+        Check(combat.State == DungeonMapper.PluginSupport.PluginState.On && Badge("a1") is null && Badge("g2") == "10",
+            "health: pf2e off: combat stays on, the character's hp is gone from the map");
+        Check(!Menu(ana).Any(n => (n.Label ?? "").StartsWith("every")) && !Menu(ana).Any(n => (n.Label ?? "").StartsWith("this pawn")),
+            "health: a hero (one of a kind) has just its own hp and max");
+        Number(ana, "max").OnChange!(30.0);
+        hc.Raise();
+        Check(Badge("a1") == "30" && hc.Campaign["heroes"]?["pc"]?["max"]?.ToJsonString() == "30" && hc.Data["health"] is null,
+            "health: a Player hero's health is the campaign's, under its type, where players see it");
+        Check(hc.PlayerActionHandler!("Dee", "hp", System.Text.Json.Nodes.JsonNode.Parse("{\"pawn\":\"a1\",\"value\":25}")!.AsObject()) is null
+            && hc.Campaign["heroes"]?["pc"]?["hp"]?.ToJsonString() == "25" && hc.Steps.Last() == "Dee: Ana's hp 25", "health: a player changes their hero's hp through the DM");
+        // the hero is taken off and put down again: a new pawn, the same health
+        var ana2 = ana with { Id = "a9" };
+        hc.PawnList = [ana2, g1, g2];
+        hc.Raise();
+        Check(Badge("a9") == "25", "health: a hero put down again keeps its health");
+        var boss = new DungeonMapper.PluginSupport.PawnInfo("b1", 5, 1, "boss", "Vex", "Enemy", true, false, []);
+        hc.PawnList = [ana2, g1, g2, boss];
+        Number(boss, "max").OnChange!(50.0);
+        hc.Raise();
+        Check(Badge("b1") == "50" && hc.Campaign["dm"]?["heroes"]?["boss"]?["max"]?.ToJsonString() == "50" && hc.Campaign["heroes"]?["boss"] is null,
+            "health: an enemy hero's is kept for the DM only");
+
+        hc.ChangeSetting("health", System.Text.Json.Nodes.JsonValue.Create(false));
+        Check(hc.Badges.Count == 0, "health: the setting hides it");
+        hc.ChangeSetting("health", System.Text.Json.Nodes.JsonValue.Create(true));
+        hc.Data.Remove("active");
+        hc.Raise();
+        Check(hc.Badges.Count == 0, "health: gone when combat ends");
+    }
+    catch (Exception ex) { Check(false, $"health: test failed: {ex}"); }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
 // --- addon dependencies (agent/plugins.md "Dependencies"): requires and
 // optional in plugin.json, start order, calls between addons ---
 {
@@ -11210,6 +11348,8 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public bool StripShown(string key) => PanelShown("strip:" + key);
     public IReadOnlyDictionary<string, string> Marks = new Dictionary<string, string>();
     public void SetPawnMarks(IReadOnlyDictionary<string, string> marks) => Marks = marks;
+    public IReadOnlyDictionary<string, DungeonMapper.PluginSupport.PawnBadge> Badges = new Dictionary<string, DungeonMapper.PluginSupport.PawnBadge>();
+    public void SetPawnBadges(IReadOnlyDictionary<string, DungeonMapper.PluginSupport.PawnBadge> badges) => Badges = badges;
     public Dictionary<string, (string key, Action press)> Keys = new();
     public bool SetHotkey(string id, string? key, Action? onPress)
     {

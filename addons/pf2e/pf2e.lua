@@ -422,3 +422,22 @@ local function summary(pawn)
 end
 
 dm.pawn_menu.section { title = "character", build = summary }
+
+-- other addons (the combat addon's health): a character's hp, and changing it
+-- (a player's change goes through the DM, like the sheet's)
+dm.provide {
+  -- hp, max, temp of the pawn type's character; nil when it has none
+  hp = function(type_id)
+    local c = character(type_id)
+    if not c then return nil end
+    local play = c.play or {}
+    local maxhp = max_hp(c.build)
+    return math.min(play.hp or maxhp, maxhp), maxhp, play.temp or 0
+  end,
+  -- false when it has no character or this app may not change it
+  set_hp = function(type_id, value)
+    if type(value) ~= "number" or not character(type_id) or not editable(type_id) then return false end
+    change(type_id, "hp")(math.floor(value))
+    return true
+  end,
+}

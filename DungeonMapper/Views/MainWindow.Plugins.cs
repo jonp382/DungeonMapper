@@ -119,6 +119,7 @@ public partial class MainWindow
         public void ShowStrip(string key, bool shown) => w.ShowAddonStrip(p, key, shown);
         public bool StripShown(string key) => w.FindAddonStrip(p, key)?.Shown == true;
         public void SetPawnMarks(IReadOnlyDictionary<string, string> marks) => w.SetAddonMarks(p, marks);
+        public void SetPawnBadges(IReadOnlyDictionary<string, PawnBadge> badges) => w.SetAddonBadges(p, badges);
         public bool SetHotkey(string id, string? key, Action? onPress) => w.SetAddonHotkey(p, id, key, onPress);
         public void SetTimedStatuses(bool on) => w.SetAddonTimedStatuses(p, on);
 
