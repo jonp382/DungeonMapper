@@ -41,6 +41,8 @@ public sealed class UiNode
     /// a number box where "-7" or "+5" changes the value by that much
     /// (hp: damage and healing), kept within min and max
     public bool Relative { get; init; }
+    /// a textbox's suggestions, shown as the user types (an item catalog)
+    public List<string> Suggestions { get; init; } = new();
     public string? StringValue { get; init; }
     public List<string> Options { get; init; } = new();
     /// row: its pieces. list: its items (kind "item")

@@ -47,6 +47,10 @@ public partial class MainWindow
             IsVisible = false,
         };
         public bool Shown, Folded, Placed, Dirty;
+        // where it was scrolled to, kept across redraws (user: adding an item
+        // jumped back to the top); the size the user dragged it to
+        public double ScrollY;
+        public double? UserWidth, UserHeight;
     }
 
     private sealed class AddonSettings(PluginEntry entry, SettingsCategorySpec spec, StackPanel page)
@@ -265,7 +269,7 @@ public partial class MainWindow
     private void RenderAddonPanel(AddonPanel panel)
     {
         var p = panel.Entry;
-        panel.Frame.Width = panel.Spec.Width;
+        panel.Frame.Width = panel.UserWidth ?? panel.Spec.Width;
         var dock = new DockPanel();
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll), Margin = new Thickness(10, 6, 4, 6) };
         head.Children.Add(new TextBlock { Text = panel.Spec.Title, Classes = { "body", "strong" }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -306,17 +310,73 @@ public partial class MainWindow
         dock.Children.Add(head);
         if (!panel.Folded)
         {
-            var body = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 10, 10) };
+            var body = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 14, 10) };
             RenderAddonNodes(p, panel.Spec.Content, body);
-            dock.Children.Add(new ScrollViewer
+            var sv = new ScrollViewer
             {
                 Content = body,
                 MaxHeight = Math.Max(160, Canvas.Bounds.Height * 0.7),
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            });
+                AllowAutoHide = false, // a scroll bar that stays (user)
+                Tag = "addon-panel-scroll",
+            };
+            if (panel.UserHeight is { } uh) { sv.Height = uh; sv.MaxHeight = double.PositiveInfinity; }
+            // back to where it was once laid out, then follow the user's scrolling
+            double keep = panel.ScrollY;
+            bool restoring = keep > 0;
+            sv.ScrollChanged += (_, _) => { if (!restoring) panel.ScrollY = sv.Offset.Y; };
+            if (restoring)
+            {
+                void Restore(object? _, EventArgs __)
+                {
+                    if (sv.Extent.Height <= 0) return;
+                    sv.LayoutUpdated -= Restore;
+                    sv.Offset = new Vector(0, Math.Min(keep, Math.Max(0, sv.Extent.Height - sv.Viewport.Height)));
+                    restoring = false;
+                    panel.ScrollY = sv.Offset.Y;
+                }
+                sv.LayoutUpdated += Restore;
+            }
+            dock.Children.Add(sv);
         }
-        panel.Frame.Child = dock;
+        // a corner to drag the panel bigger or smaller
+        var grip = new Border
+        {
+            Width = 14, Height = 14, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.BottomRightCorner), IsVisible = !panel.Folded, Tag = "addon-panel-grip",
+            Child = new TextBlock { Text = "◢", FontSize = 9, Opacity = 0.45, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 2, 1) },
+        };
+        ToolTip.SetTip(grip, "drag to resize");
+        Point? gripFrom = null;
+        Size gripStart = default;
+        grip.PointerPressed += (_, e) =>
+        {
+            gripFrom = e.GetPosition(this);
+            var sv = dock.Children.OfType<ScrollViewer>().FirstOrDefault();
+            gripStart = new Size(panel.Frame.Bounds.Width, sv?.Bounds.Height ?? 200);
+            e.Pointer.Capture(grip);
+            e.Handled = true;
+        };
+        grip.PointerMoved += (_, e) =>
+        {
+            if (gripFrom is not { } f) return;
+            var now = e.GetPosition(this);
+            ResizeAddonPanel(panel, gripStart.Width + now.X - f.X, gripStart.Height + now.Y - f.Y);
+            if (dock.Children.OfType<ScrollViewer>().FirstOrDefault() is { } sv) { sv.Height = panel.UserHeight!.Value; sv.MaxHeight = double.PositiveInfinity; }
+            panel.Frame.Width = panel.UserWidth!.Value;
+        };
+        grip.PointerReleased += (_, e) => { gripFrom = null; e.Pointer.Capture(null); };
+        panel.Frame.Child = new Grid { Children = { dock, grip } };
+    }
+
+    /// the user drags a panel's corner: its width and the height of its
+    /// content, kept within the map area
+    private void ResizeAddonPanel(AddonPanel panel, double width, double height)
+    {
+        var area = Canvas.Bounds;
+        panel.UserWidth = Math.Clamp(width, 220, Math.Max(220, area.Width - panel.Frame.Margin.Left - 8));
+        panel.UserHeight = Math.Clamp(height, 80, Math.Max(80, area.Height - panel.Frame.Margin.Top - 60));
     }
 
     // ---------- the pieces (UiNode) ----------
@@ -366,6 +426,9 @@ public partial class MainWindow
                 break;
             case "number":
                 c = Labeled(n.Label, AddonNumberBox(n.NumberValue, n.Min, n.Max, v => AddonCall(p, () => n.OnChange?.Invoke(v)), n.Relative));
+                break;
+            case "textbox" when n.Suggestions.Count > 0:
+                c = Labeled(n.Label, SuggestBox(n.StringValue ?? "", n.Placeholder, n.Suggestions, v => AddonCall(p, () => n.OnChange?.Invoke(v))));
                 break;
             case "textbox":
             {
@@ -427,6 +490,48 @@ public partial class MainWindow
 
     // a number box for addons: decimals allowed, applies on enter or focus
     // loss, out of range is refused in red
+    /// a textbox offering suggestions as the user types (an item catalog).
+    /// a suggestion picked with the mouse, or highlighted when enter is
+    /// pressed, is what it gives (user: clicking one gave the half-typed
+    /// text). enter gives typed text; leaving the box only a whole suggestion
+    public static AutoCompleteBox SuggestBox(string value, string? placeholder, IReadOnlyList<string> suggestions, Action<string> onChange)
+    {
+        var ab = new AutoCompleteBox
+        {
+            ItemsSource = suggestions, Text = value, Watermark = placeholder,
+            FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 1, MaxDropDownHeight = 260, MinWidth = 160,
+        };
+        string current = value;
+        void Give(string v)
+        {
+            if (v == current) return;
+            current = v;
+            onChange(v);
+        }
+        // enter: the highlighted suggestion when the list is open, else the text.
+        // caught before the box handles enter itself
+        ab.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            var v = ab.IsDropDownOpen && ab.SelectedItem is string s ? s : ab.Text ?? "";
+            ab.IsDropDownOpen = false;
+            Give(v);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // a suggestion clicked: the list closes with it picked
+        ab.DropDownClosed += (_, _) => { if (ab.SelectedItem is string s) Give(s); };
+        // leaving the box gives the text only when it is a whole suggestion
+        // ("wizard" is Wizard): half-typed text never is (user: clicking a
+        // suggestion gave "Rope"), and a name of its own needs enter
+        ab.LostFocus += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (ab.IsDropDownOpen || ab.IsKeyboardFocusWithin) return;
+            var t = (ab.Text ?? "").Trim();
+            if (suggestions.FirstOrDefault(s => string.Equals(s, t, StringComparison.OrdinalIgnoreCase)) is { } whole) Give(whole);
+        });
+        return ab;
+    }
+
     /// what a number box's text means: a number from min to max, or with
     /// relative, "-7" / "+5" from the current value (kept within min and
     /// max). null when it is not a number it takes
@@ -489,6 +594,9 @@ public partial class MainWindow
             g.Children.Add(right);
         }
         var row = new Border { Child = g, Classes = { "row", "compact" }, Padding = new Thickness(4, 2), Background = Brushes.Transparent };
+        // a second line or controls need more than the compact row's height
+        // (user: the lines ran into the next item's)
+        if (!string.IsNullOrEmpty(it.Sub) || right is not null) { row.Height = double.NaN; row.MinHeight = 26; row.Padding = new Thickness(4, 3); }
         if (it.Active) row.Classes.Add("selected");
         if (it.Dim) row.Opacity = 0.55;
         if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(row, it.Tip);
@@ -853,6 +961,15 @@ public partial class MainWindow
         _addonPawnFor = pawn;
         ToolPanel.AddButtonRaw(_addonPawnHost);
         QueueAddonPawnSections();
+        // addons hear which pawn opened, once the menu is up (user: an open
+        // inventory should switch to the pawn clicked next)
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!PanelDoc.Pawns.Values.Contains(pawn)) return;
+            var info = PawnInfoOf(pawn);
+            foreach (var h in _pluginHosts.ToList())
+                if (h.Entry.Instance is LuaAddon a) AddonCall(h.Entry, () => a.FirePawnOpened(info));
+        });
     }
 
     // drawn after whatever opened the menu or changed the map is done

@@ -48,6 +48,8 @@ public sealed class LuaAddon
     private readonly LuaState _state;
     private readonly IPluginHost _host;
     private readonly IAddonLinks _links;
+    // the addon's own folder: dm.files.bundled reads files shipped in it
+    private string _folder = "";
     private readonly Dictionary<string, List<LuaFunction>> _handlers = new();
     // what it provides to other addons (dm.provide)
     private readonly Dictionary<string, LuaFunction> _exports = new();
@@ -78,7 +80,7 @@ public sealed class LuaAddon
         string source;
         try { source = File.ReadAllText(mainFile); }
         catch (Exception ex) { throw new AddonException($"{Path.GetFileName(mainFile)} can not be read: {ex.Message}"); }
-        var addon = new LuaAddon(host, links ?? NoLinks.Instance);
+        var addon = new LuaAddon(host, links ?? NoLinks.Instance) { _folder = Path.GetDirectoryName(Path.GetFullPath(mainFile)) ?? "" };
         Run(StartLimitMs, ct =>
         {
             var chunk = addon._state.Load(source, "@" + Path.GetFileName(mainFile), null);
@@ -144,6 +146,10 @@ public sealed class LuaAddon
     }
 
     /// runs the handlers for an event. throws AddonException when one fails
+    /// a pawn's menu opened (the user clicked it): addons with a window about
+    /// one pawn switch it to this one
+    public void FirePawnOpened(PawnInfo p) => Fire("pawn_opened", PawnToLua(p));
+
     public void Fire(string name, params LuaValue[] args)
     {
         if (_stopped || !_handlers.TryGetValue(name, out var list)) return;
@@ -214,7 +220,7 @@ public sealed class LuaAddon
     /// the most text an addon reads from a file or decodes as json
     public const int MaxTextFile = 2 * 1024 * 1024;
 
-    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed"];
+    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed", "pawn_opened"];
 
     private LuaTable BuildApi()
     {
@@ -394,6 +400,24 @@ public sealed class LuaAddon
             var open = OptFunc(spec, "on_open") ?? throw new DataError("dm.files.open_text needs on_open(text, name)");
             _host.PickTextFile(title, exts, (text, name) => { if (text is not null) Call(open, text, name ?? ""); });
             return 0;
+        });
+        // a text file shipped in the addon's own folder (its rules tables):
+        // a plain file name, no folders, 2 MB at most
+        files["bundled"] = Fn("bundled", ctx =>
+        {
+            var name = Text(ctx, 0, "dm.files.bundled's file name");
+            if (name != Path.GetFileName(name) || name.StartsWith('.') || name.Length > 80 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new DataError($"dm.files.bundled: \"{name}\" is not a file name in the addon's folder");
+            var path = Path.Combine(_folder, name);
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) return ctx.Return(LuaValue.Nil, $"{name} is not in the addon's folder");
+                if (info.LinkTarget is not null) return ctx.Return(LuaValue.Nil, $"{name} is a link, not a file in the addon's folder");
+                if (info.Length > MaxTextFile) return ctx.Return(LuaValue.Nil, $"{name} is too big (2 MB at most)");
+                return ctx.Return(File.ReadAllText(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ctx.Return(LuaValue.Nil, $"{name} can not be read: {ex.Message}"); }
         });
         dm["files"] = files;
 
@@ -693,7 +717,8 @@ public sealed class LuaAddon
                     Max = OptNumber(t, "max") ?? 999999, Tip = OptText(t, "tip"), OnChange = Change(t),
                     Relative = t["relative"].Type == LuaValueType.Boolean && t["relative"].Read<bool>(),
                 },
-                "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t) },
+                "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t),
+                    Suggestions = OptList(t, "suggestions") },
                 "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t) },
                 "portrait" => new UiNode
                 {

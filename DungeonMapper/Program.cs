@@ -16,7 +16,7 @@ sealed class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--check-plugins") return PluginSupport.CheckPlugins.Run();
+        if (args.Length is 1 or 2 && args[0] == "--check-plugins") return PluginSupport.CheckPlugins.Run(args.Length == 2 ? args[1] : null);
         try { CpuRendering = Models.AppSettings.Load().CpuRenderer; } catch { CpuRendering = false; }
         return BuildAvaloniaApp(CpuRendering).StartWithClassicDesktopLifetime(args);
     }
