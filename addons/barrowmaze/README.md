@@ -13,16 +13,21 @@ shows a character's hp from the sheet.
 
 The barrowmaze button opens the campaign's parts:
 
-- **bank**: everyone's loot is sold when the DM banks the session. Followers
-  take their share as XP (each follower's share against the player shares, a
-  number the DM sets); the rest is split between the player characters at the
-  table. Players type their own spending (spent, frivolous, to the group pot).
+- **sell loot**: the DM sells everyone's loot at once. Followers take their
+  share as XP (each follower's share against the player shares, a number the
+  DM sets); the rest is split between the player characters at the table, into
+  their banks and as XP.
+- **spending**: a character spends from their own bank at any time: spent,
+  frivolous (XP, gp for gp) or to the group pot.
 - **loot log**: what was sold, and when.
-- **calendar**: the in-game days; "new day" counts everyone's days on.
+- **calendar**: the in-game days a month at a time; click a day for its
+  lodging, characters, followers and notes. Ending a day counts everyone's
+  days on.
 - **grave**: the DM sends a character here from its sheet.
 - **guild hall**: offer gold and roll applicants as the workbook does (the pay
   grade is how many digits the offer has). Hiring one makes their pawn type and
-  a follower's character; every stat stays editable on the sheet. Every roll
+  a follower's character; every stat stays editable on the sheet. Talents
+  that are a choice (A or B, or "this or that") are picked before hiring. Every roll
   goes in the dice log.
 
 Also requires the `dice` addon: roll in the app or type in real dice, and a

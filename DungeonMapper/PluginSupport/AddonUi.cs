@@ -14,7 +14,7 @@ namespace DungeonMapper.PluginSupport;
 /// UiNode.Kinds; each kind reads only the fields it needs
 public sealed class UiNode
 {
-    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag"];
+    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag", "grid"];
 
     public string Kind { get; init; } = "text";
     /// text, section title, list item text
@@ -51,6 +51,8 @@ public sealed class UiNode
     public List<UiNode> Items { get; init; } = new();
     /// a column's width (null = as wide as its pieces)
     public double? Width { get; init; }
+    /// a grid's columns (a calendar: 7)
+    public int Columns { get; init; } = 7;
     /// a list item's controls at its right
     public List<UiNode> Right { get; init; } = new();
     /// a list item's empty text

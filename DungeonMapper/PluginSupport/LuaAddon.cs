@@ -39,9 +39,9 @@ public interface IAddonLinks
 public sealed class LuaAddon
 {
     /// how long one call into an addon may run (an event, a click)
-    public static int CallLimitMs = 500;
+    public static int CallLimitMs = 5000;
     /// how long its main file may run when it starts
-    public static int StartLimitMs = 2000;
+    public static int StartLimitMs = 5000;
     /// how deep saved data may nest (and where a table that holds itself stops)
     private const int MaxDepth = 64;
 
@@ -760,6 +760,12 @@ public sealed class LuaAddon
                     Kind = kind, Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),
                     Active = OptBool(t, "active"), Dim = OptBool(t, "dim"), OnClick = Click(t, "on_click"),
                 },
+                // cells in rows of `columns` (a calendar month); headers over the columns
+                "grid" => new UiNode
+                {
+                    Kind = kind, Columns = (int)Math.Clamp(OptNumber(t, "columns") ?? 7, 1, 12), Options = OptList(t, "headers"),
+                    Items = t["items"].TryRead<LuaTable>(out var gi) ? Items(gi, where, depth) : new List<UiNode>(),
+                },
                 "list" => new UiNode
                 {
                     Kind = kind, Empty = OptText(t, "empty"),
@@ -781,6 +787,7 @@ public sealed class LuaAddon
             {
                 Kind = "item", Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),
                 Active = OptBool(t, "active"), Dim = OptBool(t, "dim"), OnClick = Click(t, "on_click"),
+                Color = OptText(t, "color") is { } ic && System.Text.RegularExpressions.Regex.IsMatch(ic, "^#[0-9a-fA-F]{6}$") ? ic : null,
                 Right = t["right"].TryRead<LuaTable>(out var r) ? Nodes(r, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
             });
         }

@@ -30,7 +30,7 @@ libraries and the basic functions. They have no `io`, `os`, `require`, `load`
 or `debug`: no files, no network, nothing outside the API. `print` writes to
 the status bar.
 
-A call into an addon has a time limit: 2 s at start, 0.5 s per event or
+A call into an addon has a time limit: 5 s at start, 5 s per event or
 click. If it runs past that, or errors, the addon is switched off. Settings →
 plugins shows the error with its file and line.
 
@@ -205,6 +205,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
+| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month |
 | `tag` | `text`, `color` (`"#rrggbb"`), `tip`: a small pill in that color (a class, a race). Goes in rows and in a list item's `right` |
 
 Every piece can also have a `tip`.

@@ -11224,6 +11224,43 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         menu = Texts(hb.PawnSection!.Build(mira));
         Check(hb.Steps.Last() == "Mira's str 8" && menu.Contains("melee +1") && menu.Contains("load 51.1/130"), $"barrowmaze: a stat typed by hand changes the numbers ({hb.Steps.Last()}, {string.Join(" / ", menu)})");
 
+        // skills: a talent from the class's table, "which one" when it is a choice; it counts
+        List<DungeonMapper.PluginSupport.UiNode> SheetAll() => All(hb.Panels["sheet"].Content).Concat(All(hb.Panels["sheet"].Footer ?? new())).ToList();
+        SheetAll().First(n => n.Label == "add a talent").OnClick!();
+        var tPick = SheetAll().First(n => n.Kind == "choice" && n.Label == "talent");
+        Check(tPick.Style == "dropdown" && tPick.Options.SequenceEqual(new[] { "Gain Weapon Mastery with one more weapon type", "+1 all attacks", "+2 STR/DEX/CON", "+1 AC from one chosen armour", "+2 distributable stat" })
+            && !SheetAll().First(n => n.Label == "add it").Enabled,
+            $"sheet: add a talent lists the class's talents ({string.Join(" | ", tPick.Options)})");
+        tPick.OnChange!("+2 STR/DEX/CON");
+        var whichOne = SheetAll().First(n => n.Kind == "choice" && n.Label == "which one?");
+        Check(whichOne.Options.SequenceEqual(new[] { "+2 STR", "+2 DEX", "+2 CON" }) && !SheetAll().First(n => n.Label == "add it").Enabled, "sheet: a talent that is a choice asks which one");
+        whichOne.OnChange!("+2 STR");
+        SheetAll().First(n => n.Label == "add it").OnClick!();
+        RaiseAll();
+        var strBox = All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && (n.Label ?? "").StartsWith("STR"));
+        var lastSkill = hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray().Last()!;
+        Check(lastSkill["to"]!.ToString() == "STR" && lastSkill["add"]!.ToString() == "2" && strBox.NumberValue == 8 && strBox.Label == "STR +0 (10)"
+            && Texts(hb.PawnSection!.Build(mira)).Contains("melee +2") && hb.Panels["sheet"].Footer is null,
+            $"sheet: +2 STR adds to the score (typed 8, shown 10) and so to melee ({strBox.Label} {lastSkill.ToJsonString()})");
+        // a custom bonus: damage on every weapon
+        SheetAll().First(n => n.Label == "add a custom bonus").OnClick!();
+        RaiseAll();
+        var toPick = SheetAll().First(n => n.Kind == "choice" && n.Label == "to");
+        Check(toPick.Options.Contains("DMG") && toPick.Options.Contains("CHA"), "sheet: a custom bonus can go to damage or a stat");
+        int skillsBefore = hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray().Count;
+        toPick.OnChange!("DMG");
+        Check(!SheetAll().First(n => n.Label == "add it").Enabled && hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray().Count == skillsBefore,
+            "sheet: a custom bonus is added only by 'add it', once it has a name");
+        SheetAll().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Blessed");
+        SheetAll().First(n => n.Label == "add it").OnClick!();
+        RaiseAll();
+        sheet = Texts(hb.Panels["sheet"].Content);
+        Check(sheet.Any(x => x.StartsWith("Longsword | ") && x.Contains(" · 1d8+3 · Melee")) && sheet.Any(x => x.StartsWith("Shortbow | ") && x.Contains(" · 1d4+1 · 90'")),
+            $"sheet: DMG adds to every weapon's damage ({string.Join(" / ", sheet.Where(x => x.StartsWith("Long") || x.StartsWith("Short")))})");
+        All(hb.Panels["sheet"].Content).Where(n => n.Kind == "list").SelectMany(n => n.Items).First(it => it.Text == "Blessed").OnClick!();
+        SheetAll().First(n => n.Label == "remove it").OnClick!();
+        RaiseAll();
+
         // equipment: the shield taken off
         var he = hosts["equipment"];
         All(he.PawnSection!.Build(mira)).First(n => n.Text == "Shield").Right[0].OnChange!(false);
@@ -11321,82 +11358,135 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         hb.Campaign["characters"]!["bo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"class\":\"Fighter\",\"xp\":0,\"hp\":5,\"max_hp\":5,\"follower\":true,\"share\":0.5}");
         RaiseAll();
         hb.Bar["barrowmaze"].OnClick!();
-        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(4).SequenceEqual(new[] { "bank", "calendar", "loot log", "grave" }),
-            "barrowmaze: the hub opens the bank, calendar, loot log and grave");
-        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "bank").OnClick!();
+        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(7).SequenceEqual(new[] { "sell loot", "spending", "calendar", "loot log", "grave", "guild hall" }.Take(6).Concat(new[] { "import from the workbook" })),
+            $"barrowmaze: the hub opens sell loot, spending, calendar, loot log, grave and the guild hall ({string.Join(", ", All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null))})");
+        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "sell loot").OnClick!();
         var lootNow = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().Where(x => x?["group"]?.ToString() == "loot").Select(x => x!["name"]!.ToString()).ToList();
-        Check(lootNow.SequenceEqual(new[] { "Silver idol", "Rope, hemp (50 ft.)" }), $"bank: Mira's loot ({string.Join(", ", lootNow)})");
+        Check(lootNow.SequenceEqual(new[] { "Silver idol", "Rope, hemp (50 ft.)" }), $"sell loot: Mira's loot ({string.Join(", ", lootNow)})");
         var bank = Texts(hb.Panels["bank"].Content);
         Check(bank.Contains("loot worth 121 gp") && bank.Contains("Silver idol | Mira · 2 lb · 120 gp") && bank.Contains("Bo | share 0.5 · +17 xp")
-            && bank.Contains("followers take 17 gp (as XP) · the rest is 104 gp") && bank.Contains("earns 104 · bank 100 · +104 xp · keeps 104 · bank after 204"),
-            $"bank: the loot, the followers' share (0.5 against 3 players), what Mira earns ({string.Join(" / ", bank)})");
+            && bank.Contains("followers take 17 gp (as XP) · the rest is 104 gp") && bank.Contains("Mira | earns 104 gp and 104 xp · bank 100 → 204")
+            && !All(hb.Panels["bank"].Content).Any(n => n.Label is "spent" or "frivolous" or "to group"),
+            $"sell loot: the loot, the followers' share (0.5 against 3 players), what Mira earns; no spending here ({string.Join(" / ", bank)})");
         void BankNum(string label, double v) { All(hb.Panels["bank"].Content).First(n => n.Kind == "number" && n.Label == label).OnChange!(v); RaiseAll(); }
-        BankNum("spent", 10); BankNum("frivolous", 50); BankNum("to group", 5);
-        bank = Texts(hb.Panels["bank"].Content);
-        Check(bank.Contains("earns 104 · bank 100 · +154 xp · keeps 39 · bank after 139") && hb.Steps.Last() == "Mira's to group 5",
-            $"bank: spending: XP = earned + frivolous (at most earned + bank) ({string.Join(" / ", bank.Where(x => x.StartsWith("earns")))})");
-        Check(hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"frivolous\",\"value\":60}")) is null
-            && hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"reserve\",\"value\":9999}")) == "only the DM changes that",
-            "bank: players type their own spending, not their bank");
-        BankNum("frivolous", 50);
         BankNum("player shares", 1);
-        Check(Texts(hb.Panels["bank"].Content).Contains("Bo | share 0.5 · +40 xp"), "bank: the player shares are the DM's setting (1 player: the follower takes a third)");
+        Check(Texts(hb.Panels["bank"].Content).Contains("Bo | share 0.5 · +40 xp"), "sell loot: the player shares are the DM's setting (1 player: the follower takes a third)");
         BankNum("player shares", 3);
-        All(hb.Panels["bank"].Content).First(n => n.Label == "bank the session").OnClick!();
+        All(hb.Panels["bank"].Content).First(n => n.Label == "sell the loot").OnClick!();
         RaiseAll();
-        var chars = hb.Campaign["characters"]!;
         double Dn(System.Text.Json.Nodes.JsonNode? x) => x is null ? double.NaN : double.Parse(x.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
-        Check(Dn(chars["mira"]!["xp"]) == 5154 && Dn(chars["mira"]!["reserve"]) == 139 && chars["mira"]!["spent"] is null
-            && Dn(chars["bo"]!["xp"]) == 17 && Dn(hb.Campaign["group_pot"]) == 10,
-            $"bank: banked: XP, the bank, the pot; spending cleared ({chars["mira"]!.ToJsonString()} / {chars["bo"]!.ToJsonString()} / {hb.Campaign["group_pot"]})");
+        var chars = hb.Campaign["characters"]!;
+        Check(Dn(chars["mira"]!["xp"]) == 5104 && Dn(chars["mira"]!["reserve"]) == 204 && Dn(chars["bo"]!["xp"]) == 17 && Dn(hb.Campaign["group_pot"]) == 5,
+            $"sell loot: banks and XP go up, the pot is not touched ({chars["mira"]!.ToJsonString()} / {chars["bo"]!.ToJsonString()} / {hb.Campaign["group_pot"]})");
         var logged = hb.Campaign["loot_log"]!.AsArray()[^2]!;
         Check(logged["name"]!.ToString() == "Silver idol" && logged["date"]!.ToString() == "2026-12-12" && logged["who"]!.ToString() == "Mira" && Dn(logged["cost"]) == 120
             && !hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().Any(x => x?["group"]?.ToString() == "loot")
-            && hi.Steps.Last() == "bank the session: the loot is sold" && hb.Steps.Last() == "bank the session (121 gp of loot)",
-            $"bank: the loot is sold into the loot log, out of the inventory ({logged.ToJsonString()})");
-        Check(said.Any(x => x.text.Contains("banked 121 gp of loot")), "bank: says what was banked");
+            && hi.Steps.Last() == "sell the loot: out of everyone's things" && hb.Steps.Last() == "sell the loot (121 gp)",
+            $"sell loot: the loot goes into the loot log, out of the inventory ({logged.ToJsonString()})");
+        Check(said.Any(x => x.text.Contains("sold 121 gp of loot")), "sell loot: says what was sold");
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "loot log").OnClick!();
         var logText = Texts(hb.Panels["log"].Content);
         Check(logText.Contains("3 sold · worth 221 gp") && logText.Contains("Silver idol | 2026-12-12 · Mira · 2 lb · 120 gp"), $"loot log: what was sold, newest first ({string.Join(" / ", logText)})");
 
-        // --- the calendar: in-game days (the workbook's date numbers: 883 is Sun Jun 1) ---
+        // --- spending: a character's own bank, any time ---
+        All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "spending").OnClick!();
+        List<DungeonMapper.PluginSupport.UiNode> SpendP() => All(hb.Panels["spending"].Content).ToList();
+        void Spend(double gp, string kind)
+        {
+            SpendP().First(n => n.Kind == "number" && n.Label == "gp").OnChange!(gp);
+            SpendP().First(n => n.Kind == "choice" && n.Options.Contains("frivolous")).OnChange!(kind);
+            SpendP().First(n => n.Label == "spend").OnClick!();
+            RaiseAll();
+        }
+        Check(SpendP().Any(n => n.Kind == "section" && n.Text!.StartsWith("Mira (") && n.Sub!.StartsWith("bank 204 gp · 5104 xp · ") && n.Sub.Contains(" xp to level ")) && !SpendP().Any(n => (n.Text ?? "").StartsWith("Bo")),
+            $"spending: each player character with their level, bank, and XP to the next level (followers have none) ({string.Join(" / ", SpendP().Where(n => n.Kind == "section").Select(n => n.Text + " | " + n.Sub))})");
+        Spend(10, "spent");
+        Spend(50, "frivolous");
+        Spend(5, "to group");
+        chars = hb.Campaign["characters"]!;
+        Check(Dn(chars["mira"]!["reserve"]) == 139 && Dn(chars["mira"]!["xp"]) == 5154 && Dn(hb.Campaign["group_pot"]) == 10 && hb.Campaign["spending_log"]!.AsArray().Count == 3
+            && hb.Steps.Last() == "Mira puts 5 gp in the group pot" && hb.Steps[^2] == "Mira spends 50 gp frivolously (+50 xp)" && hb.Steps[^3] == "Mira spends 10 gp",
+            $"spending: from Mira's own bank; frivolous is XP, to group goes in the pot ({chars["mira"]!.ToJsonString()})");
+        Spend(1000, "spent");
+        Check(said.Any(x => x.text.Contains("Mira has 139 gp in the bank")) && Dn(hb.Campaign["characters"]!["mira"]!["reserve"]) == 139, "spending: never more than the bank holds");
+        Check(hb.PlayerActionHandler!("Dee", "spend", J("{\"char\":\"mira\",\"gp\":9,\"kind\":\"spent\"}")) is null && hb.Steps.Last() == "Dee: Mira spends 9 gp"
+            && hb.PlayerActionHandler!("Dee", "spend", J("{\"char\":\"gob\",\"gp\":1,\"kind\":\"spent\"}")) == "that is not a player's character",
+            "spending: players spend their characters' gold through the DM");
+        RaiseAll();
+        Check(Texts(hb.Panels["spending"].Content).Any(x => x.StartsWith("Mira: 9 gp spent")), "spending: what was spent lately, newest first");
+
+        // --- the calendar: in-game days (the workbook's date numbers: 883 is Sun Jun 1), a month at a time ---
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "calendar").OnClick!();
-        List<DungeonMapper.PluginSupport.UiNode> CalP() => All(hb.Panels["calendar"].Content).ToList();
+        List<DungeonMapper.PluginSupport.UiNode> CalP() => All(hb.Panels["calendar"].Content).Concat(All(hb.Panels["calendar"].Footer ?? new())).ToList();
         CalP().First(n => n.Kind == "textbox" && n.Label == "the first day").OnChange!("June 1");
         CalP().First(n => n.Label == "start the calendar").OnClick!();
         RaiseAll();
-        CalP().First(n => n.Kind == "textbox" && n.Label == "characters").OnChange!("Mira Day 1");
-        CalP().First(n => n.Kind == "textbox" && n.Label == "followers").OnChange!("Bo Day 4, Cy Died");
+        var grid = hb.Panels["calendar"].Content.First(n => n.Kind == "grid");
+        Check(grid.Columns == 7 && grid.Options.SequenceEqual(new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }) && grid.Items.Count == 30
+            && grid.Items[0].Text == "1" && grid.Items[0].Sub == "now" && grid.Items[0].Active && grid.Items[1].Dim && CalP().Any(n => n.Text == "June"),
+            $"calendar: a month grid, June 1902 starting on a Sunday ({grid.Items.Count} cells, first {grid.Items[0].Text} {grid.Items[0].Sub})");
+        CalP().First(n => n.Kind == "textbox" && n.Placeholder == "add one: their name").OnChange!("Mira");
+        RaiseAll();
+        CalP().Where(n => n.Kind == "textbox" && n.Placeholder == "add one: their name").ElementAt(1).OnChange!("Bo");
+        RaiseAll();
+        CalP().Where(n => n.Kind == "textbox" && n.Placeholder == "add one: their name").ElementAt(1).OnChange!("Cy");
+        RaiseAll();
+        // Bo is on day 4; Cy died
+        var folRows = hb.Panels["calendar"].Footer!.Where(n => n.Kind == "list").ElementAt(1).Items;
+        folRows[0].Right.First(r => r.Kind == "number").OnChange!(4.0);
+        RaiseAll();
+        hb.Panels["calendar"].Footer!.Where(n => n.Kind == "list").ElementAt(1).Items[1].Right.First(r => r.Kind == "toggle").OnChange!(true);
+        RaiseAll();
         CalP().First(n => n.Kind == "textbox" && n.Placeholder == "add a note").OnChange!("Explored Mound 8");
         RaiseAll();
-        var calText = Texts(hb.Panels["calendar"].Content);
-        Check(Dn(hb.Campaign["calendar"]![0]!["day"]) == 883 && calText.Contains("no day has ended yet") && CalP().Any(n => n.Label == "end Sun Jun 1")
-            && calText.Any(x => x.StartsWith("Sun Jun 1 · day 1 · now")), $"calendar: starts on an in-game day ({string.Join(" / ", calText)})");
+        var day1 = hb.Campaign["calendar"]![0]!;
+        Check(day1["characters"]!.ToJsonString() == "[{\"name\":\"Mira\",\"day\":1}]" && day1["followers"]!.ToJsonString() == "[{\"name\":\"Bo\",\"day\":4},{\"name\":\"Cy\",\"day\":1,\"died\":true}]",
+            $"calendar: characters and followers one per row, the day apart from the name ({day1.ToJsonString()})");
         CalP().First(n => n.Label == "end Sun Jun 1").OnClick!();
         RaiseAll();
         CalP().First(n => n.Label == "end Mon Jun 2").OnClick!();
         RaiseAll();
         var cal = hb.Campaign["calendar"]!.AsArray();
-        Check(cal.Count == 2 && cal[0]!["ended"]!.GetValue<bool>() && cal[1]!["ended"]!.GetValue<bool>() && Dn(cal[1]!["day"]) == 884
-            && cal[1]!["characters"]!.ToJsonString() == "[\"Mira Day 2\"]" && cal[1]!["followers"]!.ToJsonString() == "[\"Bo Day 5\"]" && cal[0]!["notes"]!.AsArray().Count == 1
+        Check(cal.Count == 3 && cal[0]!["ended"]!.GetValue<bool>() && cal[1]!["ended"]!.GetValue<bool>() && Dn(cal[1]!["day"]) == 884
+            && cal[1]!["characters"]!.ToJsonString() == "[{\"name\":\"Mira\",\"day\":2}]" && cal[1]!["followers"]!.ToJsonString() == "[{\"name\":\"Bo\",\"day\":5}]"
+            && !cal[2]!["ended"]!.GetValue<bool>() && cal[2]!["characters"]!.ToJsonString() == "[{\"name\":\"Mira\",\"day\":3}]"
             && hb.Steps.Last() == "Mon Jun 2 ends",
-            $"calendar: ending a day makes the next, everyone's days counted on, the dead dropped ({cal.ToJsonString()})");
-        calText = Texts(hb.Panels["calendar"].Content);
-        Check(calText.Contains("latest day: Mon Jun 2 (day 2)") && calText.Contains("Sun Jun 1 · day 1 | Explored Mound 8") && CalP().Any(n => n.Label == "end Tue Jun 3"),
-            $"calendar: the latest day, newest first ({string.Join(" / ", calText)})");
-        // days already there (the workbook's planned ones) are ended in turn, not added after
-        hb.Campaign["calendar"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("{\"day\":885,\"ended\":false,\"characters\":[],\"followers\":[],\"notes\":[\"the fair\"]}"));
-        hb.Campaign["calendar"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("{\"day\":886,\"ended\":false,\"characters\":[],\"followers\":[],\"notes\":[]}"));
+            $"calendar: ending a day makes the next, everyone's day on one, the dead dropped; the day after is there to play ({cal.ToJsonString()})");
+        var calText = Texts(hb.Panels["calendar"].Content);
+        grid = hb.Panels["calendar"].Content.First(n => n.Kind == "grid");
+        Check(calText.Contains("latest day: Mon Jun 2 (day 2)") && CalP().Any(n => n.Label == "end Tue Jun 3") && grid.Items[0].Sub == "1 note" && !grid.Items[0].Dim,
+            $"calendar: the latest day; a day with notes says so ({string.Join(" / ", calText.Take(2))})");
+        grid.Items[0].OnClick!();
+        var foot = Texts(hb.Panels["calendar"].Footer!);
+        Check(foot.Contains("Sun Jun 1 | day 1, ended") && foot.Contains("Explored Mound 8") && foot.Contains("Mira | day 1") && foot.Contains("Cy | died"),
+            $"calendar: clicking a day shows it at the bottom ({string.Join(" / ", foot)})");
+        CalP().First(n => n.Label == ">").OnClick!();
+        Check(CalP().Any(n => n.Text == "July") && hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items.Count(c => c.Text != "") == 31,
+            "calendar: the next month");
+        // lodging: a new day has the day before's; a change goes on to the days after that had the same
+        CalP().First(n => n.Label == "<").OnClick!();
+        var lodgeBox = CalP().First(n => n.Kind == "textbox" && n.Label == "lodging");
+        lodgeBox.OnChange!("Rich");
         RaiseAll();
-        calText = Texts(hb.Panels["calendar"].Content);
-        Check(calText.Any(x => x.StartsWith("Tue Jun 3 · day 3 · now")) && calText.Any(x => x.StartsWith("Wed Jun 4 · day 4 · ahead")), $"calendar: the day being played, and days ahead ({string.Join(" / ", calText)})");
+        cal = hb.Campaign["calendar"]!.AsArray();
+        Check(cal.All(d => d!["lodging"]!.ToString() == "Rich"), $"calendar: a lodging goes on to the days after ({string.Join(", ", cal.Select(d => d!["lodging"]))})");
+        // a day after the last: picked, a note plans it (the days up to it are made)
+        grid = hb.Panels["calendar"].Content.First(n => n.Kind == "grid");
+        Check(grid.Items[2].Sub == "now" && grid.Items[5].OnClick is not null, "calendar: the day being played is there, and later days can be picked");
+        grid.Items[5].OnClick!();
+        Check(Texts(hb.Panels["calendar"].Footer!).Contains("Fri Jun 6 | day 6, not reached yet"), $"calendar: a later day says so ({string.Join(" / ", Texts(hb.Panels["calendar"].Footer!))})");
+        CalP().First(n => n.Kind == "textbox" && (n.Placeholder ?? "").StartsWith("add a note")).OnChange!("the fair");
+        RaiseAll();
+        cal = hb.Campaign["calendar"]!.AsArray();
+        Check(cal.Count == 6 && Dn(cal[5]!["day"]) == 888 && cal[5]!["notes"]![0]!.ToString() == "the fair" && cal[5]!["lodging"]!.ToString() == "Rich"
+            && hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[5].Active,
+            $"calendar: the note plans the day ({cal.ToJsonString()})");
         CalP().First(n => n.Label == "end Tue Jun 3").OnClick!();
         RaiseAll();
         cal = hb.Campaign["calendar"]!.AsArray();
-        Check(cal.Count == 4 && cal[2]!["ended"]!.GetValue<bool>() && cal[2]!["characters"]!.ToJsonString() == "[\"Mira Day 3\"]" && cal[2]!["notes"]![0]!.ToString() == "the fair"
-            && !cal[3]!["ended"]!.GetValue<bool>(), $"calendar: a planned day ends with its notes, and gets everyone's entries ({cal.ToJsonString()})");
-        hb.Campaign["calendar"]!.AsArray().RemoveAt(3);
-        hb.Campaign["calendar"]!.AsArray().RemoveAt(2);
+        Check(cal.Count == 6 && cal[2]!["ended"]!.GetValue<bool>() && cal[3]!["characters"]!.ToJsonString() == "[{\"name\":\"Mira\",\"day\":4}]",
+            $"calendar: ending a day before planned ones gives the next everyone's entries ({cal.ToJsonString()})");
+        while (hb.Campaign["calendar"]!.AsArray().Count > 2) hb.Campaign["calendar"]!.AsArray().RemoveAt(2);
         RaiseAll();
 
         // --- the grave ---
@@ -11433,6 +11523,33 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(said.Any(x => x.text.Contains("can not read \"2x6\"")) && hd.Campaign["log"]!.AsArray().Count == 2, "dice: a roll it can not read is a warning, not logged");
         Check(hd.PlayerActionHandler!("Dee", "log", J("{\"what\":\"attack\",\"expr\":\"1d20\",\"total\":12,\"typed\":true}")) is null
             && hd.Campaign["log"]!.AsArray().Last()!["who"]!.ToString() == "Dee", "dice: a player's roll goes in the log through the DM");
+        // a log of big batches (a tester's: 137 guild rolls, 40000 dice) is trimmed, and a roll stays quick
+        {
+            var keepLog = hd.Campaign["log"]!.DeepClone();
+            var big = new System.Text.Json.Nodes.JsonArray();
+            for (int b = 0; b < 140; b++)
+            {
+                var parts = new System.Text.Json.Nodes.JsonArray();
+                for (int k = 0; k < 290; k++) parts.Add(JsonNode.Parse("{\"label\":\"applicant " + k + " STR\",\"expr\":\"3d6\",\"rolls\":[3,4,5],\"total\":12}"));
+                big.Add(new System.Text.Json.Nodes.JsonObject { ["who"] = "DM", ["what"] = "the guild hall " + b, ["expr"] = "", ["total"] = 290, ["typed"] = false, ["parts"] = parts });
+            }
+            hd.Campaign["log"] = big;
+            RaiseAll();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            DiceP().First(n => n.Kind == "textbox" && n.Label == "roll").OnChange!("1d20");
+            DiceP().First(n => n.Kind == "button" && n.Label == "roll").OnClick!();
+            sw.Stop();
+            var trimmed = hd.Campaign["log"]!.AsArray();
+            int rollsKept = trimmed.Sum(x => x!["parts"] is System.Text.Json.Nodes.JsonArray pa ? pa.Count : 1);
+            Check(rollsKept <= 4000 && trimmed.Last()!["expr"]!.ToString() == "1d20" && trimmed[^2]!["what"]!.ToString() == "the guild hall 139",
+                $"dice: a log of big batches keeps the newest up to 4000 rolls ({trimmed.Count} entries, {rollsKept} rolls, the roll took {sw.ElapsedMilliseconds} ms)");
+            sw.Restart();
+            DiceP().First(n => n.Kind == "button" && n.Label == "roll").OnClick!();
+            sw.Stop();
+            Check(sw.ElapsedMilliseconds < 1000, $"dice: once trimmed, a roll is quick ({sw.ElapsedMilliseconds} ms)");
+            hd.Campaign["log"] = keepLog;
+            RaiseAll();
+        }
 
         // --- the guild hall (the workbook's Hirelings macro) ---
         var added = new List<DungeonMapper.PluginSupport.PawnTypeInfo>();
@@ -11527,6 +11644,12 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 && GuildP().Any(n => (n.Text ?? "").StartsWith("swapped STR and WIS"))
                 && hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"swap\",\"index\":" + (idx + 1) + ",\"a\":\"dex\",\"b\":\"con\"}")) == "Wat has swapped stats already",
                 $"guild hall: the swap is made once, and never again ({hb.Steps.Last()})");
+            // "+2 STR/DEX/CON" and the like: one of them, first
+            while (GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).FirstOrDefault(it => it.Text == "   which one?" && (it.Right[0].StringValue ?? "") == "") is { } which1)
+            {
+                which1.Right[0].OnChange!(which1.Right[0].Options[0]);
+                RaiseAll();
+            }
             appRow = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(idx);
             appRow.Right.First(n => n.Label == "hire").OnClick!();
             RaiseAll();
@@ -11604,9 +11727,38 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                         .Right.First(r => r.Kind == "choice").OnChange!("B");
                     RaiseAll();
                 }
+                // a picked entry may be a choice itself ("+2 INT or +1 spellcasting checks"): its first
+                while (GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).FirstOrDefault(it => it.Text == "   which one?" && (it.Right[0].StringValue ?? "") == "") is { } which)
+                {
+                    which.Right[0].OnChange!(which.Right[0].Options[0]);
+                    RaiseAll();
+                }
                 var heNow = hb.Campaign["guild"]!["applicants"]![hi2]!;
                 Check(heNow["talents"]!.AsArray().All(t => !t!.ToString().Contains(" OR ")) && Row(0) == "" && GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(hi2).Right.Last().Enabled,
                     $"guild hall: once picked, the talents are the B ones and the half-elf can be hired ({heNow["talents"]!.ToJsonString()})");
+            }
+            // a talent that is a choice itself (Wizard 3: "+2 INT or +1 spellcasting checks"): chips for it, no hire before
+            {
+                var apps = hb.Campaign["guild"]!["applicants"]!.AsArray();
+                var wiz = apps.First(x => x!["class"]!.ToString() is not ("MAA" or "Torchbearer"))!.DeepClone();
+                wiz["name"] = "Orin"; wiz["race"] = "Human"; wiz["class"] = "Wizard"; wiz["swapped"] = null;
+                wiz["talent_rolls"] = JsonNode.Parse("[{\"sum\":3}]"); wiz["talents"] = JsonNode.Parse("[\"+2 INT or +1 spellcasting checks\"]");
+                apps.Add(wiz);
+                RaiseAll();
+                int wi = apps.Count - 1;
+                DungeonMapper.PluginSupport.UiNode WRow() => GuildP().Where(n => n.Kind == "list").First().Items.ElementAt(wi);
+                Check(WRow().Right.Last().Tip == "pick their talents first (one of an \"or\")" && !WRow().Right.Last().Enabled,
+                    $"guild hall: a talent that is a choice blocks the hire until picked ({WRow().Right.Last().Tip})");
+                WRow().OnClick!();
+                var which = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).First(it => it.Text == "   which one?");
+                Check(which.Right[0].Options.SequenceEqual(new[] { "+2 INT", "+1 spellcasting checks" }), $"guild hall: a chip for each side of the or ({string.Join(" | ", which.Right[0].Options)})");
+                which.Right[0].OnChange!("+1 spellcasting checks");
+                RaiseAll();
+                Check(hb.Campaign["guild"]!["applicants"]![wi]!["talents"]!.AsArray().Select(t => t!.ToString()).SequenceEqual(new[] { "+1 spellcasting checks" }) && WRow().Right.Last().Enabled
+                    && hb.Steps.Last() == "the guild hall: Orin takes +1 spellcasting checks",
+                    $"guild hall: once picked, the talent is that side and they can be hired ({hb.Campaign["guild"]!["applicants"]![wi]!["talents"]!.ToJsonString()})");
+                apps.RemoveAt(wi);
+                RaiseAll();
             }
             Check(hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"roll\",\"gold\":50}")) is null && hb.Steps.Last().StartsWith("Dee: the guild hall:"),
                 "guild hall: players use it through the DM");

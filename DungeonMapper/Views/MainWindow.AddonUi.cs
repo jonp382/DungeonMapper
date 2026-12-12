@@ -480,6 +480,57 @@ public partial class MainWindow
                 c = Labeled(n.Label, tb);
                 break;
             }
+            case "grid":
+            {
+                // equal columns; a cell is a box with its text, a line under, and
+                // a click. a cell with no text is an empty space (before the 1st)
+                var g = new Grid { ColumnSpacing = 3, RowSpacing = 3 };
+                for (int ci = 0; ci < n.Columns; ci++) g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                int row = 0;
+                if (n.Options.Count > 0)
+                {
+                    g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    for (int ci = 0; ci < Math.Min(n.Columns, n.Options.Count); ci++)
+                    {
+                        var h = new TextBlock { Text = n.Options[ci], Classes = { "muted" }, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
+                        Grid.SetColumn(h, ci);
+                        g.Children.Add(h);
+                    }
+                    row = 1;
+                }
+                for (int i = 0; i < n.Items.Count; i++)
+                {
+                    if (i % n.Columns == 0) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    var it = n.Items[i];
+                    Control cell;
+                    if (string.IsNullOrEmpty(it.Text)) cell = new Border();
+                    else
+                    {
+                        var stack = new StackPanel { Spacing = 1 };
+                        var tcol = Color.TryParse(it.Color, out var cc) ? cc : (Color?)null;
+                        var title = new TextBlock { Text = it.Text, FontSize = 13, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+                        title.Classes.Add("body");
+                        if (tcol is { } tc2) title.Foreground = new SolidColorBrush(tc2);
+                        stack.Children.Add(title);
+                        if (!string.IsNullOrEmpty(it.Sub)) stack.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis });
+                        var box = new Border { Child = stack, Classes = { "row", "grid-cell" }, MinHeight = 40, Padding = new Thickness(4, 3), CornerRadius = new CornerRadius(4),
+                            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Colors.White, it.Active ? 0.9 : 0.12), Background = new SolidColorBrush(Colors.White, it.Active ? 0.12 : 0.03) };
+                        if (it.Dim) box.Opacity = 0.5;
+                        if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(box, it.Tip);
+                        if (it.OnClick is { } go)
+                        {
+                            box.Cursor = new Cursor(StandardCursorType.Hand);
+                            box.PointerPressed += (_, _) => { AddonCall(p, go); FocusCanvas(); };
+                        }
+                        cell = box;
+                    }
+                    Grid.SetColumn(cell, i % n.Columns);
+                    Grid.SetRow(cell, row + i / n.Columns);
+                    g.Children.Add(cell);
+                }
+                c = g;
+                break;
+            }
             case "choice" when n.Style == "dropdown":
             {
                 var combo = new ComboBox { MinWidth = 90, VerticalAlignment = VerticalAlignment.Center, PlaceholderText = "pick" };

@@ -6,10 +6,13 @@
 --   log = { { who, what, expr, rolls = { n, ... }, plus, total, typed, parts } }
 --     typed: entered from real dice. parts: a batch of rolls another addon
 --     made at once (the guild hall): { { label, expr, rolls, total } }
---   the newest LIMIT are kept
+--   the newest LIMIT are kept, and only as many batches as hold ROLL_BUDGET
+--   rolls in all (user: a log of big guild rolls made every roll slow: the
+--   whole log is copied on each change)
 local dm = ...
 
-local LIMIT = 500
+local LIMIT = 300
+local ROLL_BUDGET = 4000
 
 -- "2d6+1", "d20", "3d4-4", "1d8+1d4+2": dice terms and plain numbers, + or -
 local function parse(expr)
@@ -86,7 +89,19 @@ local function append(entry, who)
   dm.campaign.edit("roll: " .. step, function(d)
     d.log = d.log or {}
     d.log[#d.log + 1] = e
-    while #d.log > LIMIT do table.remove(d.log, 1) end
+    -- the newest first: once over the budget, the older ones go
+    local kept, rolls = 0, 0
+    for i = #d.log, 1, -1 do
+      local x = d.log[i]
+      rolls = rolls + (x.parts and #x.parts or 1)
+      if kept >= LIMIT or (rolls > ROLL_BUDGET and kept > 0) then break end
+      kept = kept + 1
+    end
+    if kept < #d.log then
+      local out = {}
+      for i = #d.log - kept + 1, #d.log do out[#out + 1] = d.log[i] end
+      d.log = out
+    end
   end)
   return true
 end
@@ -180,7 +195,7 @@ local function draw()
     end
     list[#list + 1] = { text = text, sub = sub, active = picked == i, on_click = e.parts and function() picked = (picked ~= i) and i or nil; draw() end or nil }
   end
-  items[#items + 1] = { kind = "section", title = "the log", description = #log_list .. " rolls kept (the newest " .. LIMIT .. ")" }
+  items[#items + 1] = { kind = "section", title = "the log", description = #log_list .. " kept (the newest " .. LIMIT .. ", and batches up to " .. ROLL_BUDGET .. " rolls in all)" }
   items[#items + 1] = { kind = "list", items = list, empty = "no rolls yet" }
   -- a batch's every roll, pinned at the bottom with its own scrolling (user)
   panel.set(items)

@@ -321,11 +321,11 @@ def state(book):
         for who in people:
             v = text(cal.get((c, rows[who])))
             if v:
-                day["characters"].append(v)
+                day["characters"].append(calendar_entry(v))
         for fr in follower_rows:
             v = text(cal.get((c, fr)))
             if v:
-                day["followers"].append(v)
+                day["followers"].append(calendar_entry(v))
         for nr in note_rows:
             v = text(cal.get((c, nr)))
             if v:
@@ -337,6 +337,17 @@ def state(book):
                                    or out["calendar"][-1]["notes"] or out["calendar"][-1]["lodging"]):
         out["calendar"].pop()
     return out
+
+
+def calendar_entry(v):
+    """ "Ana Day 3" -> {name, day}; "Bo Died" -> {name, died}; else {name} """
+    m = re.match(r"^(.*?) Day (\d+)$", v)
+    if m:
+        return {"name": m.group(1), "day": int(m.group(2))}
+    m = re.match(r"^(.*?) [Dd]ied$", v)
+    if m:
+        return {"name": m.group(1), "died": True}
+    return {"name": v}
 
 
 def main():

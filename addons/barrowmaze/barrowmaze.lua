@@ -13,8 +13,9 @@
 --     spells = { { name, lost } }, bio = { race, alignment, deity, age, height,
 --     background, occupation, languages = { } }, note }
 --     (every type is Player here: followers too, so the players see them)
---     reserve (banked gp), present (at the table, for the bank), spent,
---     frivolous, to_group (this session's spending, until the DM banks)
+--     reserve (the character's own bank, gp), present (at the table, for
+--     selling loot)
+--   spending_log = { { who, kind = "spent" | "frivolous" | "to group", gp, date, day } }
 --   player_shares: how many player characters the loot is split against
 --     (the workbook's 3); group_pot: the party's pot
 --   loot_log = { { date, day, name, weight, cost, who } }: loot sold at banking
@@ -95,7 +96,77 @@ local function notes_of(c)
   return out
 end
 
-local function stat(c, s) return (c.stats and c.stats[s]) or 10 end
+-- the score typed on the sheet, and with skills ("+2 STR" from a talent)
+-- the workbook's scores already hold the skills' bonuses ("Gloves of
+-- Dexterity" +4 in DEX 18): the score typed here is without them
+local function scores_apart(c)
+  for _, sk in ipairs(c.skills or {}) do
+    local st = type(sk.add) == "number" and type(sk.to) == "string" and sk.to:lower() or nil
+    if st and STAT_LABEL[st] and c.stats and c.stats[st] then c.stats[st] = c.stats[st] - sk.add end
+  end
+end
+
+local function base_stat(c, s) return (c.stats and c.stats[s]) or 10 end
+local function stat(c, s) return base_stat(c, s) + bonus(c, STAT_LABEL[s]) end
+
+-- a talent table entry that is a choice of its own: its options. "this or
+-- that" and "+2 STR/DEX/CON" (one of them) both are
+local function or_options(text)
+  text = tostring(text or "")
+  local parts = {}
+  if text:find(" or ", 1, true) then
+    for part in (text .. " or "):gmatch("(.-) or ") do
+      part = part:match("^%s*(.-)%s*$")
+      if part ~= "" then parts[#parts + 1] = part end
+    end
+  else
+    parts = { text }
+  end
+  local out = {}
+  for _, part in ipairs(parts) do
+    local head, list, tail = part:match("^(.-)(%u%u%u/[%u/]+)(.*)$")
+    if head then
+      for one in list:gmatch("[^/]+") do out[#out + 1] = head .. one .. tail end
+    else
+      out[#out + 1] = part
+    end
+  end
+  return #out > 1 and out or nil
+end
+
+-- a talent as skills: the ones that are plain numbers count (user: "+1 all
+-- attacks" should add to attacks, "+2 STR" to STR); the rest are notes
+local TALENT_BONUS = {
+  ["all attacks"] = { "Attack" }, ["melee attacks"] = { "Melee" }, ["ranged attacks"] = { "Ranged" },
+  ["melee dmg"] = { "MEL DMG" }, ["ranged dmg"] = { "RNG DMG" }, ["spellcasting checks"] = { "Casting" },
+  ["all attacks and damage"] = { "Attack", "DMG" }, ["ac from one chosen armour"] = { "AC" },
+  str = { "STR" }, dex = { "DEX" }, con = { "CON" }, int = { "INT" }, wis = { "WIS" }, cha = { "CHA" },
+}
+local function talent_skills(t)
+  local n, what = tostring(t):match("^%+(%d+) (.+)$")
+  local to = what and TALENT_BONUS[what:lower()]
+  if not to then return { { name = t, add = "", to = "" } } end
+  local out = {}
+  for _, target in ipairs(to) do out[#out + 1] = { name = t, add = tonumber(n), to = target } end
+  return out
+end
+
+-- the talents a class can take (its 2d6 table's entries, each once; "choose
+-- talent or X" is X here: choosing a talent is this list)
+local function class_talents(class)
+  local tab = rules.talents[class]
+  local out, seen = {}, {}
+  if not tab then return out end
+  for k = 2, 12 do
+    local e = tab[tostring(k)]
+    if e then
+      local rest = e:match("^Choose talent or (.+)$")
+      if rest then e = rest end
+      if not seen[e] and not e:match("^Choose a talent") then seen[e] = true; out[#out + 1] = e end
+    end
+  end
+  return out
+end
 
 local function numbers(type_id, c)
   local key = inv.key_of_type(type_id)
@@ -131,7 +202,7 @@ local function numbers(type_id, c)
     local st = w.stats or {}
     local atk = st.atk or 0
     local melee = (st.range or ""):sub(1, 3) == "Mel"
-    local extra = atk + (melee and bonus(c, "MEL DMG") or bonus(c, "RNG DMG"))
+    local extra = atk + bonus(c, "DMG") + (melee and bonus(c, "MEL DMG") or bonus(c, "RNG DMG"))
     n.attacks[#n.attacks + 1] = { name = w.name, hit = ((st.skill == "STR") and n.melee or n.ranged) + atk,
       damage = (st.damage or "?") .. (extra ~= 0 and signed(extra) or ""), range = st.range, properties = st.properties }
   end
@@ -173,7 +244,6 @@ local FIELDS = {
   skills = "table", spells = "table",
 }
 FIELDS.reserve = "number"; FIELDS.present = "boolean"
-FIELDS.spent = "number"; FIELDS.frivolous = "number"; FIELDS.to_group = "number"
 local DM_ONLY = { follower = true, share = true, reserve = true, present = true }
 
 local function clean_list(v, fields)
@@ -229,9 +299,15 @@ end
 local function report(ok, why) if not ok and why then dm.status("barrowmaze: " .. why, "warning") end end
 
 local guild_action -- the guild hall's (below)
+local spend -- spending's (below)
 
 dm.on("player_action", function(player, action, a)
   if action == "guild" then return guild_action(player, a) end
+  if action == "spend" then
+    local t = type(a.char) == "string" and find_type(a.char)
+    if not t or t.side ~= "Player" then return false, "that is not a player's character" end
+    return spend(a.char, a.gp, a.kind, player)
+  end
   if action ~= "set" then return false, "it has no action " .. action end
   local t = type(a.char) == "string" and find_type(a.char)
   if not t then return false, "which character?" end
@@ -277,6 +353,10 @@ local function field_box(type_id, label, value, field, opts)
     return { kind = "number", label = label, value = value or 0, min = opts.min or 0, max = opts.max or 9999999, relative = opts.relative,
       tip = opts.tip, on_change = function(v) report(set(type_id, field, v)) end }
   end
+  if opts.dropdown then
+    return { kind = "choice", style = "dropdown", label = label, options = opts.dropdown, value = value or "", tip = opts.tip,
+      on_change = function(v) report(set(type_id, field, v)) end }
+  end
   return { kind = "textbox", label = label, value = value or "", suggestions = opts.suggestions, tip = opts.tip,
     on_change = function(v) report(set(type_id, field, v)) end }
 end
@@ -300,7 +380,7 @@ local function left_column(type_id, c, n)
     hp_part(type_id, c),
     { kind = "row",
       field_box(type_id, "xp", c.xp or 0, "xp", { relative = true, tip = n.next_xp and ("level " .. (n.level + 1) .. " at " .. fmt(n.next_xp)) or nil }),
-      field_box(type_id, "class", c.class or "", "class", { suggestions = CLASS_NAMES }) },
+      field_box(type_id, "class", c.class or "", "class", { dropdown = CLASS_NAMES }) },
     { kind = "text", text = n.next_xp and ("next level at " .. fmt(n.next_xp) .. " xp") or (n.level > 0 and "top level" or "no level (no class)"), style = "muted" },
     { kind = "text", text = c.follower and ("follower · share " .. fmt(c.share or 0.5)) or ("in the bank: " .. fmt(c.reserve or 0) .. " gp"), style = "muted" },
     { kind = "section", title = "defense and attacks" },
@@ -320,7 +400,9 @@ local function left_column(type_id, c, n)
   items[#items + 1] = { kind = "section", title = "attributes", description = "type the score: house rules (rerolls, swaps) are yours" }
   local row1, row2 = { kind = "row" }, { kind = "row" }
   for i, s in ipairs(STATS) do
-    local box = field_box(type_id, STAT_LABEL[s] .. " " .. signed(mod(stat(c, s))), stat(c, s), "stats." .. s, { min = 1, max = 30 })
+    local extra = stat(c, s) - base_stat(c, s)
+    local box = field_box(type_id, STAT_LABEL[s] .. " " .. signed(mod(stat(c, s))) .. (extra ~= 0 and (" (" .. stat(c, s) .. ")") or ""), base_stat(c, s), "stats." .. s,
+      { min = 1, max = 30, tip = extra ~= 0 and ("typed " .. base_stat(c, s) .. ", " .. signed(extra) .. " from skills") or nil })
     if i <= 3 then row1[#row1 + 1] = box else row2[#row2 + 1] = box end
   end
   items[#items + 1] = row1
@@ -387,19 +469,22 @@ local function day_count(serial)
   return (first and type(first.day) == "number" and type(serial) == "number") and (serial - first.day + 1) or nil
 end
 
--- the most days a character's calendar entries count ("Ana Day 3")
+-- the most days a character's calendar entries count (its "day")
 local function days_lived(names)
   local most = 0
   for _, day in ipairs(calendar()) do
-    local texts = {}
-    for _, v in ipairs(day.characters or {}) do texts[#texts + 1] = v end
-    for _, v in ipairs(day.followers or {}) do texts[#texts + 1] = v end
-    for _, v in ipairs(texts) do
-      local who, n = tostring(v):match("^(.-) Day (%d+)$")
-      if who then
+    local list = {}
+    for _, v in ipairs(day.characters or {}) do list[#list + 1] = v end
+    for _, v in ipairs(day.followers or {}) do list[#list + 1] = v end
+    for _, v in ipairs(list) do
+      local e = type(v) == "table" and v or nil
+      local who, n
+      if e then who, n = tostring(e.name or ""), tonumber(e.day)
+      else who, n = tostring(v):match("^(.-) Day (%d+)$"); n = tonumber(n) end
+      if who and n then
         for _, name in ipairs(names) do
           local first = (name or ""):match("^(%S+)")
-          if first and who:lower():sub(1, #first) == first:lower() then most = math.max(most, tonumber(n)) end
+          if first and who:lower():sub(1, #first) == first:lower() then most = math.max(most, n) end
         end
       end
     end
@@ -421,35 +506,158 @@ bury = function(type_id, cause, method)
   dm.status(name .. " goes to the grave", "info")
 end
 
+-- skills: a number added to one of these, or a note (ADV on Perception)
+local SKILL_TARGETS = { "Attack", "Melee", "Ranged", "DMG", "MEL DMG", "RNG DMG", "AC", "Casting", "STR", "DEX", "CON", "INT", "WIS", "CHA" }
+local skill_pick = nil
+local adding = nil -- adding a talent: { entry, option }
+local custom = nil -- adding a custom bonus: { name, bonus, add, to, what, on }
+local draw_sheet
+
+-- the targets, with one typed before that is not among them ("str")
+local function to_options(cur)
+  for _, t in ipairs(SKILL_TARGETS) do if cur and t:lower() == tostring(cur):lower() then return SKILL_TARGETS end end
+  if (cur or "") == "" then return SKILL_TARGETS end
+  local l = { cur }
+  for _, t in ipairs(SKILL_TARGETS) do l[#l + 1] = t end
+  return l
+end
+
+local function skill_line(s)
+  if type(s.add) == "number" then return signed(s.add) .. " to " .. (s.to or "?") end
+  local add = tostring(s.add or "")
+  return (add ~= "" and add or "a note") .. ((s.to or "") ~= "" and (" on " .. s.to) or "")
+end
+
+-- the picked skill's editor, pinned under the sheet: its name, then a bonus
+-- (a number to one of SKILL_TARGETS) or a note (what, and on what)
+-- adding a talent from the class's table: pick it, then which one if it is
+-- a choice ("+2 STR/DEX/CON"); it becomes skills that count
+local function talent_adder(type_id, c)
+  local list = class_talents(c.class)
+  local items = { { kind = "section", title = "add a talent", description = (c.class or "no class") .. "'s talents" } }
+  if #list == 0 then
+    items[#items + 1] = { kind = "text", text = "this class has no talent table: add a custom bonus", style = "muted" }
+  else
+    items[#items + 1] = { kind = "choice", style = "dropdown", label = "talent", options = list, value = adding.entry or "",
+      on_change = function(v) adding.entry = v; adding.option = nil; draw_sheet(type_id) end }
+  end
+  local opts = adding.entry and or_options(adding.entry)
+  if opts then
+    items[#items + 1] = { kind = "choice", label = "which one?", options = opts, value = adding.option or "",
+      on_change = function(v) adding.option = v; draw_sheet(type_id) end }
+  end
+  local picked = opts and adding.option or (not opts and adding.entry) or nil
+  items[#items + 1] = { kind = "row",
+    { kind = "button", label = "add it", style = "primary", enabled = picked ~= nil, tip = picked and nil or "pick a talent" .. (opts and " and which one" or ""),
+      on_click = function()
+        local l = {}
+        for _, x in ipairs(c.skills or {}) do l[#l + 1] = x end
+        for _, sk in ipairs(talent_skills(picked)) do l[#l + 1] = sk end
+        adding = nil
+        report(set(type_id, "skills", l))
+      end },
+    { kind = "button", label = "cancel", style = "quiet", on_click = function() adding = nil; draw_sheet(type_id) end } }
+  return items
+end
+
+-- a custom bonus (roleplay and the like): filled in, then added
+local function custom_adder(type_id, c)
+  local f = custom
+  local function redraw() draw_sheet(type_id) end
+  local items = {
+    { kind = "section", title = "add a custom bonus" },
+    { kind = "textbox", label = "name", value = f.name, on_change = function(v) f.name = v; redraw() end },
+    { kind = "choice", label = "it is", options = { "a bonus", "a note" }, value = f.bonus and "a bonus" or "a note",
+      on_change = function(v) f.bonus = v == "a bonus"; redraw() end },
+  }
+  if f.bonus then
+    items[#items + 1] = { kind = "row",
+      { kind = "number", label = "adds", value = f.add, min = -20, max = 20, on_change = function(v) f.add = v end },
+      { kind = "choice", style = "dropdown", label = "to", options = SKILL_TARGETS, value = f.to, on_change = function(v) f.to = v end } }
+  else
+    items[#items + 1] = { kind = "row",
+      { kind = "textbox", label = "what", value = f.what, placeholder = "ADV", on_change = function(v) f.what = v end },
+      { kind = "textbox", label = "on", value = f.on, placeholder = "Perception", on_change = function(v) f.on = v end } }
+  end
+  items[#items + 1] = { kind = "row",
+    { kind = "button", label = "add it", style = "primary", enabled = (f.name or "") ~= "", tip = (f.name or "") ~= "" and nil or "give it a name",
+      on_click = function()
+        local l = {}
+        for _, x in ipairs(c.skills or {}) do l[#l + 1] = x end
+        if f.bonus then l[#l + 1] = { name = f.name, add = f.add, to = f.to }
+        else l[#l + 1] = { name = f.name, add = f.what ~= "" and f.what or "note", to = f.on } end
+        custom = nil
+        report(set(type_id, "skills", l))
+      end },
+    { kind = "button", label = "cancel", style = "quiet", on_click = function() custom = nil; redraw() end } }
+  return items
+end
+
+local function skill_editor(type_id, c)
+  if adding then return talent_adder(type_id, c) end
+  if custom then return custom_adder(type_id, c) end
+  local skills = c.skills or {}
+  local s = skills[skill_pick or 0]
+  if not s or not editable(type_id) then return nil end
+  local i = skill_pick
+  local function save(field, v)
+    local l = {}
+    for j, x in ipairs(skills) do l[j] = { name = x.name, add = x.add, to = x.to } end
+    if field then l[i][field] = v end
+    report(set(type_id, "skills", l))
+  end
+  local bonus = type(s.add) == "number"
+  local items = {
+    { kind = "section", title = "skill: " .. (s.name ~= "" and s.name or "(no name)") },
+    { kind = "textbox", label = "name", value = s.name or "", on_change = function(v) save("name", v) end },
+    { kind = "choice", label = "it is", options = { "a bonus", "a note" }, value = bonus and "a bonus" or "a note", on_change = function(v)
+      local l = {}
+      for j, x in ipairs(skills) do l[j] = { name = x.name, add = x.add, to = x.to } end
+      if v == "a bonus" then l[i].add = 1; l[i].to = "Attack" else l[i].add = "ADV"; l[i].to = "" end
+      report(set(type_id, "skills", l))
+    end },
+  }
+  if bonus then
+    items[#items + 1] = { kind = "row",
+      { kind = "number", label = "adds", value = s.add, min = -20, max = 20, on_change = function(v) save("add", v) end },
+      { kind = "choice", style = "dropdown", label = "to", options = to_options(s.to), value = s.to or "", on_change = function(v) save("to", v) end } }
+  else
+    items[#items + 1] = { kind = "row",
+      { kind = "textbox", label = "what", value = tostring(s.add or ""), placeholder = "ADV", on_change = function(v) save("add", v) end },
+      { kind = "textbox", label = "on", value = s.to or "", placeholder = "Perception", on_change = function(v) save("to", v) end } }
+  end
+  items[#items + 1] = { kind = "row",
+    { kind = "button", label = "remove it", style = "danger", on_click = function()
+      local l = {}
+      for j, x in ipairs(skills) do if j ~= i then l[#l + 1] = x end end
+      skill_pick = nil
+      report(set(type_id, "skills", l))
+    end },
+    { kind = "button", label = "done", style = "quiet", on_click = function() skill_pick = nil; draw_sheet(type_id) end } }
+  return items
+end
+
 local function right_column(type_id, c, n)
   local can = editable(type_id)
-  local items = { { kind = "section", title = "skills and talents", description = "a number adds to: Melee, Ranged, Attack, AC, Casting, MEL DMG, RNG DMG. anything else is a note" } }
+  local items = { { kind = "section", title = "skills and talents", description = "bonuses count on the sheet (attacks, damage, AC, casting, stats); the rest are notes" } }
   local skills = c.skills or {}
   local function save_skills(list) report(set(type_id, "skills", list)) end
   local list = {}
   for i, s in ipairs(skills) do
-    local right = nil
-    if can then
-      right = { { kind = "button", label = "remove", style = "quiet", on_click = function()
-        local l = {}
-        for j, x in ipairs(skills) do if j ~= i then l[#l + 1] = x end end
-        save_skills(l)
-      end } }
-    end
-    local add = type(s.add) == "number" and signed(s.add) or tostring(s.add or "")
-    list[#list + 1] = { text = (s.name ~= "" and s.name or "(no name)"), sub = add .. (s.to ~= "" and (" to " .. s.to) or ""), right = right }
+    list[#list + 1] = { text = (s.name ~= "" and s.name or "(no name)"), sub = skill_line(s), active = skill_pick == i,
+      on_click = can and function() adding = nil; custom = nil; skill_pick = (skill_pick ~= i) and i or nil; draw_sheet(type_id) end or nil }
   end
   items[#items + 1] = { kind = "list", items = list, empty = "none" }
   if can then
-    items[#items + 1] = { kind = "textbox", placeholder = "add: name, what it adds, to what (Elf Racial, 1, Casting)", value = "",
-      on_change = function(v)
-        local name, add, to = v:match("^%s*(.-)%s*,%s*(.-)%s*,%s*(.-)%s*$")
-        if not name then dm.status("barrowmaze: type a skill as name, add, to (like Skill (1), 1, Casting)", "warning"); return end
-        local l = {}
-        for _, x in ipairs(skills) do l[#l + 1] = x end
-        l[#l + 1] = { name = name, add = tonumber(add) or add, to = to }
-        save_skills(l)
-      end }
+    items[#items + 1] = { kind = "row",
+      { kind = "button", label = "add a talent", style = "primary", on_click = function() skill_pick = nil; custom = nil; adding = {}; draw_sheet(type_id) end },
+      { kind = "button", label = "add a custom bonus", tip = "for roleplay and the like: a number to something, or a note", on_click = function()
+        skill_pick = nil
+        adding = nil
+        custom = { name = "", bonus = true, add = 1, to = "Attack", what = "", on = "" }
+        draw_sheet(type_id)
+      end } }
+    items[#items + 1] = { kind = "text", text = "click a skill to change it", style = "hint" }
   end
   if #n.notes > 0 then items[#items + 1] = { kind = "text", text = table.concat(n.notes, "\n"), style = "hint" } end
 
@@ -489,7 +697,7 @@ local function right_column(type_id, c, n)
   local bio = c.bio or {}
   local races = {}
   for _, r in ipairs(rules.races) do races[#races + 1] = r.name end
-  items[#items + 1] = { kind = "row", field_box(type_id, "race", bio.race, "bio.race", { suggestions = races }),
+  items[#items + 1] = { kind = "row", field_box(type_id, "race", bio.race, "bio.race", { dropdown = races }),
     field_box(type_id, "alignment", bio.alignment, "bio.alignment", { suggestions = { "Good", "Neutral", "Evil" } }) }
   items[#items + 1] = { kind = "row", field_box(type_id, "deity", bio.deity, "bio.deity"), field_box(type_id, "age", bio.age, "bio.age"),
     field_box(type_id, "height", bio.height, "bio.height") }
@@ -523,7 +731,7 @@ end
 -- one sheet window: clicking another character's pawn switches it (user)
 local sheet, sheet_type
 
-local function draw_sheet(type_id)
+draw_sheet = function(type_id)
   if not sheet or type_id ~= sheet_type then return end
   local c = character(type_id)
   if not c then sheet.hide(); return end
@@ -534,10 +742,12 @@ local function draw_sheet(type_id)
       { kind = "column", width = 290, table.unpack(left_column(type_id, c, n)) },
       { kind = "column", width = 290, table.unpack(right_column(type_id, c, n)) } },
   }
+  sheet.footer(skill_editor(type_id, c))
 end
 
 local function open_sheet(type_id)
   sheet = sheet or dm.panel { id = "sheet", title = "character", width = 620 }
+  if type_id ~= sheet_type then skill_pick = nil; adding = nil; custom = nil end
   sheet_type = type_id
   draw_sheet(type_id)
   sheet.show()
@@ -636,7 +846,8 @@ local function apply_import()
   end
   dm.campaign.edit("import the Barrowmaze workbook", function(d)
     d.characters = d.characters or {}
-    for id, c in pairs(chars) do d.characters[id] = c end
+    for id, c in pairs(chars) do d.characters[id] = c; scores_apart(c) end
+    d.stats_apart = true
     d.group_pot = (data.bank or {}).group_pot or d.group_pot
     d.found = data.found
     d.loot_log = data.loot_log
@@ -656,7 +867,8 @@ local open_part -- the bank, calendar, loot log or grave (below)
 local function draw_import()
   if not import_panel then return end
   local hub = { kind = "row",
-    { kind = "button", label = "bank", on_click = function() open_part("bank") end },
+    { kind = "button", label = "sell loot", on_click = function() open_part("bank") end },
+    { kind = "button", label = "spending", on_click = function() open_part("spending") end },
     { kind = "button", label = "calendar", on_click = function() open_part("calendar") end },
     { kind = "button", label = "loot log", on_click = function() open_part("log") end },
     { kind = "button", label = "grave", on_click = function() open_part("grave") end },
@@ -718,7 +930,9 @@ end
 
 -- the loot is everyone's loot group. followers take share / (their shares +
 -- the player shares) of it each, as XP; the rest is split between the player
--- characters at the table. XP = min(earned + reserve, earned + frivolous)
+-- characters at the table, into their banks and as XP (the workbook's XP is
+-- earned + frivolous spending, at most earned + bank: spending is its own
+-- panel now, so selling gives the earned part and spending the rest)
 local function bank_numbers()
   local d = dm.campaign.data()
   local b = { players = d.player_shares or 3, loot = 0, found = {}, pcs = {}, followers = {}, pot = d.group_pot or 0, ids = {} }
@@ -747,12 +961,10 @@ local function bank_numbers()
         xp = whole > 0 and round(b.loot * (c.share or 0.5) / whole) or 0 }
     else
       local here = c.present ~= false
-      local p = { id = m.id, name = m.name, present = here, reserve = c.reserve or 0,
-        spent = c.spent or 0, frivolous = c.frivolous or 0, to_group = c.to_group or 0 }
+      local p = { id = m.id, name = m.name, present = here, reserve = c.reserve or 0 }
       p.earned = (here and present > 0) and round(b.revenue / present) or 0
-      p.xp = math.min(p.earned + p.reserve, p.earned + p.frivolous)
-      p.kept = p.earned - p.spent - p.frivolous - p.to_group
-      p.total = p.kept + p.reserve
+      p.xp = p.earned
+      p.total = p.reserve + p.earned
       b.pcs[#b.pcs + 1] = p
     end
   end
@@ -765,21 +977,17 @@ local function bank()
   local before = {}
   for _, m in ipairs(party()) do before[m.id] = level_of(m.c) end
   local today, day = dm.today(), current_day()
-  local taken = inv.take_group(b.ids, "loot", "bank the session: the loot is sold") or {}
-  local to_group = 0
-  for _, p in ipairs(b.pcs) do to_group = to_group + p.to_group end
-  dm.campaign.edit("bank the session (" .. fmt(b.loot) .. " gp of loot)", function(d)
+  local taken = inv.take_group(b.ids, "loot", "sell the loot: out of everyone's things") or {}
+  dm.campaign.edit("sell the loot (" .. fmt(b.loot) .. " gp)", function(d)
     for _, p in ipairs(b.pcs) do
       local c = d.characters[p.id]
       c.reserve = p.total
       c.xp = (c.xp or 0) + p.xp
-      c.spent, c.frivolous, c.to_group = nil, nil, nil
     end
     for _, f in ipairs(b.followers) do
       local c = d.characters[f.id]
       c.xp = (c.xp or 0) + f.xp
     end
-    d.group_pot = (d.group_pot or 0) + to_group
     d.loot_log = d.loot_log or {}
     for _, t in ipairs(taken) do
       d.loot_log[#d.loot_log + 1] = { date = today, day = day, name = (t.qty ~= 1 and (fmt(t.qty) .. " x ") or "") .. t.name,
@@ -790,7 +998,7 @@ local function bank()
   for _, m in ipairs(party()) do
     if level_of(m.c) > (before[m.id] or 0) then up[#up + 1] = m.name end
   end
-  dm.status("banked " .. fmt(b.loot) .. " gp of loot" .. (#up > 0 and (". leveled up: " .. table.concat(up, ", ") .. "!") or ""), "success")
+  dm.status("sold " .. fmt(b.loot) .. " gp of loot" .. (#up > 0 and (". leveled up: " .. table.concat(up, ", ") .. "!") or ""), "success")
 end
 
 local panels = {}
@@ -800,7 +1008,7 @@ local function draw_bank()
   if not p then return end
   local b = bank_numbers()
   local is_dm = dm.is_dm()
-  local items = { { kind = "section", title = "found loot", description = "everyone's loot: sold when the DM banks" } }
+  local items = { { kind = "section", title = "found loot", description = "everyone's loot: the DM sells it all at once" } }
   local found = {}
   for _, f in ipairs(b.found) do
     found[#found + 1] = { text = (f.qty ~= 1 and (fmt(f.qty) .. " x ") or "") .. f.name, sub = f.who .. " · " .. fmt(f.weight) .. " lb · " .. fmt(f.cost) .. " gp" }
@@ -825,38 +1033,101 @@ local function draw_bank()
   items[#items + 1] = { kind = "list", items = fl, empty = "no followers" }
   items[#items + 1] = { kind = "text", text = "followers take " .. fmt(round(b.merc_share)) .. " gp (as XP) · the rest is " .. fmt(round(b.revenue)) .. " gp", style = "muted" }
 
-  items[#items + 1] = { kind = "section", title = "player characters", description = "XP = earned + frivolous spending, at most earned + reserve" }
+  items[#items + 1] = { kind = "section", title = "player characters", description = "each one at the table gets an even part, in their bank and as XP" }
   for _, pc in ipairs(b.pcs) do
-    local can = editable(pc.id)
-    local row = { kind = "row" }
+    local right = nil
     if is_dm then
-      row[#row + 1] = { kind = "toggle", label = "here", value = pc.present, tip = "at the table this session: shares the loot",
-        on_change = function(v) report(set(pc.id, "present", v)) end }
+      right = { { kind = "toggle", label = "here", value = pc.present, tip = "at the table this session: shares the loot",
+        on_change = function(v) report(set(pc.id, "present", v)) end } }
     end
-    for _, f in ipairs({ { "spent", "spent" }, { "frivolous", "frivolous" }, { "to_group", "to group" } }) do
-      if can then
-        row[#row + 1] = { kind = "number", label = f[2], value = pc[f[1]], min = 0, max = 99999999, relative = true,
-          on_change = function(v) report(set(pc.id, f[1], v)) end }
-      else
-        row[#row + 1] = { kind = "text", text = f[2] .. " " .. fmt(pc[f[1]]) }
+    items[#items + 1] = { kind = "list", items = { { text = pc.name .. (pc.present and "" or " (away)"),
+      sub = "earns " .. fmt(pc.earned) .. " gp and " .. fmt(pc.xp) .. " xp · bank " .. fmt(pc.reserve) .. " → " .. fmt(pc.total), right = right } } }
+  end
+  if is_dm then
+    items[#items + 1] = { kind = "divider" }
+    items[#items + 1] = { kind = "button", label = "sell the loot", style = "primary", enabled = b.loot > 0, on_click = bank }
+    items[#items + 1] = { kind = "text", text = "the loot goes into the loot log; banks and XP go up. undo takes it back (two steps)", style = "hint" }
+  end
+  p.set(items)
+end
+
+-- ---- spending: a character's own bank, any time (user: not tied to
+-- selling loot). frivolous spending is XP, gp for gp; to group goes in the
+-- pot ----
+
+local SPEND_KINDS = { "spent", "frivolous", "to group" }
+local spend_forms = {} -- type id -> { gp, kind }
+
+spend = function(type_id, gp, kind, who)
+  local c = character(type_id)
+  if not c or c.follower then return false, "only a player character has a bank" end
+  if type(gp) ~= "number" or gp <= 0 then return false, "spend some gold" end
+  local ok_kind = false
+  for _, k in ipairs(SPEND_KINDS) do if k == kind then ok_kind = true end end
+  if not ok_kind then return false, "spent, frivolous or to group" end
+  local bank = c.reserve or 0
+  if gp > bank then return false, name_of(type_id) .. " has " .. fmt(bank) .. " gp in the bank" end
+  local name = name_of(type_id)
+  local step = (who and (who .. ": ") or "") .. (kind == "to group" and (name .. " puts " .. fmt(gp) .. " gp in the group pot")
+    or kind == "frivolous" and (name .. " spends " .. fmt(gp) .. " gp frivolously (+" .. fmt(gp) .. " xp)")
+    or (name .. " spends " .. fmt(gp) .. " gp"))
+  local before = level_of(c)
+  local today, day = dm.today(), current_day()
+  dm.campaign.edit(step, function(d)
+    local x = d.characters[type_id]
+    x.reserve = (x.reserve or 0) - gp
+    if kind == "frivolous" then x.xp = (x.xp or 0) + gp end
+    if kind == "to group" then d.group_pot = (d.group_pot or 0) + gp end
+    d.spending_log = d.spending_log or {}
+    d.spending_log[#d.spending_log + 1] = { who = name, kind = kind, gp = gp, date = today, day = day }
+    while #d.spending_log > 300 do table.remove(d.spending_log, 1) end
+  end)
+  if level_of(character(type_id)) > before then dm.status(name .. " leveled up!", "success") end
+  return true
+end
+
+local function draw_spending()
+  local p = panels.spending
+  if not p then return end
+  local d = dm.campaign.data()
+  local is_dm = dm.is_dm()
+  local items = { { kind = "text", text = "group pot: " .. fmt(d.group_pot or 0) .. " gp", style = "strong" } }
+  if is_dm then
+    items[#items + 1] = { kind = "number", label = "group pot", value = d.group_pot or 0, min = 0, max = 99999999, relative = true,
+      on_change = function(v) dm.campaign.edit("group pot " .. fmt(v), function(x) x.group_pot = v end) end }
+  end
+  for _, m in ipairs(party()) do
+    if not m.c.follower then
+      local f = spend_forms[m.id] or { gp = 0, kind = "spent" }
+      spend_forms[m.id] = f
+      local lv, nxt = level_of(m.c)
+      local to_next = nxt and (" · " .. fmt(nxt - (m.c.xp or 0)) .. " xp to level " .. (lv + 1)) or ""
+      items[#items + 1] = { kind = "section", title = m.name .. (lv > 0 and (" (" .. lv .. ")") or ""),
+        description = "bank " .. fmt(m.c.reserve or 0) .. " gp · " .. fmt(m.c.xp or 0) .. " xp" .. to_next }
+      if editable(m.id) then
+        items[#items + 1] = { kind = "row",
+          { kind = "number", label = "gp", value = f.gp, min = 0, max = 99999999, on_change = function(v) f.gp = v end },
+          { kind = "choice", options = SPEND_KINDS, value = f.kind, on_change = function(v) f.kind = v; draw_spending() end },
+          { kind = "button", label = "spend", style = "primary", on_click = function()
+            local ok, why
+            if is_dm then ok, why = spend(m.id, f.gp, f.kind)
+            else ok = dm.send("spend", { char = m.id, gp = f.gp, kind = f.kind }); why = ok and nil or "not joined" end
+            report(ok, why)
+            if ok then f.gp = 0 end
+          end } }
       end
     end
-    items[#items + 1] = { kind = "text", text = pc.name .. (pc.present and "" or " (away)"), style = "strong" }
-    items[#items + 1] = row
-    items[#items + 1] = { kind = "text", text = "earns " .. fmt(pc.earned) .. " · bank " .. fmt(pc.reserve) .. " · +" .. fmt(pc.xp) .. " xp · keeps "
-      .. fmt(pc.kept) .. " · bank after " .. fmt(pc.total), style = pc.total < 0 and "warning" or "muted" }
   end
-
-  items[#items + 1] = { kind = "section", title = "group pot" }
-  if is_dm then
-    items[#items + 1] = { kind = "number", label = "gp", value = b.pot, min = 0, max = 99999999, relative = true,
-      on_change = function(v) dm.campaign.edit("group pot " .. fmt(v), function(d) d.group_pot = v end) end }
-    items[#items + 1] = { kind = "divider" }
-    items[#items + 1] = { kind = "button", label = "bank the session", style = "primary", on_click = bank }
-    items[#items + 1] = { kind = "text", text = "XP and banks change, spending clears, to group goes in the pot, the loot is sold into the loot log. undo takes it back (two steps)", style = "hint" }
-  else
-    items[#items + 1] = { kind = "text", text = fmt(b.pot) .. " gp" }
+  items[#items + 1] = { kind = "text", text = "frivolous spending is XP, gp for gp; to group goes in the pot", style = "hint" }
+  local log = d.spending_log or {}
+  local list = {}
+  for i = #log, math.max(1, #log - 29), -1 do
+    local e = log[i]
+    list[#list + 1] = { text = e.who .. ": " .. fmt(e.gp) .. " gp " .. (e.kind == "to group" and "to the pot" or e.kind),
+      sub = (e.day and date_of(e.day) or e.date or "") }
   end
+  items[#items + 1] = { kind = "section", title = "spent lately" }
+  items[#items + 1] = { kind = "list", items = list, empty = "nothing yet" }
   p.set(items)
 end
 
@@ -903,16 +1174,32 @@ local function draw_grave()
     { kind = "text", text = "the DM sends a character here from its sheet", style = "hint" } }
 end
 
--- "Ana Day 3" goes on to Day 4; "Bo Died" does not go on
-local function next_entry(s)
-  local who, n = tostring(s):match("^(.-) Day (%d+)$")
-  if who then return who .. " Day " .. (tonumber(n) + 1) end
-  if tostring(s):match("[Dd]ied$") then return nil end
-  return s
+-- a calendar entry: { name, day } ("Ana", day 3), { name, died = true }, or
+-- { name } (anything else). older data kept them as text ("Ana Day 3")
+local function entry_of(v)
+  if type(v) == "table" then return { name = tostring(v.name or ""), day = tonumber(v.day), died = v.died == true or nil } end
+  local s = tostring(v or "")
+  local who, n = s:match("^(.-) Day (%d+)$")
+  if who then return { name = who, day = tonumber(n) } end
+  local dead = s:match("^(.-) [Dd]ied$")
+  if dead then return { name = dead, died = true } end
+  return { name = s }
+end
+local function entries(list)
+  local out = {}
+  for _, v in ipairs(list or {}) do out[#out + 1] = entry_of(v) end
+  return out
+end
+-- the next day's entry: a day on; the dead do not go on
+local function next_entry(e)
+  if e.died then return nil end
+  return { name = e.name, day = e.day and (e.day + 1) or nil }
 end
 
-local cal_pick, cal_all = nil, false
+local cal_pick, cal_month = nil, nil
+local cal_future = nil -- a date after the last day, picked to plan it
 local cal_start = ""
+local cal_add = { characters = "", followers = "" }
 
 -- the DM ends the day being played (the one after the latest): it is made,
 -- if it is not there yet, with everyone's entries one day on
@@ -926,16 +1213,13 @@ local function end_day()
     if not prev then return end
     nxt = { day = prev.day + 1, lodging = prev.lodging or "", characters = {}, followers = {}, notes = {} }
   end
-  -- carried over where the day has none of its own
-  local chars, followers = nil, nil
-  if prev and #(nxt.characters or {}) == 0 then
-    chars = {}
-    for _, v in ipairs(prev.characters or {}) do chars[#chars + 1] = next_entry(v) end
+  local function carried(field)
+    if not prev or #(nxt[field] or {}) > 0 then return nil end
+    local out = {}
+    for _, e in ipairs(entries(prev[field])) do out[#out + 1] = next_entry(e) end
+    return out
   end
-  if prev and #(nxt.followers or {}) == 0 then
-    followers = {}
-    for _, v in ipairs(prev.followers or {}) do followers[#followers + 1] = next_entry(v) end
-  end
+  local chars, followers = carried("characters"), carried("followers")
   dm.campaign.edit(date_of(nxt.day) .. " ends", function(d)
     d.calendar = d.calendar or {}
     if made then d.calendar[#d.calendar + 1] = nxt end
@@ -944,8 +1228,117 @@ local function end_day()
     if followers then day.followers = followers end
     if (day.lodging or "") == "" and prev then day.lodging = prev.lodging end
     day.ended = true
+    -- the day after is the one played now: made if not there, everyone on it
+    local following = d.calendar[at + 2]
+    if not following then
+      following = { day = day.day + 1, ended = false, lodging = day.lodging or "", characters = {}, followers = {}, notes = {} }
+      d.calendar[at + 2] = following
+    end
+    for _, field in ipairs({ "characters", "followers" }) do
+      if #(following[field] or {}) == 0 then
+        following[field] = {}
+        for _, e in ipairs(entries(day[field])) do following[field][#following[field] + 1] = next_entry(e) end
+      end
+    end
   end)
   cal_pick = nil
+end
+
+-- a date number's year, month and day of the month
+local function ymd(serial)
+  local z = serial - 25569 + 719468
+  local era = idiv((z >= 0 and z or z - 146096), 146097)
+  local doe = z - era * 146097
+  local yoe = idiv((doe - idiv(doe, 1460) + idiv(doe, 36524) - idiv(doe, 146096)), 365)
+  local doy = doe - (365 * yoe + idiv(yoe, 4) - idiv(yoe, 100))
+  local mp = idiv((5 * doy + 2), 153)
+  local d = doy - idiv((153 * mp + 2), 5) + 1
+  local m = mp < 10 and mp + 3 or mp - 9
+  return yoe + era * 400 + (m <= 2 and 1 or 0), m, d
+end
+-- a year, month and day as a date number
+local function serial_ymd(y, m, d)
+  y = m <= 2 and y - 1 or y
+  local mm = m <= 2 and m + 9 or m - 3
+  local era = idiv(y, 400)
+  local yoe = y - era * 400
+  local doy = idiv((153 * mm + 2), 5) + d - 1
+  local doe = yoe * 365 + idiv(yoe, 4) - idiv(yoe, 100) + doy
+  return era * 146097 + doe - 719468 + 25569
+end
+local MONTH_NAMES = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+
+-- the day's details, pinned under the month: lodging, characters and
+-- followers one per row (name, then its day), notes
+local function day_footer(day, idx, is_dm)
+  local items = {}
+  local function edit_day(step, fn)
+    dm.campaign.edit(date_of(day.day) .. ": " .. step, function(d) fn(d.calendar[idx]) end)
+  end
+  items[#items + 1] = { kind = "section", title = date_of(day.day), description = "day " .. tostring(day_count(day.day)) .. (day.ended and ", ended" or "") }
+  if is_dm then
+    items[#items + 1] = { kind = "row",
+      { kind = "textbox", label = "lodging", value = day.lodging or "", tip = "the days after that had the same lodging (or none) change too",
+        on_change = function(v)
+          local old = day.lodging or ""
+          dm.campaign.edit(date_of(day.day) .. ": lodging " .. v, function(d)
+            d.calendar[idx].lodging = v
+            for k = idx + 1, #d.calendar do
+              local l = d.calendar[k].lodging or ""
+              if l ~= old and l ~= "" then break end
+              d.calendar[k].lodging = v
+            end
+          end)
+        end },
+      { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) edit_day(v and "ended" or "not ended", function(x) x.ended = v end) end } }
+  elseif (day.lodging or "") ~= "" then
+    items[#items + 1] = { kind = "text", text = "lodging " .. day.lodging, style = "muted" }
+  end
+  local function people(field, label)
+    local list = entries(day[field])
+    local function save(step, l) edit_day(step, function(x) x[field] = l end) end
+    local function copy() local l = {}; for i, e in ipairs(list) do l[i] = { name = e.name, day = e.day, died = e.died } end; return l end
+    local rows = {}
+    for i, e in ipairs(list) do
+      local right = nil
+      if is_dm then
+        right = {
+          { kind = "number", value = e.day or 0, min = 0, max = 99999, tip = "their day (0: none)", on_change = function(v)
+            local l = copy(); l[i].day = v > 0 and v or nil; save(e.name .. " day " .. v, l) end },
+          { kind = "toggle", label = "died", value = e.died == true, on_change = function(v)
+            local l = copy(); l[i].died = v or nil; save(e.name .. (v and " died" or " lives"), l) end },
+          { kind = "button", label = "remove", style = "quiet", on_click = function()
+            local l = copy(); table.remove(l, i); save("remove " .. e.name, l) end },
+        }
+      end
+      rows[#rows + 1] = { text = e.name, sub = e.died and "died" or (e.day and ("day " .. e.day) or nil), right = right }
+    end
+    items[#items + 1] = { kind = "text", text = label, style = "muted" }
+    items[#items + 1] = { kind = "list", items = rows, empty = "nobody" }
+    if is_dm then
+      items[#items + 1] = { kind = "textbox", placeholder = "add one: their name", value = "", on_change = function(v)
+        v = v:match("^%s*(.-)%s*$")
+        if v == "" then return end
+        local l = copy(); l[#l + 1] = { name = v, day = 1 }; save("add " .. v, l)
+      end }
+    end
+  end
+  people("characters", "characters")
+  people("followers", "followers")
+  local notes = {}
+  for j, n in ipairs(day.notes or {}) do
+    notes[#notes + 1] = { text = n, right = is_dm and { { kind = "button", label = "remove", style = "quiet", on_click = function()
+      edit_day("remove a note", function(x) table.remove(x.notes, j) end) end } } or nil }
+  end
+  items[#items + 1] = { kind = "text", text = "notes", style = "muted" }
+  items[#items + 1] = { kind = "list", items = notes, empty = "no notes" }
+  if is_dm then
+    items[#items + 1] = { kind = "textbox", placeholder = "add a note", value = "", on_change = function(v)
+      v = v:match("^%s*(.-)%s*$")
+      if v ~= "" then edit_day("note", function(x) x.notes = x.notes or {}; x.notes[#x.notes + 1] = v end) end
+    end }
+  end
+  return items
 end
 
 local function draw_calendar()
@@ -971,6 +1364,7 @@ local function draw_calendar()
       items[#items + 1] = { kind = "text", text = "no days yet", style = "muted" }
     end
     p.set(items)
+    p.footer(nil)
     return
   end
   items[#items + 1] = { kind = "text", text = at and ("latest day: " .. date_of(days[at].day) .. " (day " .. day_count(days[at].day) .. ")") or "no day has ended yet", style = "strong" }
@@ -978,62 +1372,76 @@ local function draw_calendar()
     local playing = days[(at or 0) + 1]
     local label = playing and date_of(playing.day) or (days[at] and date_of(days[at].day + 1))
     items[#items + 1] = { kind = "button", label = "end " .. label, style = "primary",
-      tip = "the day being played ends: everyone's day count goes on one (Ana Day 3 is Day 4)", on_click = end_day }
+      tip = "the day being played ends: everyone's day goes on one", on_click = end_day }
   end
-  local list = {}
-  local first = cal_all and 1 or math.max(1, #days - 13)
-  for i = #days, first, -1 do
-    local day = days[i]
-    local notes = day.notes or {}
-    local state = day.ended and "" or ((i == (at or 0) + 1) and " · now" or " · ahead")
-    list[#list + 1] = { text = date_of(day.day) .. " · day " .. tostring(day_count(day.day)) .. state,
-      sub = (#notes > 0 and notes[1] or "") .. (#notes > 1 and (" (+" .. (#notes - 1) .. ")") or ""), active = i == cal_pick,
-      dim = not day.ended and i ~= (at or 0) + 1, on_click = function() cal_pick = i; draw_calendar() end }
+  -- the month: the picked day's, until another is shown
+  local by_serial = {}
+  for i, day in ipairs(days) do if type(day.day) == "number" then by_serial[day.day] = i end end
+  local y, m = ymd(days[cal_pick].day)
+  if cal_month then y, m = cal_month[1], cal_month[2] end
+  local first = serial_ymd(y, m, 1)
+  local function shift(k)
+    local mm2, yy2 = m + k, y
+    if mm2 < 1 then mm2, yy2 = 12, y - 1 elseif mm2 > 12 then mm2, yy2 = 1, y + 1 end
+    cal_month = { yy2, mm2 }
+    draw_calendar()
   end
-  items[#items + 1] = { kind = "list", items = list, empty = "no days yet" }
-  if first > 1 then items[#items + 1] = { kind = "button", label = "show all " .. #days .. " days", style = "quiet", on_click = function() cal_all = true; draw_calendar() end } end
-
-  local day = days[cal_pick]
-  if day then
-    local idx = cal_pick
-    local function edit_day(step, fn)
-      dm.campaign.edit(date_of(day.day) .. ": " .. step, function(d) fn(d.calendar[idx]) end)
+  items[#items + 1] = { kind = "row",
+    { kind = "button", label = "<", style = "quiet", tip = "the month before", on_click = function() shift(-1) end },
+    { kind = "text", text = MONTH_NAMES[m], style = "strong" },
+    { kind = "button", label = ">", style = "quiet", tip = "the month after", on_click = function() shift(1) end } }
+  local cells = {}
+  local weekday = (first + 6) % 7 -- 0: Sunday
+  for _ = 1, weekday do cells[#cells + 1] = { text = "" } end
+  local s = first
+  while true do
+    local yy, mm, dd = ymd(s)
+    if mm ~= m then break end
+    local i = by_serial[s]
+    local day = i and days[i]
+    local sub, dim = nil, true
+    if day then
+      dim = false
+      local n = #(day.notes or {})
+      if not day.ended then sub = (i == (at or 0) + 1) and "now" or "ahead"; dim = i ~= (at or 0) + 1
+      elseif n > 0 then sub = n .. (n == 1 and " note" or " notes") end
     end
-    items[#items + 1] = { kind = "section", title = date_of(day.day), description = "day " .. tostring(day_count(day.day)) .. (day.ended and ", ended" or "") }
+    local later = not i and s > days[#days].day
+    local here = s
+    local click = nil
+    if i then click = function() cal_pick = i; cal_future = nil; cal_month = { y, m }; draw_calendar() end
+    elseif later then click = function() cal_future = here; cal_month = { y, m }; draw_calendar() end end
+    cells[#cells + 1] = { text = tostring(dd), sub = sub, active = (cal_future == nil and i ~= nil and i == cal_pick) or (cal_future ~= nil and cal_future == s), dim = dim,
+      tip = day and (date_of(s) .. (day.notes and day.notes[1] and (": " .. day.notes[1]) or "")) or (later and (date_of(s) .. ": not reached yet") or nil),
+      on_click = click }
+    s = s + 1
+  end
+  items[#items + 1] = { kind = "grid", columns = 7, headers = WEEKDAYS, items = cells }
+  p.set(items)
+  if cal_future and cal_future > days[#days].day then
+    local target = cal_future
+    local foot = { { kind = "section", title = date_of(target), description = "day " .. day_count(target) .. ", not reached yet" } }
     if is_dm then
-      items[#items + 1] = { kind = "row",
-        { kind = "textbox", label = "lodging", value = day.lodging or "", on_change = function(v) edit_day("lodging " .. v, function(x) x.lodging = v end) end },
-        { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) edit_day(v and "ended" or "not ended", function(x) x.ended = v end) end } }
-    elseif (day.lodging or "") ~= "" then
-      items[#items + 1] = { kind = "text", text = "lodging " .. day.lodging, style = "muted" }
-    end
-    local function list_box(label, field, tip)
-      if is_dm then
-        items[#items + 1] = { kind = "textbox", label = label, value = table.concat(day[field] or {}, ", "), tip = tip, on_change = function(v)
-          local l = {}
-          for part in v:gmatch("[^,]+") do part = part:match("^%s*(.-)%s*$"); if part ~= "" then l[#l + 1] = part end end
-          edit_day(label, function(x) x[field] = l end)
-        end }
-      elseif #(day[field] or {}) > 0 then
-        items[#items + 1] = { kind = "text", text = label .. ": " .. table.concat(day[field], ", ") }
-      end
-    end
-    list_box("characters", "characters", "Ana Day 3, Bo Died (comma between them)")
-    list_box("followers", "followers", "Cy Day 2 (comma between them)")
-    local notes = {}
-    for j, n in ipairs(day.notes or {}) do
-      notes[#notes + 1] = { text = n, right = is_dm and { { kind = "button", label = "remove", style = "quiet", on_click = function()
-        edit_day("remove a note", function(x) table.remove(x.notes, j) end) end } } or nil }
-    end
-    items[#items + 1] = { kind = "list", items = notes, empty = "no notes" }
-    if is_dm then
-      items[#items + 1] = { kind = "textbox", placeholder = "add a note", value = "", on_change = function(v)
+      foot[#foot + 1] = { kind = "textbox", placeholder = "add a note (plans it: the days up to it are made)", value = "", on_change = function(v)
         v = v:match("^%s*(.-)%s*$")
-        if v ~= "" then edit_day("note", function(x) x.notes = x.notes or {}; x.notes[#x.notes + 1] = v end) end
+        if v == "" then return end
+        dm.campaign.edit(date_of(target) .. ": note", function(d)
+          local last = d.calendar[#d.calendar]
+          for serial = last.day + 1, target do
+            d.calendar[#d.calendar + 1] = { day = serial, ended = false, lodging = last.lodging or "", characters = {}, followers = {}, notes = {} }
+          end
+          local t = d.calendar[#d.calendar]
+          t.notes[#t.notes + 1] = v
+        end)
+        cal_future = nil
+        cal_pick = #calendar()
       end }
     end
+    p.footer(foot)
+    return
   end
-  p.set(items)
+  cal_future = nil
+  p.footer(days[cal_pick] and day_footer(days[cal_pick], cal_pick, is_dm) or nil)
 end
 
 
@@ -1107,15 +1515,22 @@ end
 
 -- an applicant's talents from its 2d6 sums and its class's table (a class
 -- with none, like Choose, shows the sums); other races' ability first
+
 talents_of = function(a)
   local tab = rules.talents[a.class]
   local out = {}
   if a.race ~= "Human" and a.race ~= "Half-Elf" and RACIAL[a.race] then out[#out + 1] = "Racial: " .. RACIAL[a.race] end
   local function one(n) return tab and (tab[tostring(n)] or "?") or ("talent roll " .. n) end
   for _, t in ipairs(a.talent_rolls or {}) do
-    if t.alt and t.pick == "A" then out[#out + 1] = one(t.sum)
-    elseif t.alt and t.pick == "B" then out[#out + 1] = one(t.alt)
-    else out[#out + 1] = one(t.sum) .. (t.alt and (" OR " .. one(t.alt)) or "") end
+    local text
+    if t.alt and t.pick == "A" then text = one(t.sum)
+    elseif t.alt and t.pick == "B" then text = one(t.alt)
+    elseif t.alt then text = one(t.sum) .. " OR " .. one(t.alt)
+    else text = one(t.sum) end
+    -- an entry that is a choice itself ("+2 INT or +1 spellcasting checks")
+    local opts = (not t.alt or t.pick) and tab and or_options(text) or nil
+    if opts and t.option and opts[t.option] then text = opts[t.option] end
+    out[#out + 1] = text
   end
   return out
 end
@@ -1124,8 +1539,14 @@ end
 -- "A OR B" talent (user)
 local function undecided(a)
   if a.class == "Choose" then return "pick their class first" end
+  local tab = rules.talents[a.class]
   for _, t in ipairs(a.talent_rolls or {}) do
     if t.alt and t.pick ~= "A" and t.pick ~= "B" then return "pick their talents first (A or B)" end
+  end
+  for _, t in ipairs(a.talent_rolls or {}) do
+    local text = tab and ((t.pick == "B") and tab[tostring(t.alt)] or tab[tostring(t.sum)])
+    local opts = text and or_options(text)
+    if opts and not (t.option and opts[t.option]) then return "pick their talents first (one of an \"or\")" end
   end
   return nil
 end
@@ -1302,10 +1723,30 @@ local function pick_talent(index, k, pick, who)
   dm.campaign.edit((who and (who .. ": ") or "") .. "the guild hall: " .. (a.name or "?") .. " takes talent " .. pick, function(d)
     local x = d.guild.applicants[index]
     x.talent_rolls[k].pick = pick
+    x.talent_rolls[k].option = nil
     x.talents = talents_of(x)
   end)
   return true
 end
+
+-- a talent entry that is a choice itself: which option
+local function pick_option(index, k, option, who)
+  local a = ((dm.campaign.data().guild or {}).applicants or {})[index]
+  local t = a and (a.talent_rolls or {})[k]
+  local tab = a and rules.talents[a.class]
+  if not t or not tab then return false, "that talent has no choice" end
+  if t.alt and t.pick ~= "A" and t.pick ~= "B" then return false, "pick A or B first" end
+  local text = (t.pick == "B") and tab[tostring(t.alt)] or tab[tostring(t.sum)]
+  local opts = text and or_options(text)
+  if not opts or type(option) ~= "number" or not opts[option] then return false, "that talent has no such choice" end
+  dm.campaign.edit((who and (who .. ": ") or "") .. "the guild hall: " .. (a.name or "?") .. " takes " .. opts[option], function(d)
+    local x = d.guild.applicants[index]
+    x.talent_rolls[k].option = option
+    x.talents = talents_of(x)
+  end)
+  return true
+end
+
 
 -- a hire: a pawn type of its own (a Player hero) and a follower's character
 local function hire(index, who)
@@ -1328,7 +1769,9 @@ local function hire(index, who)
   local id, why = dm.campaign.add_pawn_type { name = name, side = "Player", hero = true }
   if not id then return false, why end
   local skills = {}
-  for _, t in ipairs(a.talents or {}) do skills[#skills + 1] = { name = t, add = "", to = "" } end
+  for _, t in ipairs(a.talents or {}) do
+    for _, sk in ipairs(talent_skills(t)) do skills[#skills + 1] = sk end
+  end
   dm.campaign.edit((who and (who .. ": ") or "") .. "hire " .. name, function(d)
     d.characters = d.characters or {}
     d.characters[id] = { class = a.class, xp = xp, hp = hp, max_hp = hp, follower = true, share = 0.5, stats = stats, skills = skills, spells = {},
@@ -1362,8 +1805,9 @@ local function draw_guild()
       if op == "class" then return choose_class(a.index, a.class) end
       if op == "swap" then return swap_stats(a.index, a.a, a.b) end
       if op == "talent" then return pick_talent(a.index, a.k, a.pick) end
+      if op == "option" then return pick_option(a.index, a.k, a.option) end
     end
-    if dm.send("guild", { op = op, gold = a.gold, index = a.index, name = a.name, class = a.class, a = a.a, b = a.b, k = a.k, pick = a.pick }) then return true end
+    if dm.send("guild", { op = op, gold = a.gold, index = a.index, name = a.name, class = a.class, a = a.a, b = a.b, k = a.k, pick = a.pick, option = a.option }) then return true end
     return false, "not joined"
   end
   local items = {
@@ -1434,14 +1878,25 @@ local function draw_guild()
         local roll = (a.talent_rolls or {})[k]
         local right = nil
         local text = t
+        local settled = roll and (not roll.alt or roll.pick == "A" or roll.pick == "B")
         if roll and roll.alt and tab then
           -- "A OR B": chips to pick one; the full text of both stays readable
           text = "A: " .. (tab[tostring(roll.sum)] or "?") .. "   B: " .. (tab[tostring(roll.alt)] or "?")
-          if roll.pick == "A" or roll.pick == "B" then text = (roll.pick == "A" and tab[tostring(roll.sum)] or tab[tostring(roll.alt)]) or "?" end
+          if settled then text = (roll.pick == "A" and tab[tostring(roll.sum)] or tab[tostring(roll.alt)]) or "?" end
           right = { { kind = "choice", options = { "A", "B" }, value = roll.pick or "", tip = "which of the two",
             on_change = function(v) report(send("talent", { index = idx, k = k, pick = v })) end } }
         end
         tl[#tl + 1] = { text = text, right = right }
+        -- an entry that is a choice itself: a chip for each option, under it
+        local entry = settled and tab and ((roll.pick == "B") and tab[tostring(roll.alt)] or tab[tostring(roll.sum)])
+        local opts = entry and or_options(entry)
+        if opts then
+          local picked_opt = roll.option and opts[roll.option] or ""
+          tl[#tl + 1] = { text = "   which one?", right = { { kind = "choice", options = opts, value = picked_opt,
+            on_change = function(v)
+              for oi, o in ipairs(opts) do if o == v then report(send("option", { index = idx, k = k, option = oi })) end end
+            end } } }
+        end
       end
       items[#items + 1] = { kind = "text", text = "talents", style = "muted" }
       items[#items + 1] = { kind = "list", items = tl }
@@ -1473,15 +1928,28 @@ local function draw_guild()
   p.footer(items)
 end
 
-local DRAW = { bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild }
-local TITLES = { bank = { "bank", 560 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
+local DRAW = { bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
+local TITLES = { bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
 local function open(which)
   if not panels[which] then panels[which] = dm.panel { id = which, title = TITLES[which][1], width = TITLES[which][2] } end
   DRAW[which]()
   panels[which].show()
 end
 
+-- characters from before the sheet counted stat bonuses: their scores were
+-- the workbook's, bonuses in. once, take the bonuses out (the totals stay)
+local function keep_scores()
+  if not dm.is_dm() then return end
+  local d = dm.campaign.data()
+  if d.stats_apart or not d.characters or next(d.characters) == nil then return end
+  dm.campaign.edit("barrowmaze: stat bonuses from skills count on the sheet", function(x)
+    for _, c in pairs(x.characters) do scores_apart(c) end
+    x.stats_apart = true
+  end)
+end
+
 dm.on("map_changed", function()
+  keep_scores()
   for which, p in pairs(panels) do if p.shown() then DRAW[which]() end end
 end)
 dm.on("setting_changed", function()
@@ -1501,6 +1969,9 @@ guild_action = function(player, a)
   elseif a.op == "swap" then
     if type(a.index) ~= "number" or type(a.a) ~= "string" or type(a.b) ~= "string" then return false, "which stats?" end
     return swap_stats(a.index, a.a, a.b, player)
+  elseif a.op == "option" then
+    if type(a.index) ~= "number" or type(a.k) ~= "number" or type(a.option) ~= "number" then return false, "which talent?" end
+    return pick_option(a.index, a.k, a.option, player)
   elseif a.op == "talent" then
     if type(a.index) ~= "number" or type(a.k) ~= "number" or type(a.pick) ~= "string" then return false, "which talent?" end
     return pick_talent(a.index, a.k, a.pick, player)
@@ -1518,6 +1989,6 @@ end
 
 -- the campaign's hub: the bank, the logs, and (the DM) the import
 import_panel = dm.panel { id = "barrowmaze", title = "barrowmaze", width = 420 }
-dm.bar.button { id = "barrowmaze", label = "barrowmaze", tip = "the campaign: bank, calendar, loot log, grave, guild hall" .. (dm.is_dm() and ", import" or ""), on_click = function()
+dm.bar.button { id = "barrowmaze", label = "barrowmaze", tip = "the campaign: sell loot, spending, calendar, loot log, grave, guild hall" .. (dm.is_dm() and ", import" or ""), on_click = function()
   import_panel.toggle(); draw_import()
 end }
