@@ -1,0 +1,8 @@
+{
+  "id": "dice",
+  "name": "dice",
+  "version": "1.0.0",
+  "api": "1.0",
+  "main": "dice.lua",
+  "description": "Roll dice, or type in a roll made with real dice. Every roll goes in a log everyone can check."
+}

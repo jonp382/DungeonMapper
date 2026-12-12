@@ -1,1 +1,13 @@
-{ "id": "barrowmaze", "name": "barrowmaze (home-brewed)", "version": "1.0.0", "api": "1.0", "main": "barrowmaze.lua", "author": "DungeonMapper", "requires": ["inventory", "equipment"] }
+{
+  "id": "barrowmaze",
+  "name": "barrowmaze (home-brewed)",
+  "version": "1.0.0",
+  "api": "1.0",
+  "main": "barrowmaze.lua",
+  "author": "DungeonMapper",
+  "requires": [
+    "dice",
+    "equipment",
+    "inventory"
+  ]
+}

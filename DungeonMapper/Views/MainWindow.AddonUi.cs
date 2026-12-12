@@ -315,7 +315,7 @@ public partial class MainWindow
             var sv = new ScrollViewer
             {
                 Content = body,
-                MaxHeight = Math.Max(160, Canvas.Bounds.Height * 0.7),
+                MaxHeight = Math.Max(160, Canvas.Bounds.Height * (panel.Spec.Footer is { Count: > 0 } ? 0.4 : 0.7)),
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 AllowAutoHide = false, // a scroll bar that stays (user)
@@ -339,6 +339,27 @@ public partial class MainWindow
                 sv.LayoutUpdated += Restore;
             }
             dock.Children.Add(sv);
+        }
+        // the footer: pinned under the content, scrolling on its own when long
+        if (!panel.Folded && panel.Spec.Footer is { Count: > 0 } foot)
+        {
+            var fbody = new StackPanel { Spacing = 6, Margin = new Thickness(10, 6, 14, 10) };
+            RenderAddonNodes(p, foot, fbody);
+            var fsv = new ScrollViewer
+            {
+                Content = fbody, MaxHeight = Math.Max(120, Canvas.Bounds.Height * 0.4), Tag = "addon-panel-footer",
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, AllowAutoHide = false,
+            };
+            var fwrap = new DockPanel();
+            var line = new Border { Classes = { "divider" }, Width = double.NaN, Height = 1, Margin = new Thickness(10, 0, 10, 0) };
+            DockPanel.SetDock(line, Dock.Top);
+            fwrap.Children.Add(line);
+            fwrap.Children.Add(fsv);
+            DockPanel.SetDock(fwrap, Dock.Bottom);
+            // docked before the content, so the content takes what is left
+            int at = dock.Children.OfType<ScrollViewer>().FirstOrDefault() is { } content ? dock.Children.IndexOf(content) : dock.Children.Count;
+            dock.Children.Insert(at, fwrap);
         }
         // a corner to drag the panel bigger or smaller
         var grip = new Border
@@ -394,6 +415,19 @@ public partial class MainWindow
             case "section":
                 c = Section(n.Text ?? "", n.Sub);
                 break;
+            case "tag":
+            {
+                // a colored pill: the color's text on a faint wash of it
+                var col = Color.TryParse(n.Color, out var tc) ? tc : Colors.White;
+                c = new Border
+                {
+                    Background = new SolidColorBrush(col, 0.16), BorderBrush = new SolidColorBrush(col, 0.7), BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1), VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock { Text = n.Text, Foreground = new SolidColorBrush(col), FontSize = 12, FontWeight = FontWeight.SemiBold },
+                };
+                if (!string.IsNullOrWhiteSpace(n.Tip)) ToolTip.SetTip(c, n.Tip);
+                break;
+            }
             case "divider":
                 c = new Border { Classes = { "divider" }, Width = double.NaN, Height = 1, Margin = new Thickness(0, 2) }; // the style is a vertical line: this one lies flat
                 break;
@@ -444,6 +478,16 @@ public partial class MainWindow
                 tb.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Apply(); e.Handled = true; } };
                 tb.LostFocus += (_, _) => Apply();
                 c = Labeled(n.Label, tb);
+                break;
+            }
+            case "choice" when n.Style == "dropdown":
+            {
+                var combo = new ComboBox { MinWidth = 90, VerticalAlignment = VerticalAlignment.Center, PlaceholderText = "pick" };
+                foreach (var o in n.Options) combo.Items.Add(o);
+                combo.SelectedItem = n.Options.Contains(n.StringValue ?? "") ? n.StringValue : null;
+                combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string o && o != n.StringValue) AddonCall(p, () => n.OnChange?.Invoke(o)); };
+                if (!string.IsNullOrWhiteSpace(n.Tip)) ToolTip.SetTip(combo, n.Tip);
+                c = Labeled(n.Label, combo);
                 break;
             }
             case "choice":

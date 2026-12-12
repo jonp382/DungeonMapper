@@ -81,6 +81,10 @@ public interface IPluginHost
     /// the campaign's pawn types (a player: the ones they were sent)
     IReadOnlyList<PawnTypeInfo> PawnTypes { get; }
 
+    /// adds a pawn type to the campaign as one undo step (a hired follower):
+    /// its id, or null for a player
+    string? AddPawnType(string name, string side, bool hero) => null;
+
     /// asks the user for a text file (an open dialog with title and
     /// extensions like "json"); done gets its text and file name, or nulls
     /// when cancelled. the addon never sees the path

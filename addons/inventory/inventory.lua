@@ -549,12 +549,16 @@ local function panel_content(key)
     items[#items + 1] = { kind = "list", items = list, empty = "nothing" }
   end
 
-  -- the picked item: move it, give it, drop it (loot's weight and value can change)
+  -- the picked item, pinned at the bottom (user): move it, give it, drop it
+  -- (loot's weight and value can change)
   local sel
+  local foot = nil
   for _, it in ipairs(h.items) do if it.id == picked[key] then sel = it end end
   if sel and can then
     local function set(field) return function(v) report(change("set", key, { id = sel.id, field = field, value = v })) end end
-    items[#items + 1] = { kind = "divider" }
+    local all = items
+    items = {}
+    foot = items
     items[#items + 1] = { kind = "text", text = sel.name, style = "strong" }
     items[#items + 1] = { kind = "choice", label = "move to", options = cfg.groups, value = sel.group, on_change = set("group") }
     if sel.group == "loot" or not sel.known then
@@ -573,16 +577,18 @@ local function panel_content(key)
       end }
     end
     items[#items + 1] = { kind = "button", label = "drop it", style = "danger", on_click = function() report(change("remove", key, { id = sel.id })); picked[key] = nil end }
+    items = all
   end
-  return items
+  return items, foot
 end
 
 draw_panel = function(key)
   if not panel or key ~= panel_key then return end
-  local content = panel_content(key)
+  local content, foot = panel_content(key)
   if not content then panel.hide(); return end
   panel.title(holder(key).name .. "'s things")
   panel.set(content)
+  panel.footer(foot)
 end
 
 local function open_panel(key)

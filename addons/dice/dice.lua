@@ -1,0 +1,205 @@
+-- dice: roll in the app, or type in what real dice showed. every roll goes
+-- in the campaign's log, so the table can check it later (user: the friends
+-- like physical dice; big repetitive rolls are automated but auditable).
+--
+-- campaign data:
+--   log = { { who, what, expr, rolls = { n, ... }, plus, total, typed, parts } }
+--     typed: entered from real dice. parts: a batch of rolls another addon
+--     made at once (the guild hall): { { label, expr, rolls, total } }
+--   the newest LIMIT are kept
+local dm = ...
+
+local LIMIT = 500
+
+-- "2d6+1", "d20", "3d4-4", "1d8+1d4+2": dice terms and plain numbers, + or -
+local function parse(expr)
+  local s = tostring(expr or ""):lower():gsub("%s", "")
+  if s == "" then return nil, "type a roll, like 1d20 or 2d6+1" end
+  if s:sub(1, 1) ~= "+" and s:sub(1, 1) ~= "-" then s = "+" .. s end
+  local terms, at = {}, 1
+  while at <= #s do
+    local sign, n, sides, nxt = s:match("^([%+%-])(%d*)d(%d+)()", at)
+    if sign then
+      n = tonumber(n ~= "" and n or "1")
+      sides = tonumber(sides)
+      if n < 1 or n > 100 then return nil, "1 to 100 dice at a time" end
+      if sides < 2 or sides > 1000 then return nil, "dice have 2 to 1000 sides" end
+      terms[#terms + 1] = { sign = sign == "-" and -1 or 1, n = n, sides = sides }
+      at = nxt
+    else
+      local sign2, num, nxt2 = s:match("^([%+%-])(%d+)()", at)
+      if not sign2 then return nil, "can not read \"" .. tostring(expr) .. "\": type it like 2d6+1" end
+      terms[#terms + 1] = { sign = sign2 == "-" and -1 or 1, value = tonumber(num) }
+      at = nxt2
+    end
+  end
+  return terms
+end
+
+-- rolls it: the total, each die, and the plain numbers added
+local function roll(expr)
+  local terms, why = parse(expr)
+  if not terms then return nil, why end
+  local rolls, plus, total = {}, 0, 0
+  for _, t in ipairs(terms) do
+    if t.value then
+      plus = plus + t.sign * t.value
+    else
+      for _ = 1, t.n do
+        local r = math.random(1, t.sides)
+        rolls[#rolls + 1] = t.sign * r
+        total = total + t.sign * r
+      end
+    end
+  end
+  return total + plus, rolls, plus
+end
+
+-- ---- the log (the DM's copy keeps it; a player's entries go through the DM) ----
+
+local function clean_entry(e, who)
+  if type(e) ~= "table" then return nil end
+  local out = { who = who, what = type(e.what) == "string" and e.what:sub(1, 200) or "", expr = type(e.expr) == "string" and e.expr:sub(1, 60) or "",
+    total = type(e.total) == "number" and e.total or 0, typed = e.typed == true, plus = type(e.plus) == "number" and e.plus or nil }
+  if type(e.rolls) == "table" then
+    out.rolls = {}
+    for i, r in ipairs(e.rolls) do if type(r) == "number" and i <= 200 then out.rolls[i] = r end end
+  end
+  if type(e.parts) == "table" then
+    out.parts = {}
+    for i, p in ipairs(e.parts) do
+      if type(p) == "table" and i <= 5000 then
+        local rolls = {}
+        for j, r in ipairs(type(p.rolls) == "table" and p.rolls or {}) do if type(r) == "number" and j <= 100 then rolls[j] = r end end
+        out.parts[#out.parts + 1] = { label = tostring(p.label or ""):sub(1, 80), expr = tostring(p.expr or ""):sub(1, 30), rolls = rolls,
+          total = type(p.total) == "number" and p.total or 0 }
+      end
+    end
+  end
+  return out
+end
+
+local function append(entry, who)
+  local e = clean_entry(entry, who)
+  if not e then return false, "not a roll" end
+  local step = (who ~= "" and (who .. ": ") or "") .. (e.what ~= "" and (e.what .. ": ") or "") .. (e.parts and (#e.parts .. " rolls") or (e.expr .. " = " .. e.total))
+  dm.campaign.edit("roll: " .. step, function(d)
+    d.log = d.log or {}
+    d.log[#d.log + 1] = e
+    while #d.log > LIMIT do table.remove(d.log, 1) end
+  end)
+  return true
+end
+
+local function log(entry)
+  if dm.is_dm() then return append(entry, "DM") end
+  if dm.send("log", entry) then return true end
+  return false, "not joined"
+end
+
+dm.on("player_action", function(player, action, a)
+  if action ~= "log" then return false, "it has no action " .. action end
+  return append(a, player)
+end)
+
+dm.provide {
+  -- rolls and logs it: the total and each die
+  roll = function(expr, what)
+    local total, rolls, plus = roll(expr)
+    if not total then return nil, rolls end
+    log { what = what, expr = expr, rolls = rolls, plus = plus, total = total }
+    return total, rolls
+  end,
+  -- rolls without logging (an addon making many rolls logs them with log_batch)
+  roll_quiet = function(expr)
+    local total, rolls = roll(expr)
+    return total, rolls
+  end,
+  -- a roll made with real dice, typed in
+  typed = function(expr, total, what)
+    if type(total) ~= "number" then return false, "type the number the dice showed" end
+    return log { what = what, expr = expr or "", total = total, typed = true }
+  end,
+  -- many rolls made at once, one entry: parts = { { label, expr, rolls, total } }
+  log_batch = function(what, parts) return log { what = what, parts = parts, total = #(parts or {}) } end,
+}
+
+-- ---- the panel ----
+
+local panel
+local form = { expr = "1d20", what = "", typed = 0 }
+local picked = nil
+local show_dice = false
+
+local function fmt_n(n)
+  if type(n) ~= "number" then return tostring(n) end
+  if n == math.floor(n) then return tostring(math.floor(n)) end
+  return string.format("%.2f", n)
+end
+
+local function dice_text(e)
+  if not e.rolls or #e.rolls == 0 then return "" end
+  local parts = {}
+  for i, r in ipairs(e.rolls) do parts[i] = tostring(r) end
+  return "[" .. table.concat(parts, ", ") .. "]" .. ((e.plus or 0) ~= 0 and ((e.plus > 0 and " +" or " ") .. e.plus) or "")
+end
+
+local function draw()
+  if not panel then return end
+  local items = {
+    { kind = "row",
+      { kind = "textbox", label = "roll", value = form.expr, placeholder = "1d20+2", on_change = function(v) form.expr = v end },
+      { kind = "textbox", label = "for", value = form.what, placeholder = "an attack, a save", on_change = function(v) form.what = v end } },
+    { kind = "row",
+      { kind = "button", label = "roll", style = "primary", on_click = function()
+        local total, rolls, plus = roll(form.expr)
+        if not total then dm.status("dice: " .. rolls, "warning"); return end
+        local ok, why = log { what = form.what, expr = form.expr, rolls = rolls, plus = plus, total = total }
+        if not ok then dm.status("dice: " .. tostring(why), "warning") end
+        dm.status(form.expr .. " = " .. total .. " " .. dice_text({ rolls = rolls, plus = plus }), "info")
+      end },
+      { kind = "number", label = "the dice showed", value = form.typed, min = -9999, max = 99999, on_change = function(v) form.typed = v end },
+      { kind = "button", label = "log it", tip = "a roll made with real dice", on_click = function()
+        local ok, why = log { what = form.what, expr = form.expr, total = form.typed, typed = true }
+        if not ok then dm.status("dice: " .. tostring(why), "warning") end
+      end } },
+    { kind = "toggle", label = "show each die", value = show_dice, on_change = function(v) show_dice = v; draw() end },
+  }
+  local log_list = dm.campaign.data().log or {}
+  local list = {}
+  for i = #log_list, math.max(1, #log_list - 99), -1 do
+    local e = log_list[i]
+    local text, sub
+    if e.parts then
+      text = (e.who or "") .. ": " .. (e.what ~= "" and e.what or "rolls") .. " · " .. #e.parts .. " rolls"
+      sub = "click to see every roll"
+    else
+      text = (e.who or "") .. ": " .. (e.expr ~= "" and (e.expr .. " = ") or "") .. fmt_n(e.total)
+      sub = (e.what ~= "" and e.what or "") .. (e.typed and ((e.what ~= "" and " · " or "") .. "real dice") or "")
+        .. ((show_dice and not e.typed) and (((e.what ~= "") and " · " or "") .. dice_text(e)) or "")
+    end
+    list[#list + 1] = { text = text, sub = sub, active = picked == i, on_click = e.parts and function() picked = (picked ~= i) and i or nil; draw() end or nil }
+  end
+  items[#items + 1] = { kind = "section", title = "the log", description = #log_list .. " rolls kept (the newest " .. LIMIT .. ")" }
+  items[#items + 1] = { kind = "list", items = list, empty = "no rolls yet" }
+  -- a batch's every roll, pinned at the bottom with its own scrolling (user)
+  panel.set(items)
+  items = {}
+  local e = picked and log_list[picked]
+  if e and e.parts then
+    items[#items + 1] = { kind = "section", title = (e.what ~= "" and e.what or "rolls"), description = "every roll, in order" }
+    local rows = {}
+    for _, p in ipairs(e.parts) do
+      local ds = {}
+      for j, r in ipairs(p.rolls or {}) do ds[j] = tostring(r) end
+      rows[#rows + 1] = { text = p.label .. ": " .. fmt_n(p.total), sub = p.expr .. (#ds > 0 and (" [" .. table.concat(ds, ", ") .. "]") or "") }
+    end
+    items[#items + 1] = { kind = "list", items = rows }
+    items[#items + 1] = { kind = "button", label = "close", style = "quiet", on_click = function() picked = nil; draw() end }
+  end
+  panel.footer(items)
+end
+
+panel = dm.panel { id = "dice", title = "dice", width = 420 }
+dm.bar.button { id = "dice", label = "dice", tip = "roll, or log real dice; the log of every roll", on_click = function() panel.toggle(); draw() end }
+dm.on("map_changed", function() if panel.shown() then draw() end end)

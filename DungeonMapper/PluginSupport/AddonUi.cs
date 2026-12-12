@@ -14,7 +14,7 @@ namespace DungeonMapper.PluginSupport;
 /// UiNode.Kinds; each kind reads only the fields it needs
 public sealed class UiNode
 {
-    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column"];
+    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag"];
 
     public string Kind { get; init; } = "text";
     /// text, section title, list item text
@@ -23,6 +23,8 @@ public sealed class UiNode
     public string? Sub { get; init; }
     /// text: body, muted, strong, label, refusal. button: primary, danger, quiet
     public string? Style { get; init; }
+    /// a tag's color, "#rrggbb"
+    public string? Color { get; init; }
     public string? Tip { get; init; }
     /// a button's or a field's label
     public string? Label { get; init; }
@@ -62,7 +64,9 @@ public sealed class UiNode
 public sealed record BarButtonSpec(string Label, string? Tip, bool Active, Action OnClick);
 
 /// a floating panel over the map (like the tool side panel's look)
-public sealed record PanelSpec(string Title, double Width, List<UiNode> Content);
+/// Footer: pieces pinned under the content, out of its scrolling (the details
+/// of what was clicked), or null
+public sealed record PanelSpec(string Title, double Width, List<UiNode> Content, List<UiNode>? Footer = null);
 
 /// a setting in an addon's settings category. Kind: section, toggle,
 /// number, text, choice, color

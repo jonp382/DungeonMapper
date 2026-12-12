@@ -112,6 +112,17 @@ public partial class MainWindow
         public IReadOnlyList<PawnTypeInfo> PawnTypes =>
             w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero)).ToList();
 
+        public string? AddPawnType(string name, string side, bool hero)
+        {
+            if (w.Joined) return null;
+            var t = new PawnTemplate { Name = name, Affiliation = side, Hero = hero };
+            t.ApplyAffiliationDefaults();
+            w.ActiveLibrary.Add(t);
+            w.PawnsChanged($"add pawn type {name}");
+            w.NotifyPluginsMapChanged();
+            return t.Id;
+        }
+
         public void PickTextFile(string title, IReadOnlyList<string> extensions, Action<string?, string?> done) =>
             w.PickAddonTextFile(p, title, extensions, done);
 

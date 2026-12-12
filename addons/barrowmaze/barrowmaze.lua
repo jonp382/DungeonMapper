@@ -26,6 +26,7 @@
 -- a character's things are the inventory addon's (equipped, gear, loot, gp).
 local dm = ...
 local inv = dm.addon("inventory")
+local dice = dm.addon("dice")
 local equip = dm.addon("equipment")
 
 local rules = assert(dm.json.decode(assert(dm.files.bundled("rules.json"))), "rules.json is not json")
@@ -227,7 +228,10 @@ end
 
 local function report(ok, why) if not ok and why then dm.status("barrowmaze: " .. why, "warning") end end
 
+local guild_action -- the guild hall's (below)
+
 dm.on("player_action", function(player, action, a)
+  if action == "guild" then return guild_action(player, a) end
   if action ~= "set" then return false, "it has no action " .. action end
   local t = type(a.char) == "string" and find_type(a.char)
   if not t then return false, "which character?" end
@@ -655,7 +659,8 @@ local function draw_import()
     { kind = "button", label = "bank", on_click = function() open_part("bank") end },
     { kind = "button", label = "calendar", on_click = function() open_part("calendar") end },
     { kind = "button", label = "loot log", on_click = function() open_part("log") end },
-    { kind = "button", label = "grave", on_click = function() open_part("grave") end } }
+    { kind = "button", label = "grave", on_click = function() open_part("grave") end },
+    { kind = "button", label = "guild hall", on_click = function() open_part("guild") end } }
   if not dm.is_dm() then import_panel.set { hub }; return end
   local items = {
     hub,
@@ -1032,8 +1037,444 @@ local function draw_calendar()
 end
 
 
-local DRAW = { bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar }
-local TITLES = { bank = { "bank", 560 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 } }
+-- ---- the guild hall: hirelings, rolled as the workbook's Hirelings macro
+-- rolls them (agent/barrowmaze.md "Guild hall"). every roll goes in the dice
+-- log as one entry ----
+
+-- names for hires (made up here; the DM renames anyone)
+local HIRE_NAMES = {
+  "Aldo", "Bertil", "Caddoc", "Darian", "Edric", "Faelan", "Gareth", "Haldor", "Ivor", "Jareth", "Kaelen", "Leoric", "Marek", "Niall", "Orin", "Perrin", "Quinlan", "Roderick", "Soren", "Torin", "Ulric", "Vaelen", "Wulfric", "Xander", "Yorick", "Zephyr", "Alistair", "Bram", "Cedric", "Draven", "Eamon", "Fenris", "Gideon", "Hadrian", "Ignatius", "Jasper", "Kieran", "Lucian", "Magnus", "Nolan", "Oswin", "Percival", "Quentin", "Rowan", "Stellan", "Tristan", "Uriah", "Vance", "Warren", "Xavian", "Yael", "Zane", "Aiden", "Brennan", "Corwin", "Declan", "Evander", "Finnian", "Gavin", "Hector", "Idris", "Julian", "Kell", "Landon", "Malachi", "Nathaniel", "Oberon", "Paxton", "Quill", "Ronan", "Silas", "Theron", "Uther", "Valen", "Weston", "Xenos", "Yannick", "Zarek", "Alaric", "Bastian", "Cassian", "Dorian", "Emrys", "Fletcher", "Garrick", "Henrik", "Ingram", "Jorah", "Kendrick", "Lorne", "Maddox", "Nikolai", "Oren", "Phineas", "Rafferty", "Sebastian", "Tavian", "Ulrich", "Varian", "Wayland", "Aurelia", "Brienne", "Catelyn", "Dahlia", "Elara", "Freya", "Gwendolyn", "Helena", "Isolde", "Jocelyn", "Kiera", "Lyra", "Maeve", "Nadia", "Ophelia", "Petra", "Quinn", "Rhiannon", "Seraphina", "Thalia", "Una", "Valeria", "Willa", "Xenia", "Ysolde", "Zara", "Astrid", "Beatrice", "Celeste", "Delilah", "Evelyn", "Fiona", "Genevieve", "Hazel", "Iris", "Juliet", "Katrina", "Lillian", "Morgana", "Nora", "Octavia", "Penelope", "Rosalind", "Sylvia", "Tamsin", "Ursula", "Vivian", "Winifred", "Yvette", "Zelda", "Adeline", "Clarissa", "Daphne", "Eleanor", "Felicity", "Guinevere", "Hannah", "Imogen", "Jasmine", "Lenora", "Miriam", "Naomi", "Odette", "Philippa", "Rowena", "Sabrina", "Tabitha", "Violet", "Waverly", "Aethel", "Balin", "Caelum", "Dunstan", "Ealdred", "Faraday", "Godric", "Hrothgar", "Isembard", "Jorund", "Kael", "Lothar", "Maelor", "Njal", "Osric", "Penda", "Ragnar", "Sigurd", "Theoden", "Valkor", "Wiglaf", "Alden", "Beric", "Corin", "Daeron", "Elric", "Faramir", "Galen", "Harken", "Isen", "Jarek", "Kaelor", "Loric", "Myron", "Noric", "Orson", "Pryce", "Riven", "Sander", "Toren", "Varek", "Warden"
+}
+
+local talents_of
+
+-- colors for classes and races in the guild hall: each its own hue, light
+-- enough to read on the dark panels (settings: barrowmaze)
+local CLASS_COLORS = {
+  { "Barbarian", "#e05a50" }, { "Bard", "#e57cc8" }, { "Fighter", "#e8934a" }, { "Houndmaster", "#c19468" },
+  { "Necromancer", "#a98af2" }, { "Priest", "#f3e9c0" }, { "Ranger", "#62c66e" }, { "Thief", "#40c2b2" },
+  { "Wizard", "#5ca9f2" }, { "Choose", "#b4b4b4" }, { "MAA", "#93a7c6" }, { "Torchbearer", "#f2c94c" },
+}
+local RACE_COLORS = {
+  { "Human", "#d6d6d6" }, { "Dwarf", "#d08f5e" }, { "Elf", "#9be3a8" }, { "Gnome", "#f19ab8" },
+  { "Half-Elf", "#9fd3ea" }, { "Halfling", "#e6c47a" },
+}
+local function color_key(kind, name) return kind .. "_" .. name:lower():gsub("[^%w]", "") end
+do
+  local list = { { kind = "section", label = "guild hall: class colors" } }
+  for _, c in ipairs(CLASS_COLORS) do list[#list + 1] = { kind = "color", key = color_key("class", c[1]), label = c[1], default = c[2] } end
+  list[#list + 1] = { kind = "section", label = "guild hall: race colors" }
+  for _, r in ipairs(RACE_COLORS) do list[#list + 1] = { kind = "color", key = color_key("race", r[1]), label = r[1], default = r[2] } end
+  list.title = "barrowmaze"
+  dm.settings.category(list)
+end
+local function tag(kind, name)
+  if not name or name == "" then return nil end
+  local col = dm.settings.get(color_key(kind, name))
+  return { kind = "tag", text = name, color = (type(col) == "string" and col:match("^#%x%x%x%x%x%x$")) and col or "#cccccc" }
+end
+
+-- the race and class tables (Data.bas)
+local RACE_ORDER = { "Dwarf", "Elf", "Gnome", "Half-Elf", "Halfling", "Human" }
+local MERC_CLASSES = { "Barbarian", "Bard", "Fighter", "Houndmaster", "Necromancer", "Priest", "Ranger", "Thief", "Wizard", "Choose" }
+local LEVEL_AT = { [0] = 0, 3, 11, 23, 39, 59, 75, 87, 95, 99, 100 }
+local HP_DIE = { Wizard = 4, Thief = 4, Houndmaster = 4, Bard = 6, Priest = 6, Necromancer = 6, Barbarian = 8, Fighter = 8, Ranger = 8 }
+local HEIGHT = { Dwarf = { 43, 49, 55 }, Elf = { 53, 65, 77 }, Gnome = { 34, 40, 46 }, ["Half-Elf"] = { 56, 66, 76 }, Halfling = { 30, 36, 42 }, Human = { 55, 67, 78 } }
+local AGE = { Dwarf = { 18, 118, 200 }, Elf = { 100, 375, 650 }, Gnome = { 20, 110, 200 }, ["Half-Elf"] = { 20, 85, 150 }, Halfling = { 20, 85, 150 }, Human = { 18, 25, 32 } }
+local RACIAL = {}
+for _, r in ipairs(rules.races) do RACIAL[r.name] = r.ability end
+
+-- the inverse of the normal distribution (Acklam's), for Excel's NORMINV
+local function norm_inv(p, mean, sd)
+  local a = { -3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00 }
+  local b = { -5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01 }
+  local c = { -7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00 }
+  local d = { 7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00 }
+  local x
+  if p < 0.02425 then
+    local q = math.sqrt(-2 * math.log(p))
+    x = (((((c[1] * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) * q + c[6]) / ((((d[1] * q + d[2]) * q + d[3]) * q + d[4]) * q + 1)
+  elseif p > 1 - 0.02425 then
+    local q = math.sqrt(-2 * math.log(1 - p))
+    x = -(((((c[1] * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) * q + c[6]) / ((((d[1] * q + d[2]) * q + d[3]) * q + d[4]) * q + 1)
+  else
+    local q = p - 0.5
+    local r = q * q
+    x = (((((a[1] * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * r + a[6]) * q / (((((b[1] * r + b[2]) * r + b[3]) * r + b[4]) * r + b[5]) * r + 1)
+  end
+  return mean + sd * x
+end
+
+-- an applicant's talents from its 2d6 sums and its class's table (a class
+-- with none, like Choose, shows the sums); other races' ability first
+talents_of = function(a)
+  local tab = rules.talents[a.class]
+  local out = {}
+  if a.race ~= "Human" and a.race ~= "Half-Elf" and RACIAL[a.race] then out[#out + 1] = "Racial: " .. RACIAL[a.race] end
+  local function one(n) return tab and (tab[tostring(n)] or "?") or ("talent roll " .. n) end
+  for _, t in ipairs(a.talent_rolls or {}) do
+    if t.alt and t.pick == "A" then out[#out + 1] = one(t.sum)
+    elseif t.alt and t.pick == "B" then out[#out + 1] = one(t.alt)
+    else out[#out + 1] = one(t.sum) .. (t.alt and (" OR " .. one(t.alt)) or "") end
+  end
+  return out
+end
+
+-- what still has to be decided before a hire: the class, then each
+-- "A OR B" talent (user)
+local function undecided(a)
+  if a.class == "Choose" then return "pick their class first" end
+  for _, t in ipairs(a.talent_rolls or {}) do
+    if t.alt and t.pick ~= "A" and t.pick ~= "B" then return "pick their talents first (A or B)" end
+  end
+  return nil
+end
+
+local function is_merc(a) return a.stats ~= nil and a.class ~= "MAA" and a.class ~= "Torchbearer" end
+
+-- pay grade: how many digits the gold offered has (the workbook's Len)
+local function pay_grade(gold) return #tostring(math.floor(math.max(gold or 0, 0))) end
+
+local function used_names()
+  local used = {}
+  for _, t in ipairs(dm.campaign.pawn_types()) do used[t.name] = true end
+  for _, a in ipairs(((dm.campaign.data().guild or {}).applicants) or {}) do used[a.name or ""] = true end
+  return used
+end
+
+-- rolls a list of applicants for an offer of gold; the rolls, for the log
+local function find_applicants(gold)
+  local parts = {}
+  local function d(sides, label)
+    local r = math.random(1, sides)
+    parts[#parts + 1] = { label = label, expr = "d" .. sides, rolls = { r }, total = r }
+    return r
+  end
+  local P = pay_grade(gold)
+  local rolls = P + 1
+  local sum = 0
+  for i = 1, rolls do sum = sum + d(4, "applicants " .. i) end
+  local total = math.max(sum - 4, 1)
+  local mercs = math.floor(total * rolls / 10)
+  local maa = P > 4 and (math.floor(total * 0.3) - 1) or math.floor(total * 0.4)
+  maa = math.max(0, math.min(maa, total - mercs))
+  local out = {}
+  for i = 1, total do
+    local r = d(20, "race " .. i)
+    out[i] = { race = r < 16 and "Human" or RACE_ORDER[20 - r + 1] }
+  end
+  for i = 1, total do
+    if i <= mercs then out[i].class = MERC_CLASSES[d(10, "class " .. i)]
+    elseif i <= mercs + maa then out[i].class = "MAA"
+    else out[i].class = "Torchbearer" end
+  end
+  for i = 1, mercs do
+    local a = out[i]
+    -- level: d100 against the table, shifted up with the pay
+    local roll = d(100, "level " .. i)
+    for lv = math.max(0, 7 - P), 10 do
+      if roll <= LEVEL_AT[lv] then a.level = lv - (6 - P); break end
+    end
+    a.level = math.max(1, math.min(a.level or 1, 10))
+    -- hp: the class's die each level; a dwarf rolls twice, keeps the best, +2
+    local die = HP_DIE[a.class]
+    if die then
+      local hp = a.race == "Dwarf" and 2 or 0
+      for lv = 1, a.level do
+        local h = d(die, "hp " .. i .. " level " .. lv)
+        if a.race == "Dwarf" then h = math.max(h, d(die, "hp " .. i .. " level " .. lv .. " (dwarf)")) end
+        hp = hp + h
+      end
+      a.hp = hp
+    end
+    -- stats: 3d6 each, all six again until one is 14 or more
+    local tries = 0
+    repeat
+      tries = tries + 1
+      a.stats = {}
+      local best = 0
+      for _, st in ipairs(STATS) do
+        local v = d(6, i .. " " .. STAT_LABEL[st] .. " try " .. tries) + d(6, i .. " " .. STAT_LABEL[st] .. " try " .. tries) + d(6, i .. " " .. STAT_LABEL[st] .. " try " .. tries)
+        a.stats[st] = v
+        best = math.max(best, v)
+      end
+    until best >= 14
+    local occ = rules.occupations[d(100, "occupation " .. i)] or {}
+    a.occupation, a.occupation_note = occ.name, occ.description
+    local bg = rules.backgrounds[d(100, "background " .. i)] or {}
+    a.background, a.background_note, a.background_stats, a.background_other = bg.name, bg.description, bg.stats, ((bg.other or "--") ~= "--" and bg.other ~= "" and bg.other or nil)
+    -- talents: 2d6 on the class's table; humans two, half-elves pick one of
+    -- two; other races their racial ability; one more each odd level past 1
+    -- the sums are kept: a "Choose" applicant's become talents once a
+    -- class is picked (user)
+    local function sum(label) return d(6, label) + d(6, label) end
+    a.talent_rolls = {}
+    local first = { sum = sum(i .. " talent") }
+    if a.race == "Half-Elf" then first.alt = sum(i .. " talent (half-elf)") end
+    a.talent_rolls[1] = first
+    if a.race == "Human" then a.talent_rolls[2] = { sum = sum(i .. " talent (human)") } end
+    if a.level > 2 then
+      for _ = 2, math.floor((a.level + 1) / 2) do
+        local t = { sum = sum(i .. " talent (level)") }
+        if a.race == "Half-Elf" then t.alt = sum(i .. " talent (level, half-elf)") end
+        a.talent_rolls[#a.talent_rolls + 1] = t
+      end
+    end
+    a.talents = talents_of(a)
+    local h = HEIGHT[a.race]
+    local inches = math.floor(norm_inv(d(100, "height " .. i) / 100.01, h[2], (h[3] - h[1]) / 6) + 0.5)
+    a.height = math.floor(inches / 12) .. "' " .. (inches % 12) .. "\""
+    local ag = AGE[a.race]
+    a.age = math.floor(norm_inv(d(100, "age " .. i) / 100.01, ag[2], (ag[3] - ag[1]) / 6) + 0.5)
+  end
+  -- names
+  local used = used_names()
+  local free = {}
+  for _, n in ipairs(HIRE_NAMES) do if not used[n] then free[#free + 1] = n end end
+  for i, a in ipairs(out) do
+    if #free > 0 then a.name = table.remove(free, math.random(1, #free)) else a.name = "Hireling " .. i end
+  end
+  return out, parts, { pay = P, total = total, mercs = mercs, maa = maa, torch = total - mercs - maa }
+end
+
+local function roll_guild(gold, who)
+  local list, parts, count = find_applicants(gold)
+  dm.campaign.edit((who and (who .. ": ") or "") .. "the guild hall: " .. count.total .. " applicants for " .. fmt(gold) .. " gp", function(d)
+    d.guild = { gold = gold, applicants = list, count = count }
+  end)
+  dice.log_batch("guild hall, " .. fmt(gold) .. " gp: " .. count.total .. " applicants", parts)
+  return true
+end
+
+-- a "Choose" applicant's class: its talents read that class's table, and
+-- its hp is rolled with that class's die (the workbook leaves it to roll)
+local function choose_class(index, class, who)
+  local g = dm.campaign.data().guild or {}
+  local a = (g.applicants or {})[index]
+  if not a then return false, "that applicant is gone" end
+  if not a.talent_rolls or a.class == "MAA" or a.class == "Torchbearer" then return false, "only a mercenary picks a class" end
+  if not rules.talents[class] or not HP_DIE[class] then return false, "no class " .. tostring(class) end
+  local parts, hp = {}, nil
+  if not a.hp_rolled then
+    hp = a.race == "Dwarf" and 2 or 0
+    for lv = 1, a.level or 1 do
+      local r = math.random(1, HP_DIE[class])
+      parts[#parts + 1] = { label = (a.name or "") .. " hp level " .. lv, expr = "d" .. HP_DIE[class], rolls = { r }, total = r }
+      if a.race == "Dwarf" then
+        local r2 = math.random(1, HP_DIE[class])
+        parts[#parts + 1] = { label = (a.name or "") .. " hp level " .. lv .. " (dwarf)", expr = "d" .. HP_DIE[class], rolls = { r2 }, total = r2 }
+        r = math.max(r, r2)
+      end
+      hp = hp + r
+    end
+  end
+  dm.campaign.edit((who and (who .. ": ") or "") .. "the guild hall: " .. (a.name or "?") .. " is a " .. class, function(d)
+    local x = d.guild.applicants[index]
+    x.class = class
+    x.talents = talents_of(x)
+    if hp then x.hp = hp; x.hp_rolled = true end
+  end)
+  if #parts > 0 then dice.log_batch("guild hall: " .. (a.name or "?") .. "'s hp as a " .. class, parts) end
+  return true
+end
+
+-- swapping two stats, once per mercenary (user's house rule; undo takes it back)
+local function swap_stats(index, s1, s2, who)
+  local a = ((dm.campaign.data().guild or {}).applicants or {})[index]
+  if not a or not is_merc(a) then return false, "only a mercenary swaps stats" end
+  if a.swapped then return false, (a.name or "?") .. " has swapped stats already" end
+  if not STAT_LABEL[s1] or not STAT_LABEL[s2] or s1 == s2 then return false, "pick two different stats" end
+  dm.campaign.edit((who and (who .. ": ") or "") .. "the guild hall: " .. (a.name or "?") .. " swaps " .. STAT_LABEL[s1] .. " and " .. STAT_LABEL[s2], function(d)
+    local x = d.guild.applicants[index]
+    x.stats[s1], x.stats[s2] = x.stats[s2], x.stats[s1]
+    x.swapped = { s1, s2 }
+  end)
+  return true
+end
+
+-- an "A OR B" talent: which one
+local function pick_talent(index, k, pick, who)
+  local a = ((dm.campaign.data().guild or {}).applicants or {})[index]
+  local t = a and (a.talent_rolls or {})[k]
+  if not t or not t.alt then return false, "that talent has no choice" end
+  if a.class == "Choose" then return false, "pick their class first" end
+  if pick ~= "A" and pick ~= "B" then return false, "A or B" end
+  dm.campaign.edit((who and (who .. ": ") or "") .. "the guild hall: " .. (a.name or "?") .. " takes talent " .. pick, function(d)
+    local x = d.guild.applicants[index]
+    x.talent_rolls[k].pick = pick
+    x.talents = talents_of(x)
+  end)
+  return true
+end
+
+-- a hire: a pawn type of its own (a Player hero) and a follower's character
+local function hire(index, who)
+  local g = dm.campaign.data().guild or {}
+  local a = (g.applicants or {})[index]
+  if not a then return false, "that applicant is gone" end
+  local name = (a.name or ""):match("^%s*(.-)%s*$")
+  if name == "" then return false, "give them a name" end
+  local open = undecided(a)
+  if open then return false, open end
+  local stats, hp, xp = {}, 1, 0
+  if a.class == "MAA" or a.class == "Torchbearer" then
+    for _, st in ipairs(STATS) do stats[st] = a.class == "MAA" and 12 or 10 end
+  else
+    for _, st in ipairs(STATS) do stats[st] = (a.stats or {})[st] or 10 end
+    for st, v in pairs(a.background_stats or {}) do if stats[st] then stats[st] = stats[st] + v end end
+    hp = math.max(1, (a.hp or 0) + mod(stats.con))
+    xp = (rules.levels[a.level or 1] or {}).xp or 0
+  end
+  local id, why = dm.campaign.add_pawn_type { name = name, side = "Player", hero = true }
+  if not id then return false, why end
+  local skills = {}
+  for _, t in ipairs(a.talents or {}) do skills[#skills + 1] = { name = t, add = "", to = "" } end
+  dm.campaign.edit((who and (who .. ": ") or "") .. "hire " .. name, function(d)
+    d.characters = d.characters or {}
+    d.characters[id] = { class = a.class, xp = xp, hp = hp, max_hp = hp, follower = true, share = 0.5, stats = stats, skills = skills, spells = {},
+      note = a.background_other, bio = { race = a.race, background = a.background, occupation = a.occupation, height = a.height,
+        age = a.age and tostring(a.age) or nil, languages = { "Common" } } }
+    if d.guild and d.guild.applicants then table.remove(d.guild.applicants, index) end
+  end)
+  dm.status("hired " .. name .. ": place their pawn from the pawn panel", "success")
+  return true
+end
+
+-- the offers the workbook's Guild sheet lets you pick (its I2 list)
+local OFFERS = { "0", "10", "100", "1000", "10000", "100000" }
+local guild_form = { gold = 100 }
+local guild_pick = nil
+local swap_form = {} -- { index, a, b }: the two stats picked to swap
+
+local function draw_guild()
+  local p = panels.guild
+  if not p then return end
+  local g = dm.campaign.data().guild or {}
+  local P = pay_grade(guild_form.gold)
+  local function send(op, a)
+    if dm.is_dm() then
+      if op == "roll" then return roll_guild(a.gold) end
+      if op == "hire" then return hire(a.index) end
+      if op == "name" then
+        dm.campaign.edit("the guild hall: rename to " .. a.name, function(d) d.guild.applicants[a.index].name = a.name end)
+        return true
+      end
+      if op == "class" then return choose_class(a.index, a.class) end
+      if op == "swap" then return swap_stats(a.index, a.a, a.b) end
+      if op == "talent" then return pick_talent(a.index, a.k, a.pick) end
+    end
+    if dm.send("guild", { op = op, gold = a.gold, index = a.index, name = a.name, class = a.class, a = a.a, b = a.b, k = a.k, pick = a.pick }) then return true end
+    return false, "not joined"
+  end
+  local items = {
+    { kind = "row",
+      { kind = "choice", label = "gold offered", options = OFFERS, value = tostring(math.floor(guild_form.gold)), on_change = function(v) guild_form.gold = tonumber(v) or 0; draw_guild() end },
+      { kind = "button", label = "find applicants", style = "primary", on_click = function()
+        guild_pick = nil
+        report(send("roll", { gold = guild_form.gold }))
+      end } },
+    { kind = "text", text = "pay grade " .. P .. " (its digits): " .. (P + 1) .. "d4-4 applicants, " .. (P + 1) .. "0% of them classed, mercenaries level " .. math.max(1, P - 5) .. " to " .. math.min(10, P + 4), style = "muted" },
+  }
+  local list = {}
+  for i, a in ipairs(g.applicants or {}) do
+    local line = (a.level and ("level " .. a.level) or "") .. (a.hp and (" · hp " .. a.hp) or (HP_DIE[a.class] == nil and a.level and " · hp: roll" or ""))
+    local st = {}
+    if a.stats then for _, s2 in ipairs(STATS) do st[#st + 1] = STAT_LABEL[s2] .. " " .. a.stats[s2] end end
+    list[#list + 1] = { text = (a.name or "?") .. (line ~= "" and (" · " .. line) or ""), sub = #st > 0 and table.concat(st, " ") or "no stats (" .. (a.class == "MAA" and "12s" or "10s") .. " when hired)",
+      active = guild_pick == i, on_click = function() guild_pick = (guild_pick ~= i) and i or nil; draw_guild() end,
+      right = { tag("race", a.race), tag("class", a.class),
+        { kind = "button", label = "hire", enabled = undecided(a) == nil, tip = undecided(a),
+          on_click = function() report(send("hire", { index = i })); guild_pick = nil end } } }
+  end
+  if g.count then
+    items[#items + 1] = { kind = "section", title = "applicants for " .. fmt(g.gold or 0) .. " gp",
+      description = g.count.total .. " came: " .. g.count.mercs .. " mercenaries, " .. g.count.maa .. " men-at-arms, " .. g.count.torch .. " torchbearers. every roll is in the dice log" }
+  end
+  items[#items + 1] = { kind = "list", items = list, empty = "nobody yet: offer some gold" }
+  -- the picked applicant, pinned at the bottom (user: readable on a TV)
+  local list_items = items
+  items = {}
+  local a = guild_pick and (g.applicants or {})[guild_pick]
+  if swap_form.index ~= guild_pick then swap_form = {} end
+  if a then
+    local idx = guild_pick
+    items[#items + 1] = { kind = "section", title = a.name or "?", description = "click hire to take them on: background changes to stats and CON's hp come then" }
+    items[#items + 1] = { kind = "textbox", label = "name", value = a.name or "", on_change = function(v)
+      v = v:match("^%s*(.-)%s*$")
+      if v ~= "" then report(send("name", { index = idx, name = v })) end
+    end }
+    -- big enough to read from across the table (user: a TV)
+    items[#items + 1] = { kind = "row", tag("race", a.race), tag("class", a.class),
+      { kind = "text", text = (a.level and ("level " .. a.level) or "") .. (a.hp and (" · hp " .. a.hp) or ""), style = "strong" } }
+    if a.class == "Choose" then
+      local classes = {}
+      for _, c in ipairs(MERC_CLASSES) do if c ~= "Choose" then classes[#classes + 1] = c end end
+      items[#items + 1] = { kind = "choice", label = "pick a class (talents follow the rolls below, hp is rolled)", options = classes, value = "",
+        on_change = function(v) report(send("class", { index = idx, class = v })) end }
+    end
+    if a.occupation then items[#items + 1] = { kind = "text", text = "occupation: " .. a.occupation .. (a.occupation_note and (" (" .. a.occupation_note .. ")") or "") } end
+    if a.background then
+      local fx = {}
+      for st, v in pairs(a.background_stats or {}) do fx[#fx + 1] = signed(v) .. " " .. STAT_LABEL[st] end
+      table.sort(fx)
+      items[#items + 1] = { kind = "text", text = "background: " .. a.background .. (#fx > 0 and (" (" .. table.concat(fx, ", ") .. ")") or "")
+        .. (a.background_note and (": " .. a.background_note) or "") .. (a.background_other and (" · " .. a.background_other) or "") }
+    end
+    if a.stats then
+      local st = {}
+      for _, s2 in ipairs(STATS) do st[#st + 1] = STAT_LABEL[s2] .. " " .. a.stats[s2] end
+      items[#items + 1] = { kind = "text", text = table.concat(st, "  "), style = "strong" }
+    end
+    if a.talents and #a.talents > 0 then
+      local tl = {}
+      local tab = rules.talents[a.class]
+      local racial = (a.race ~= "Human" and a.race ~= "Half-Elf" and RACIAL[a.race]) and 1 or 0
+      for n, t in ipairs(a.talents) do
+        local k = n - racial
+        local roll = (a.talent_rolls or {})[k]
+        local right = nil
+        local text = t
+        if roll and roll.alt and tab then
+          -- "A OR B": chips to pick one; the full text of both stays readable
+          text = "A: " .. (tab[tostring(roll.sum)] or "?") .. "   B: " .. (tab[tostring(roll.alt)] or "?")
+          if roll.pick == "A" or roll.pick == "B" then text = (roll.pick == "A" and tab[tostring(roll.sum)] or tab[tostring(roll.alt)]) or "?" end
+          right = { { kind = "choice", options = { "A", "B" }, value = roll.pick or "", tip = "which of the two",
+            on_change = function(v) report(send("talent", { index = idx, k = k, pick = v })) end } }
+        end
+        tl[#tl + 1] = { text = text, right = right }
+      end
+      items[#items + 1] = { kind = "text", text = "talents", style = "muted" }
+      items[#items + 1] = { kind = "list", items = tl }
+    end
+    if is_merc(a) then
+      if a.swapped then
+        items[#items + 1] = { kind = "text", text = "swapped " .. STAT_LABEL[a.swapped[1]] .. " and " .. STAT_LABEL[a.swapped[2]] .. " (once only; undo takes it back)", style = "muted" }
+      else
+        swap_form.index = idx
+        local labels, by = {}, {}
+        for _, st in ipairs(STATS) do labels[#labels + 1] = STAT_LABEL[st]; by[STAT_LABEL[st]] = st end
+        items[#items + 1] = { kind = "row",
+          { kind = "text", text = "Swap two stats:", style = "strong" },
+          { kind = "choice", style = "dropdown", options = labels, value = swap_form.a and STAT_LABEL[swap_form.a] or "", on_change = function(v) swap_form.a = by[v]; draw_guild() end },
+          { kind = "choice", style = "dropdown", options = labels, value = swap_form.b and STAT_LABEL[swap_form.b] or "", on_change = function(v) swap_form.b = by[v]; draw_guild() end },
+          { kind = "button", label = "OK", style = "primary", enabled = swap_form.a ~= nil and swap_form.b ~= nil and swap_form.a ~= swap_form.b,
+            on_click = function()
+              local ok, why = send("swap", { index = idx, a = swap_form.a, b = swap_form.b })
+              report(ok, why)
+              swap_form = {}
+            end } }
+      end
+    end
+    local still = undecided(a)
+    if still then items[#items + 1] = { kind = "text", text = "to hire: " .. still, style = "hint" } end
+    if a.height then items[#items + 1] = { kind = "text", text = a.height .. " tall · " .. tostring(a.age) .. " years old", style = "muted" } end
+  end
+  p.set(list_items)
+  p.footer(items)
+end
+
+local DRAW = { bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild }
+local TITLES = { bank = { "bank", 560 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
 local function open(which)
   if not panels[which] then panels[which] = dm.panel { id = which, title = TITLES[which][1], width = TITLES[which][2] } end
   DRAW[which]()
@@ -1043,11 +1484,40 @@ end
 dm.on("map_changed", function()
   for which, p in pairs(panels) do if p.shown() then DRAW[which]() end end
 end)
+dm.on("setting_changed", function()
+  if panels.guild and panels.guild.shown() then draw_guild() end
+end)
 
 open_part = open
 
+-- players use the guild through the DM
+guild_action = function(player, a)
+  if a.op == "roll" then
+    if type(a.gold) ~= "number" or a.gold < 0 then return false, "offer some gold" end
+    return roll_guild(a.gold, player)
+  elseif a.op == "hire" then
+    if type(a.index) ~= "number" then return false, "which applicant?" end
+    return hire(a.index, player)
+  elseif a.op == "swap" then
+    if type(a.index) ~= "number" or type(a.a) ~= "string" or type(a.b) ~= "string" then return false, "which stats?" end
+    return swap_stats(a.index, a.a, a.b, player)
+  elseif a.op == "talent" then
+    if type(a.index) ~= "number" or type(a.k) ~= "number" or type(a.pick) ~= "string" then return false, "which talent?" end
+    return pick_talent(a.index, a.k, a.pick, player)
+  elseif a.op == "class" then
+    if type(a.index) ~= "number" or type(a.class) ~= "string" then return false, "which applicant?" end
+    return choose_class(a.index, a.class, player)
+  elseif a.op == "name" then
+    local g = dm.campaign.data().guild or {}
+    if type(a.index) ~= "number" or not (g.applicants or {})[a.index] or type(a.name) ~= "string" or a.name == "" then return false, "which applicant?" end
+    dm.campaign.edit(player .. ": the guild hall: rename to " .. a.name:sub(1, 60), function(d) d.guild.applicants[a.index].name = a.name:sub(1, 60) end)
+    return true
+  end
+  return false, "the guild hall has no " .. tostring(a.op)
+end
+
 -- the campaign's hub: the bank, the logs, and (the DM) the import
 import_panel = dm.panel { id = "barrowmaze", title = "barrowmaze", width = 420 }
-dm.bar.button { id = "barrowmaze", label = "barrowmaze", tip = "the campaign: bank, calendar, loot log, grave" .. (dm.is_dm() and ", import" or ""), on_click = function()
+dm.bar.button { id = "barrowmaze", label = "barrowmaze", tip = "the campaign: bank, calendar, loot log, grave, guild hall" .. (dm.is_dm() and ", import" or ""), on_click = function()
   import_panel.toggle(); draw_import()
 end }

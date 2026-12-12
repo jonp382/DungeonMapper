@@ -20,3 +20,10 @@ The barrowmaze button opens the campaign's parts:
 - **loot log**: what was sold, and when.
 - **calendar**: the in-game days; "new day" counts everyone's days on.
 - **grave**: the DM sends a character here from its sheet.
+- **guild hall**: offer gold and roll applicants as the workbook does (the pay
+  grade is how many digits the offer has). Hiring one makes their pawn type and
+  a follower's character; every stat stays editable on the sheet. Every roll
+  goes in the dice log.
+
+Also requires the `dice` addon: roll in the app or type in real dice, and a
+log of every roll.

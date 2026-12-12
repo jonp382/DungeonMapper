@@ -375,6 +375,19 @@ public sealed class LuaAddon
             }
             return ctx.Return(list);
         });
+        // a new pawn type (the DM's): { name, side = "Player" | "Ally" | "Enemy" | "Neutral", hero }
+        camp["add_pawn_type"] = Fn("add_pawn_type", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.campaign.add_pawn_type's description");
+            string name = (OptText(spec, "name") ?? "").Trim();
+            if (name.Length == 0) throw new DataError("a pawn type needs a name");
+            if (name.Length > 60) throw new DataError("a pawn type's name is 60 letters at most");
+            string side = OptText(spec, "side") ?? "Neutral";
+            if (side is not ("Player" or "Ally" or "Enemy" or "Neutral")) throw new DataError($"no side \"{side}\" (there are: Player, Ally, Enemy, Neutral)");
+            bool hero = spec["hero"].Type == LuaValueType.Boolean && spec["hero"].Read<bool>();
+            var id = _host.AddPawnType(name, side, hero);
+            return id is null ? ctx.Return(LuaValue.Nil, "only the DM adds pawn types") : ctx.Return(id);
+        });
         dm["campaign"] = camp;
 
         // json text in and out (a character exported from another app)
@@ -504,11 +517,21 @@ public sealed class LuaAddon
             string title = OptText(spec, "title") ?? throw new DataError("a panel needs a title");
             double width = Math.Clamp(OptNumber(spec, "width") ?? 260, 160, 600);
             var content = new List<UiNode>();
-            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content));
+            List<UiNode>? footer = null;
+            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content, footer));
             Push();
             var h = new LuaTable();
             h["set"] = Fn("set", c => { content = Nodes(TableArg(c, Self(c, h), "panel.set's content"), "panel.set"); Push(); return 0; });
             h["title"] = Fn("title", c => { title = Text(c, Self(c, h), "panel.title's text"); Push(); return 0; });
+            // pieces pinned at the bottom, out of the scrolling; nil or {} takes them away
+            h["footer"] = Fn("footer", c =>
+            {
+                int at = Self(c, h);
+                footer = c.ArgumentCount > at && c.GetArgument(at).TryRead<LuaTable>(out var ft) ? Nodes(ft, "panel.footer") : null;
+                if (footer is { Count: 0 }) footer = null;
+                Push();
+                return 0;
+            });
             h["show"] = Fn("show", c => { _host.ShowPanel(key, true); return 0; });
             h["hide"] = Fn("hide", c => { _host.ShowPanel(key, false); return 0; });
             h["toggle"] = Fn("toggle", c => { _host.ShowPanel(key, !_host.PanelShown(key)); return 0; });
@@ -702,6 +725,12 @@ public sealed class LuaAddon
             return kind switch
             {
                 "text" => new UiNode { Kind = kind, Text = OptText(t, "text") ?? "", Style = OptText(t, "style"), Tip = OptText(t, "tip") },
+                "tag" => new UiNode
+                {
+                    Kind = kind, Text = OptText(t, "text") ?? "", Tip = OptText(t, "tip"),
+                    Color = OptText(t, "color") is { } tc && System.Text.RegularExpressions.Regex.IsMatch(tc, "^#[0-9a-fA-F]{6}$") ? tc
+                        : throw new DataError("a tag's color is \"#rrggbb\""),
+                },
                 "section" => new UiNode { Kind = kind, Text = OptText(t, "title") ?? OptText(t, "text") ?? "", Sub = OptText(t, "description") },
                 "divider" => new UiNode { Kind = kind },
                 "button" => new UiNode
@@ -724,7 +753,8 @@ public sealed class LuaAddon
                 },
                 "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t),
                     Suggestions = OptList(t, "suggestions") },
-                "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t) },
+                "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t),
+                    Style = OptText(t, "style"), Tip = OptText(t, "tip") },
                 "portrait" => new UiNode
                 {
                     Kind = kind, Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),

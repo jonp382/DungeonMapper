@@ -11145,7 +11145,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 // workbook's character sheet, its numbers, the import, edits through the DM ---
 {
     var root = Path.Combine(Path.GetTempPath(), "dmtest_bm_" + Guid.NewGuid().ToString("N")[..8]);
-    foreach (var id in new[] { "inventory", "equipment", "barrowmaze", "combat" })
+    foreach (var id in new[] { "inventory", "equipment", "barrowmaze", "combat", "dice" })
     {
         Directory.CreateDirectory(Path.Combine(root, id));
         foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
@@ -11277,7 +11277,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         AddItem("rope hemp (50ft.)");
         Check(hi.Steps.Last() == "Mira gets Rope, hemp (50 ft.)", $"inventory: a catalog name typed without its exact spaces and commas is the catalog's item ({hi.Steps.Last()})");
         All(hi.Panels["inventory"].Content).First(n => n.Text == "Torch (6 turns)").OnClick!();
-        var detail = All(hi.Panels["inventory"].Content).ToList();
+        var detail = All(hi.Panels["inventory"].Footer!).ToList();
+        Check(!All(hi.Panels["inventory"].Content).Any(n => n.Label == "move to"), "inventory: a clicked item's details are pinned at the bottom, not in the scrolling list");
         Check(!detail.Any(n => n.Label == "weight each") && detail.Any(n => n.Label == "move to") && detail.Any(n => n.Label == "give to") && detail.Any(n => n.Label == "drop it"),
             "inventory: a catalog item: move, give or drop it (its weight and value are the catalog's)");
         detail.First(n => n.Label == "move to").OnChange!("equipped");
@@ -11298,7 +11299,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Opened("inventory", mira);
         Check(hi.Panels["inventory"].Title == "Mira's things", "inventory: and back");
         All(hi.Panels["inventory"].Content).First(n => n.Text == "Gem").OnClick!();
-        All(hi.Panels["inventory"].Content).First(n => n.Kind == "choice" && n.Label == "give to").OnChange!("Bo");
+        All(hi.Panels["inventory"].Footer!).First(n => n.Kind == "choice" && n.Label == "give to").OnChange!("Bo");
         Check(hi.Campaign["holders"]?["t:bo"]?["items"]?[0]?["name"]?.ToString() == "Gem" && hi.Steps.Last() == "Mira gives Gem to Bo",
             "inventory: giving an item to another character");
         All(hi.Panels["inventory"].Content).First(n => n.Kind == "number" && n.Label == "gp").OnChange!(200.0);
@@ -11409,6 +11410,208 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var graveText = Texts(hb.Panels["grave"].Content);
         Check(hb.Campaign["characters"]!["bo"] is null && hb.Steps.Last() == "Bo goes to the grave" && graveText.Contains("Bo · Fighter 1 | Eaten (Giant Toad) · day 2, Mon Jun 2 · lived 5 days"),
             $"grave: a character goes to the grave from its sheet, with how and when it died ({string.Join(" / ", graveText)})");
+        // --- dice: rolls, real dice typed in, the log ---
+        var hd = hosts["dice"];
+        hd.Bar["dice"].OnClick!();
+        List<DungeonMapper.PluginSupport.UiNode> DiceP() => All(hd.Panels["dice"].Content).ToList();
+        DiceP().First(n => n.Kind == "textbox" && n.Label == "roll").OnChange!("3d6+2");
+        DiceP().First(n => n.Kind == "textbox" && n.Label == "for").OnChange!("a save");
+        DiceP().First(n => n.Kind == "button" && n.Label == "roll").OnClick!();
+        RaiseAll();
+        var dl = hd.Campaign["log"]!.AsArray();
+        var e0 = dl.Last()!;
+        var dsum = e0["rolls"]!.AsArray().Sum(x => double.Parse(x!.ToJsonString()));
+        Check(dl.Count == 1 && e0["expr"]!.ToString() == "3d6+2" && e0["rolls"]!.AsArray().Count == 3 && Dn(e0["total"]) == dsum + 2 && dsum >= 3 && dsum <= 18
+            && e0["who"]!.ToString() == "DM" && e0["what"]!.ToString() == "a save", $"dice: a roll is logged with each die ({e0.ToJsonString()})");
+        DiceP().First(n => n.Kind == "number" && n.Label == "the dice showed").OnChange!(14.0);
+        DiceP().First(n => n.Label == "log it").OnClick!();
+        RaiseAll();
+        var dtext = Texts(hd.Panels["dice"].Content);
+        Check(dtext.Contains("DM: 3d6+2 = 14 | a save · real dice"), $"dice: real dice typed in are logged as such ({string.Join(" / ", dtext)})");
+        DiceP().First(n => n.Kind == "textbox" && n.Label == "roll").OnChange!("2x6");
+        DiceP().First(n => n.Kind == "button" && n.Label == "roll").OnClick!();
+        Check(said.Any(x => x.text.Contains("can not read \"2x6\"")) && hd.Campaign["log"]!.AsArray().Count == 2, "dice: a roll it can not read is a warning, not logged");
+        Check(hd.PlayerActionHandler!("Dee", "log", J("{\"what\":\"attack\",\"expr\":\"1d20\",\"total\":12,\"typed\":true}")) is null
+            && hd.Campaign["log"]!.AsArray().Last()!["who"]!.ToString() == "Dee", "dice: a player's roll goes in the log through the DM");
+
+        // --- the guild hall (the workbook's Hirelings macro) ---
+        var added = new List<DungeonMapper.PluginSupport.PawnTypeInfo>();
+        void OnAdded(DungeonMapper.PluginSupport.PawnTypeInfo t) { added.Add(t); foreach (var h in hosts.Values) h.PawnTypes = h.PawnTypes.Append(t).ToList(); }
+        TestHost.TypeAdded += OnAdded;
+        try
+        {
+            All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "guild hall").OnClick!();
+            List<DungeonMapper.PluginSupport.UiNode> GuildP() => All(hb.Panels["guild"].Content).Concat(All(hb.Panels["guild"].Footer ?? new())).ToList();
+            var bad = new List<string>();
+            foreach (var gold in new[] { 0.0, 10, 100, 1000, 10000, 100000 })
+            {
+                for (int rep = 0; rep < 15; rep++)
+                {
+                    GuildP().First(n => n.Kind == "choice" && n.Label == "gold offered").OnChange!(((long)gold).ToString());
+                    GuildP().First(n => n.Label == "find applicants").OnClick!();
+                    RaiseAll();
+                    int P = ((long)gold).ToString().Length;
+                    var g = hb.Campaign["guild"]!;
+                    var apps = g["applicants"]!.AsArray();
+                    var batch = hd.Campaign["log"]!.AsArray().Last()!;
+                    var parts = batch["parts"]!.AsArray();
+                    double appRolls = parts.Where(x => x!["label"]!.ToString().StartsWith("applicants ")).Sum(x => Dn(x!["total"]));
+                    int nAppDice = parts.Count(x => x!["label"]!.ToString().StartsWith("applicants "));
+                    int total = (int)Math.Max(appRolls - 4, 1);
+                    int mercs = (int)Math.Floor(total * (P + 1) / 10.0);
+                    int maa = Math.Max(0, Math.Min(P > 4 ? (int)Math.Floor(total * 0.3) - 1 : (int)Math.Floor(total * 0.4), total - mercs));
+                    string tag = $"{gold} gp #{rep}";
+                    if (nAppDice != P + 1) bad.Add($"{tag}: {nAppDice} applicant dice");
+                    if (apps.Count != total) bad.Add($"{tag}: {apps.Count} applicants, not {total}");
+                    if (apps.Count(x => x!["class"]!.ToString() == "MAA") != maa) bad.Add($"{tag}: men-at-arms");
+                    if (apps.Count(x => x!["class"]!.ToString() is not ("MAA" or "Torchbearer")) != mercs) bad.Add($"{tag}: mercs");
+                    foreach (var x in apps.Take(mercs))
+                    {
+                        var st = x!["stats"]!.AsObject().Select(kv => Dn(kv.Value)).ToList();
+                        double lv = Dn(x["level"]);
+                        if (st.Count != 6 || st.Max() < 14 || st.Min() < 3 || st.Max() > 18) bad.Add($"{tag}: stats {x["stats"]!.ToJsonString()}");
+                        if (lv < Math.Max(1, P - 5) || lv > Math.Min(10, P + 4)) bad.Add($"{tag}: level {lv}");
+                        var cls = x["class"]!.ToString();
+                        if (cls != "Choose")
+                        {
+                            int die = cls is "Wizard" or "Thief" or "Houndmaster" ? 4 : cls is "Bard" or "Priest" or "Necromancer" ? 6 : 8;
+                            double hp = Dn(x["hp"]); bool dwarf = x["race"]!.ToString() == "Dwarf";
+                            if (hp < lv + (dwarf ? 2 : 0) || hp > lv * die + (dwarf ? 2 : 0)) bad.Add($"{tag}: hp {hp} for {cls} {lv}");
+                            int want = (x["race"]!.ToString() is "Human" or "Half-Elf" ? 0 : 1) + (x["race"]!.ToString() == "Human" ? 2 : 1) + (lv > 2 ? (int)((lv + 1) / 2) - 1 : 0);
+                            if (x["talents"]!.AsArray().Count != want || x["talents"]!.AsArray().Any(t => t!.ToString().Contains('?'))) bad.Add($"{tag}: talents {x["talents"]!.ToJsonString()} for {x["race"]} {lv}");
+                        }
+                        if (x["occupation"] is null || x["background"] is null || x["height"] is null || x["age"] is null) bad.Add($"{tag}: occupation, background, height, age");
+                    }
+                    if (apps.Select(x => x!["name"]!.ToString()).Distinct().Count() != apps.Count) bad.Add($"{tag}: two with one name");
+                    if (!batch["what"]!.ToString().Contains("guild hall")) bad.Add($"{tag}: not in the dice log");
+                }
+            }
+            Check(bad.Count == 0, $"guild hall: 90 offers (all six the workbook lists) rolled as the workbook rolls them (applicants, mercs, men-at-arms, levels, hp, stats, talents) ({string.Join("; ", bad.Take(6))})");
+            var firstRow = hb.Panels["guild"].Content.Where(n => n.Kind == "list").SelectMany(n => n.Items).First();
+            var firstApp = hb.Campaign["guild"]!["applicants"]![0]!;
+            Check(firstRow.Right.Count == 3 && firstRow.Right[0].Kind == "tag" && firstRow.Right[0].Text == firstApp["race"]!.ToString()
+                && firstRow.Right[1].Text == firstApp["class"]!.ToString() && firstRow.Right.All(n => n.Kind != "tag" || (n.Color ?? "").StartsWith("#")),
+                $"guild hall: race and class are colored tags ({string.Join(", ", firstRow.Right.Select(n => n.Text + " " + n.Color))})");
+            var gtext = Texts(hb.Panels["guild"].Content);
+            Check(gtext.Any(x => x.StartsWith("pay grade 6 (its digits): 7d4-4 applicants")) && GuildP().First(n => n.Label == "gold offered").Options.SequenceEqual(new[] { "0", "10", "100", "1000", "10000", "100000" }) && gtext.Any(x => x.Contains("every roll is in the dice log")),
+                $"guild hall: says the pay grade and where the rolls are ({string.Join(" / ", gtext.Take(4))})");
+            // a hire: a pawn type and a follower
+            GuildP().First(n => n.Kind == "choice" && n.Label == "gold offered").OnChange!("1000");
+            Dictionary<string, double>? appStats = null; string appName = ""; JsonNode? app = null;
+            for (int tries = 0; tries < 50 && app is null; tries++)
+            {
+                GuildP().First(n => n.Label == "find applicants").OnClick!();
+                RaiseAll();
+                app = hb.Campaign["guild"]!["applicants"]!.AsArray().FirstOrDefault(x => x!["class"]!.ToString() is not ("MAA" or "Torchbearer" or "Choose") && x["race"]!.ToString() != "Half-Elf");
+            }
+            int idx = hb.Campaign["guild"]!["applicants"]!.AsArray().IndexOf(app!);
+            appStats = app!["stats"]!.AsObject().ToDictionary(kv => kv.Key, kv => Dn(kv.Value));
+            foreach (var kv in app["background_stats"]?.AsObject() ?? new System.Text.Json.Nodes.JsonObject()) appStats[kv.Key] += Dn(kv.Value);
+            int before = hb.Campaign["guild"]!["applicants"]!.AsArray().Count;
+            var appRow = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(idx);
+            appRow.OnClick!();
+            GuildP().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Wat");
+            RaiseAll();
+            // swap two stats, once
+            var drops = GuildP().Where(n => n.Kind == "choice" && n.Style == "dropdown").ToList();
+            Check(drops.Count == 2 && drops[0].Options.SequenceEqual(new[] { "STR", "DEX", "CON", "INT", "WIS", "CHA" }) && !GuildP().First(n => n.Label == "OK").Enabled
+                && GuildP().Any(n => n.Text == "Swap two stats:"), "guild hall: a mercenary has 'Swap two stats:' with two dropdowns, OK waits for both");
+            drops[0].OnChange!("STR"); GuildP().Where(n => n.Kind == "choice" && n.Style == "dropdown").ElementAt(1).OnChange!("WIS");
+            GuildP().First(n => n.Label == "OK").OnClick!();
+            RaiseAll();
+            // the hire adds the background to the swapped stats
+            var swappedApp = hb.Campaign["guild"]!["applicants"]![idx]!;
+            appStats = swappedApp["stats"]!.AsObject().ToDictionary(kv => kv.Key, kv => Dn(kv.Value));
+            foreach (var kv in swappedApp["background_stats"]?.AsObject() ?? new System.Text.Json.Nodes.JsonObject()) appStats[kv.Key] += Dn(kv.Value);
+            Check(hb.Steps.Last() == "the guild hall: Wat swaps STR and WIS" && !GuildP().Any(n => n.Text == "Swap two stats:")
+                && GuildP().Any(n => (n.Text ?? "").StartsWith("swapped STR and WIS"))
+                && hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"swap\",\"index\":" + (idx + 1) + ",\"a\":\"dex\",\"b\":\"con\"}")) == "Wat has swapped stats already",
+                $"guild hall: the swap is made once, and never again ({hb.Steps.Last()})");
+            appRow = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(idx);
+            appRow.Right.First(n => n.Label == "hire").OnClick!();
+            RaiseAll();
+            var hired = added.LastOrDefault();
+            var hc2 = hired is null ? null : hb.Campaign["characters"]![hired.Id];
+            double conMod = Math.Floor((appStats["con"] - 10) / 2);
+            Check(hired is not null && hired.Name == "Wat" && hired.Affiliation == "Player" && hired.Hero && hc2 is not null
+                && hc2["follower"]!.GetValue<bool>() && Dn(hc2["share"]) == 0.5 && hc2["class"]!.ToString() == app["class"]!.ToString()
+                && appStats.All(kv => Dn(hc2["stats"]![kv.Key]) == kv.Value) && Dn(hc2["max_hp"]) == Math.Max(1, Dn(app["hp"]) + conMod)
+                && Dn(hc2["xp"]) == new[] { 0, 2000, 4000, 8000, 15000, 30000, 65000, 125000, 200000, 350000 }[(int)Dn(app["level"]) - 1]
+                && hb.Campaign["guild"]!["applicants"]!.AsArray().Count == before - 1 && hb.Steps.Last() == "hire Wat",
+                $"guild hall: a hire is a Player hero pawn type and a follower, background stats and CON's hp added ({hired?.Name} {hc2?.ToJsonString()})");
+            // a "Choose" applicant: its 2d6 sums show, picking a class reads that class's table and rolls hp
+            GuildP().First(n => n.Kind == "choice" && n.Label == "gold offered").OnChange!("100000");
+            JsonNode? ch = null;
+            for (int tries = 0; tries < 200 && ch is null; tries++)
+            {
+                GuildP().First(n => n.Label == "find applicants").OnClick!();
+                RaiseAll();
+                ch = hb.Campaign["guild"]!["applicants"]!.AsArray().FirstOrDefault(x => x!["class"]!.ToString() == "Choose");
+            }
+            if (ch is null) Check(false, "guild hall: no Choose applicant came in 200 offers");
+            else
+            {
+                int ci = hb.Campaign["guild"]!["applicants"]!.AsArray().IndexOf(ch);
+                var sums = ch["talent_rolls"]!.AsArray().Select(t => (int)Dn(t!["sum"])).ToList();
+                var shown = ch["talents"]!.AsArray().Select(t => t!.ToString()).Where(t => !t.StartsWith("Racial")).ToList();
+                bool halfElf = ch["race"]!.ToString() == "Half-Elf";
+                Check(halfElf || shown.SequenceEqual(sums.Select(n => "talent roll " + n)), $"guild hall: a Choose applicant shows its talent rolls ({string.Join("; ", shown)})");
+                GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(ci).OnClick!();
+                var gdet = GuildP();
+                var stline = string.Join("  ", new[] { "str", "dex", "con", "int", "wis", "cha" }.Select(k => k.ToUpperInvariant() + " " + Dn(ch["stats"]![k])));
+                Check(gdet.Any(n => n.Kind == "text" && n.Text == stline) && gdet.Any(n => n.Kind == "text" && (n.Text ?? "").StartsWith("occupation: "))
+                    && gdet.Any(n => n.Kind == "text" && (n.Text ?? "").StartsWith("background: ")) && gdet.Any(n => n.Text == "talents"),
+                    $"guild hall: a picked applicant shows occupation, background, stats and talents ({stline})");
+                var chooseRow = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(ci);
+                Check(!chooseRow.Right.Last().Enabled && chooseRow.Right.Last().Tip == "pick their class first"
+                    && hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"hire\",\"index\":" + (ci + 1) + "}")) == "pick their class first",
+                    "guild hall: a Choose applicant can not be hired before their class is picked");
+                int logBefore = hd.Campaign["log"]!.AsArray().Count;
+                gdet.First(n => n.Kind == "choice" && (n.Label ?? "").StartsWith("pick a class")).OnChange!("Barbarian");
+                RaiseAll();
+                var after = hb.Campaign["guild"]!["applicants"]![ci]!;
+                var tab = new Dictionary<int, string> { [2] = "Gain an additional Brutal die", [3] = "+1 melee dmg", [4] = "+1 melee dmg", [5] = "+1 melee dmg", [6] = "+1 melee dmg",
+                    [7] = "+2 STR/CON", [8] = "+2 STR/CON", [9] = "+2 STR/CON", [10] = "+1 crit range", [11] = "+1 crit range", [12] = "Choose talent or +2 distributable stat" };
+                var nowShown = after["talents"]!.AsArray().Select(t => t!.ToString()).Where(t => !t.StartsWith("Racial")).ToList();
+                double hpNow = Dn(after["hp"]); double lvC = Dn(after["level"]); bool dw = after["race"]!.ToString() == "Dwarf";
+                Check(after["class"]!.ToString() == "Barbarian" && (halfElf || nowShown.SequenceEqual(sums.Select(n => tab[n])))
+                    && hpNow >= lvC + (dw ? 2 : 0) && hpNow <= lvC * 8 + (dw ? 2 : 0)
+                    && hd.Campaign["log"]!.AsArray().Count == logBefore + 1 && hd.Campaign["log"]!.AsArray().Last()!["what"]!.ToString().Contains("hp as a Barbarian"),
+                    $"guild hall: picking Barbarian turns the rolls into Barbarian talents and rolls hp, in the dice log ({string.Join("; ", nowShown)}; hp {hpNow})");
+            }
+            // a half-elf's "A OR B" talents: chips to pick, and no hire before
+            JsonNode? hElf = null;
+            for (int tries = 0; tries < 300 && hElf is null; tries++)
+            {
+                GuildP().First(n => n.Label == "find applicants").OnClick!();
+                RaiseAll();
+                hElf = hb.Campaign["guild"]!["applicants"]!.AsArray().FirstOrDefault(x => x!["race"]!.ToString() == "Half-Elf" && x["class"]!.ToString() is not ("MAA" or "Torchbearer" or "Choose"));
+            }
+            if (hElf is null) Check(false, "guild hall: no half-elf mercenary came in 300 offers");
+            else
+            {
+                int hi2 = hb.Campaign["guild"]!["applicants"]!.AsArray().IndexOf(hElf);
+                string Row(int k) => GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(hi2).Right.Last().Tip ?? "";
+                Check(Row(0) == "pick their talents first (A or B)", $"guild hall: a half-elf can not be hired before picking A or B ({Row(0)})");
+                GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(hi2).OnClick!();
+                var abs = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).Where(it => it.Right.Any(r => r.Kind == "choice" && r.Options.SequenceEqual(new[] { "A", "B" }))).ToList();
+                int nAlt = hElf["talent_rolls"]!.AsArray().Count(t => t!["alt"] is not null);
+                Check(abs.Count == nAlt && nAlt > 0 && abs.All(it => it.Text!.StartsWith("A: ")), $"guild hall: each A OR B talent has A and B chips ({abs.Count} of {nAlt})");
+                var heClass = hElf["class"]!.ToString();
+                for (int k = 0; k < nAlt; k++)
+                {
+                    GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).Where(it => it.Right.Any(r => r.Kind == "choice" && r.Options.Contains("A"))).ElementAt(k)
+                        .Right.First(r => r.Kind == "choice").OnChange!("B");
+                    RaiseAll();
+                }
+                var heNow = hb.Campaign["guild"]!["applicants"]![hi2]!;
+                Check(heNow["talents"]!.AsArray().All(t => !t!.ToString().Contains(" OR ")) && Row(0) == "" && GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(hi2).Right.Last().Enabled,
+                    $"guild hall: once picked, the talents are the B ones and the half-elf can be hired ({heNow["talents"]!.ToJsonString()})");
+            }
+            Check(hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"roll\",\"gold\":50}")) is null && hb.Steps.Last().StartsWith("Dee: the guild hall:"),
+                "guild hall: players use it through the DM");
+        }
+        finally { TestHost.TypeAdded -= OnAdded; }
         DungeonMapper.PluginSupport.LuaAddon.Today = () => DateTime.Now;
 
         // the real workbook, when its check file is in agent/ (not in the repo: it has the friends' campaign)
@@ -11514,7 +11717,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 // --- inventory in the window: catalog weights reach a character's items ---
 {
     var root = Path.Combine(Path.GetTempPath(), "dmtest_invw_" + Guid.NewGuid().ToString("N")[..8]);
-    foreach (var id in new[] { "inventory", "equipment", "barrowmaze" })
+    foreach (var id in new[] { "inventory", "equipment", "barrowmaze", "dice" })
     {
         Directory.CreateDirectory(Path.Combine(root, id));
         foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
@@ -11566,6 +11769,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             list[i] = { text = "item " .. i, sub = "1 lb · 2 gp · drawn " .. n, right = { { kind = "number", value = i, min = 0, max = 99 } } }
           end
           p.set { { kind = "list", items = list } }
+          p.footer { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
+            { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
         end
         draw()
         dm.bar.button { id = "b", label = "redraw", on_click = function() draw(); p.show() end }
@@ -11597,6 +11802,17 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Pump();
         Check(Math.Abs(Sv().Offset.Y - 300) < 1 && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.TextBlock>().Any(tb => tb.Text == "1 lb · 2 gp · drawn 3"),
             $"addon panels: redrawn, it stays where it was scrolled to ({Sv().Offset.Y:0})");
+        var footSv = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault(x => x.Tag as string == "addon-panel-footer");
+        bool footOutside = footSv is not null && !Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Sv()).Contains(footSv)
+            && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv).OfType<Avalonia.Controls.TextBlock>().Any(tb => tb.Text == "picked: item 3")
+            && footSv.TranslatePoint(new Avalonia.Point(0, 0), Frame())!.Value.Y >= Sv().TranslatePoint(new Avalonia.Point(0, 0), Frame())!.Value.Y + Sv().Bounds.Height - 1;
+        var tagText = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(tb => tb.Text == "Wizard");
+        Check(footOutside && tagText?.Foreground is Avalonia.Media.ISolidColorBrush tb2 && tb2.Color == Avalonia.Media.Color.Parse("#5ca9f2"),
+            "addon panels: the footer is pinned under the scrolling content; a tag is a pill in its color");
+        var combo = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.ComboBox>().FirstOrDefault();
+        if (combo is not null) { combo.SelectedItem = "DEX"; Pump(); }
+        Check(combo is not null && combo.Items.Count == 2 && combo.SelectedItem as string == "DEX",
+            "addon panels: a choice with style dropdown is a dropdown");
         var grip = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.Border>().FirstOrDefault(b => b.Tag as string == "addon-panel-grip");
         var panelObj = ((System.Collections.IList)t.GetField("_addonPanels", flags)!.GetValue(w)!)[0]!;
         t.GetMethod("ResizeAddonPanel", flags)!.Invoke(w, new object[] { panelObj, 500.0, 250.0 });
@@ -11806,6 +12022,15 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
         return true;
     }
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnTypeInfo> PawnTypes { get; set; } = [];
+    // pawn types an addon added: every test host hears it (they share one campaign)
+    public static event Action<DungeonMapper.PluginSupport.PawnTypeInfo>? TypeAdded;
+    public string? AddPawnType(string name, string side, bool hero)
+    {
+        var t = new DungeonMapper.PluginSupport.PawnTypeInfo("added" + (++_added), name, side, hero);
+        TypeAdded?.Invoke(t);
+        return t.Id;
+    }
+    private static int _added;
     // the file a pick "chooses" (null = cancelled)
     public (string? text, string? name) PickResult;
     public List<string> Picks = new();

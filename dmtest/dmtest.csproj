@@ -16,6 +16,7 @@
     <None Include="../addons/inventory/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/inventory/%(Filename)%(Extension)" />
     <None Include="../addons/equipment/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/equipment/%(Filename)%(Extension)" />
     <None Include="../addons/barrowmaze/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/barrowmaze/%(Filename)%(Extension)" />
+    <None Include="../addons/dice/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/dice/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <PropertyGroup>

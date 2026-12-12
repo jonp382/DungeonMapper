@@ -60,6 +60,7 @@ local dm = ...
 | `dm.map.edit(step, fn(data, map))` | changes it as one undo step named `step`; false for players. `map` changes pawns in the same step (below) |
 | `dm.campaign.data()` | a copy of this addon's data for the whole campaign (below) |
 | `dm.campaign.edit(step, fn(data))` | changes it as one undo step; false for players |
+| `dm.campaign.add_pawn_type{ name, side, hero }` | adds a pawn type (side: Player, Ally, Enemy or Neutral) as one undo step: its id, or nil and why (players can not) |
 | `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero }` (players: the ones they were sent) |
 | `dm.json.decode(text)` | json text to Lua tables (lists start at 1; a json null leaves a hole). Not json: `nil, why` |
 | `dm.json.encode(value)` | a table to json text |
@@ -167,6 +168,7 @@ b.set { label = "round 2", active = true }   b.remove()
 
 local p = dm.panel { id = "turns", title = "turns", width = 260 }
 p.set { ...pieces... }   p.show()   p.hide()   p.toggle()   p.shown()   p.title("t")   p.remove()
+p.footer { ...pieces... }   -- pinned under the content, out of its scrolling (what was clicked); p.footer(nil) clears it
 
 local s = dm.strip { id = "order" }      -- a row under the toolbar, centered, not movable
 s.set { ...pieces... }   s.show()   s.hide()   s.shown()   s.remove()
@@ -199,10 +201,11 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `toggle` | `label`, `value`, `on_change(bool)` |
 | `number` | `label`, `value`, `min`, `max`, `relative` (typing `-7` or `+5` changes the value by that much, kept within min and max: damage and healing), `on_change(n)` (runs on enter or leaving the box) |
 | `textbox` | `label`, `value`, `placeholder`, `suggestions` (a list of names offered as the user types, like an item catalog), `on_change(text)` |
-| `choice` | `label`, `options`, `value`, `on_change(option)` |
+| `choice` | `label`, `options`, `value`, `on_change(option)`, `style = "dropdown"` (a dropdown instead of chips), `tip` |
 | `list` | `items`, `empty`; each item: `text`, `sub`, `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
+| `tag` | `text`, `color` (`"#rrggbb"`), `tip`: a small pill in that color (a class, a race). Goes in rows and in a list item's `right` |
 
 Every piece can also have a `tip`.
 
