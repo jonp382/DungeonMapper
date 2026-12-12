@@ -271,6 +271,8 @@ local function clean_list(v, fields)
   return out
 end
 
+local on_level_up -- the sheet's floating text (below)
+
 local function apply_set(type_id, field, value, who)
   local kind = FIELDS[field]
   if not kind then return false, "it can not change that" end
@@ -289,6 +291,7 @@ local function apply_set(type_id, field, value, who)
   end
   local shown = kind == "table" and "" or (" " .. tostring(value))
   local label = field:gsub("^stats%.", ""):gsub("^bio%.", ""):gsub("_", " ")
+  local before = level_of(character(type_id) or {})
   dm.campaign.edit((who and (who .. ": ") or "") .. name_of(type_id) .. "'s " .. label .. shown, function(d)
     d.characters = d.characters or {}
     local c = d.characters[type_id] or {}
@@ -296,6 +299,8 @@ local function apply_set(type_id, field, value, who)
     local a, b = field:match("^(%w+)%.(%w+)$")
     if a then c[a] = c[a] or {}; c[a][b] = value else c[field] = value end
   end)
+  local after = level_of(character(type_id) or {})
+  if after > before and on_level_up then on_level_up(type_id, after) end
   return true
 end
 
@@ -558,7 +563,7 @@ local function talent_adder(type_id, c)
   end
   local picked = opts and adding.option or (not opts and adding.entry) or nil
   items[#items + 1] = { kind = "row",
-    { kind = "button", label = "add it", style = "primary", enabled = picked ~= nil, tip = picked and nil or "pick a talent" .. (opts and " and which one" or ""),
+    { kind = "button", label = "add it", style = "primary", enabled = picked ~= nil, tip = (not picked) and ("pick a talent" .. (opts and " and which one" or "")) or nil,
       on_click = function()
         local l = {}
         for _, x in ipairs(c.skills or {}) do l[#l + 1] = x end
@@ -590,7 +595,7 @@ local function custom_adder(type_id, c)
       { kind = "textbox", label = "on", value = f.on, placeholder = "Perception", on_change = function(v) f.on = v end } }
   end
   items[#items + 1] = { kind = "row",
-    { kind = "button", label = "add it", style = "primary", enabled = (f.name or "") ~= "", tip = (f.name or "") ~= "" and nil or "give it a name",
+    { kind = "button", label = "add it", style = "primary", enabled = (f.name or "") ~= "", tip = (f.name or "") == "" and "give it a name" or nil,
       on_click = function()
         local l = {}
         for _, x in ipairs(c.skills or {}) do l[#l + 1] = x end
@@ -740,6 +745,10 @@ end
 
 -- one sheet window: clicking another character's pawn switches it (user)
 local sheet, sheet_type
+-- XP typed on the sheet past a level: gold text over the sheet's title
+on_level_up = function(type_id, lv)
+  if sheet and sheet_type == type_id and sheet.shown() then sheet.float(name_of(type_id) .. ": level " .. lv .. "!", "#f2c94c") end
+end
 
 draw_sheet = function(type_id)
   if not sheet or type_id ~= sheet_type then return end
@@ -951,6 +960,16 @@ end
 -- characters at the table, into their banks and as XP (the workbook's XP is
 -- earned + frivolous spending, at most earned + bank: spending is its own
 -- panel now, so selling gives the earned part and spending the rest)
+local panels = {}
+local level_float
+
+-- a level up: gold text rising over a button of that panel (user: who levelled
+-- must be clear; what a new level brings is the table's to sort out)
+level_float = function(panel, key, name, lv)
+  local p = panels[panel]
+  if p and p.shown() then p.float(name .. ": level " .. lv .. "!", "#f2c94c", key) end
+end
+
 local function bank_numbers()
   local d = dm.campaign.data()
   local b = { players = d.player_shares or 3, loot = 0, found = {}, pcs = {}, followers = {}, pot = d.group_pot or 0, ids = {} }
@@ -961,11 +980,14 @@ local function bank_numbers()
     local h = inv.holder(inv.key_of_type(m.id))
     for _, it in ipairs(h and h.items or {}) do
       if it.group == "loot" then
-        b.found[#b.found + 1] = { who = m.name, name = it.name, qty = it.qty, weight = it.qty * it.weight, cost = it.qty * it.cost }
+        b.found[#b.found + 1] = { key = m.id .. ":" .. tostring(it.id), who = m.name, name = it.name, qty = it.qty, each_weight = it.weight, each_cost = it.cost,
+          weight = it.qty * it.weight, cost = it.qty * it.cost }
         b.loot = b.loot + it.qty * it.cost
       end
     end
-    if m.c.follower then shares = shares + (m.c.share or 0.5)
+    -- a follower who is not here (away, or died on the trip) has no share (user)
+    if m.c.follower then
+      if m.c.present ~= false then shares = shares + (m.c.share or 0.5) end
     elseif m.c.present ~= false then present = present + 1 end
   end
   local whole = shares + b.players
@@ -975,8 +997,9 @@ local function bank_numbers()
   for _, m in ipairs(members) do
     local c = m.c
     if c.follower then
-      b.followers[#b.followers + 1] = { id = m.id, name = m.name, share = c.share or 0.5,
-        xp = whole > 0 and round(b.loot * (c.share or 0.5) / whole) or 0 }
+      local here = c.present ~= false
+      b.followers[#b.followers + 1] = { id = m.id, name = m.name, share = c.share or 0.5, present = here,
+        xp = (here and whole > 0) and round(b.loot * (c.share or 0.5) / whole) or 0 }
     else
       local here = c.present ~= false
       local p = { id = m.id, name = m.name, present = here, reserve = c.reserve or 0 }
@@ -1014,25 +1037,40 @@ local function bank()
   end)
   local up = {}
   for _, m in ipairs(party()) do
-    if level_of(m.c) > (before[m.id] or 0) then up[#up + 1] = m.name end
+    local lv = level_of(m.c)
+    if lv > (before[m.id] or 0) then
+      up[#up + 1] = m.name
+      level_float("bank", "sell", m.name, lv)
+    end
   end
   dm.status("sold " .. fmt(b.loot) .. " gp of loot" .. (#up > 0 and (". leveled up: " .. table.concat(up, ", ") .. "!") or ""), "success")
 end
 
-local panels = {}
+local bank_pick = nil -- { kind = "loot" | "follower", key }
+-- clicking the picked one again unpicks it
+local function pick_toggle(cur, kind, key)
+  if cur and cur.kind == kind and cur.key == key then return nil end
+  return { kind = kind, key = key }
+end
 
 local function draw_bank()
   local p = panels.bank
   if not p then return end
   local b = bank_numbers()
   local is_dm = dm.is_dm()
-  local items = { { kind = "section", title = "found loot", description = "everyone's loot: the DM sells it all at once" } }
+  local items = { { kind = "section", title = "found loot", description = "loot worth " .. fmt(b.loot) .. " gp · the DM sells it all at once" } }
+  -- a cell each, the most valuable first: its value; the name on hover (user)
   local found = {}
-  for _, f in ipairs(b.found) do
-    found[#found + 1] = { text = (f.qty ~= 1 and (fmt(f.qty) .. " x ") or "") .. f.name, sub = f.who .. " · " .. fmt(f.weight) .. " lb · " .. fmt(f.cost) .. " gp" }
+  for _, f in ipairs(b.found) do found[#found + 1] = f end
+  table.sort(found, function(x, y) if x.cost ~= y.cost then return x.cost > y.cost end return x.name < y.name end)
+  local cells = {}
+  for _, f in ipairs(found) do
+    cells[#cells + 1] = { text = fmt(f.cost) .. " gp", sub = f.qty ~= 1 and ("x" .. fmt(f.qty)) or nil, tip = f.name .. " (" .. f.who .. ")",
+      active = bank_pick and bank_pick.kind == "loot" and bank_pick.key == f.key,
+      on_click = function() bank_pick = pick_toggle(bank_pick, "loot", f.key); draw_bank() end }
   end
-  items[#items + 1] = { kind = "list", items = found, empty = "no loot (put found valuables in a character's loot)" }
-  items[#items + 1] = { kind = "text", text = "loot worth " .. fmt(b.loot) .. " gp", style = "strong" }
+  if #cells > 0 then items[#items + 1] = { kind = "grid", columns = 5, items = cells }
+  else items[#items + 1] = { kind = "text", text = "no loot (put found valuables in a character's loot)", style = "muted" } end
 
   items[#items + 1] = { kind = "section", title = "shares", description = "each player character's share is 1, each follower's its own" }
   if is_dm then
@@ -1042,38 +1080,73 @@ local function draw_bank()
   else
     items[#items + 1] = { kind = "text", text = "player shares " .. fmt(b.players) }
   end
-  local fl = {}
+  -- followers: a cell each, the share under the name; click to change (user)
+  local fcells = {}
   for _, f in ipairs(b.followers) do
-    local right = is_dm and { { kind = "number", value = f.share, min = 0, max = 10, tip = "this follower's share",
-      on_change = function(v) report(set(f.id, "share", v)) end } } or nil
-    fl[#fl + 1] = { text = f.name, sub = "share " .. fmt(f.share) .. " · +" .. fmt(f.xp) .. " xp", right = right }
+    fcells[#fcells + 1] = { text = f.name, sub = f.present and ("share " .. fmt(f.share)) or "away", dim = not f.present,
+      tip = f.present and ("share " .. fmt(f.share) .. " · +" .. fmt(f.xp) .. " xp") or "not here: no share",
+      active = bank_pick and bank_pick.kind == "follower" and bank_pick.key == f.id,
+      on_click = function() bank_pick = pick_toggle(bank_pick, "follower", f.id); draw_bank() end }
   end
-  items[#items + 1] = { kind = "list", items = fl, empty = "no followers" }
+  if #fcells > 0 then items[#items + 1] = { kind = "grid", columns = 4, items = fcells }
+  else items[#items + 1] = { kind = "text", text = "no followers", style = "muted" } end
   items[#items + 1] = { kind = "text", text = "followers take " .. fmt(round(b.merc_share)) .. " gp (as XP) · the rest is " .. fmt(round(b.revenue)) .. " gp", style = "muted" }
 
   items[#items + 1] = { kind = "section", title = "player characters", description = "each one at the table gets an even part, in their bank and as XP" }
+  local pcs = {}
   for _, pc in ipairs(b.pcs) do
     local right = nil
     if is_dm then
       right = { { kind = "toggle", label = "here", value = pc.present, tip = "at the table this session: shares the loot",
         on_change = function(v) report(set(pc.id, "present", v)) end } }
     end
-    items[#items + 1] = { kind = "list", items = { { text = pc.name .. (pc.present and "" or " (away)"),
-      sub = "earns " .. fmt(pc.earned) .. " gp and " .. fmt(pc.xp) .. " xp · bank " .. fmt(pc.reserve) .. " → " .. fmt(pc.total), right = right } } }
+    pcs[#pcs + 1] = { text = pc.name .. (pc.present and "" or " (away)"),
+      sub = "earns " .. fmt(pc.earned) .. " gp and " .. fmt(pc.xp) .. " xp · bank " .. fmt(pc.reserve) .. " → " .. fmt(pc.total), right = right }
   end
+  items[#items + 1] = { kind = "list", items = pcs, empty = "no player characters" }
   if is_dm then
     items[#items + 1] = { kind = "divider" }
-    items[#items + 1] = { kind = "button", label = "sell the loot", style = "primary", enabled = b.loot > 0, on_click = bank }
+    items[#items + 1] = { kind = "button", label = "sell the loot", key = "sell", style = "primary", enabled = b.loot > 0, on_click = bank }
     items[#items + 1] = { kind = "text", text = "the loot goes into the loot log; banks and XP go up. undo takes it back (two steps)", style = "hint" }
   end
   p.set(items)
+
+  -- what was clicked, pinned at the bottom
+  local foot = nil
+  if bank_pick and bank_pick.kind == "loot" then
+    for _, f in ipairs(b.found) do
+      if f.key == bank_pick.key then
+        foot = {
+          { kind = "section", title = (f.qty ~= 1 and (fmt(f.qty) .. " x ") or "") .. f.name, description = "held by " .. f.who },
+          { kind = "text", text = "worth " .. fmt(f.cost) .. " gp" .. (f.qty ~= 1 and (" (" .. fmt(f.each_cost) .. " each)") or "")
+            .. " · weighs " .. fmt(f.weight) .. " lb" .. (f.qty ~= 1 and (" (" .. fmt(f.each_weight) .. " each)") or ""), style = "body" },
+        }
+      end
+    end
+  elseif bank_pick and bank_pick.kind == "follower" then
+    for _, f in ipairs(b.followers) do
+      if f.id == bank_pick.key then
+        foot = { { kind = "section", title = f.name, description = f.present and ("+" .. fmt(f.xp) .. " xp from this loot") or "not here: no share of this loot" } }
+        if is_dm then
+          foot[#foot + 1] = { kind = "row",
+            { kind = "number", label = "share", value = f.share, min = 0, max = 10, on_change = function(v) report(set(f.id, "share", v)) end },
+            { kind = "toggle", label = "here", value = f.present, tip = "not here (away, or died on the trip): no share",
+              on_change = function(v) report(set(f.id, "present", v)) end } }
+        else
+          foot[#foot + 1] = { kind = "text", text = "share " .. fmt(f.share) .. (f.present and "" or " · away"), style = "body" }
+        end
+      end
+    end
+  end
+  if not foot then bank_pick = nil end
+  p.footer(foot)
 end
 
 -- ---- spending: a character's own bank, any time (user: not tied to
 -- selling loot). frivolous spending is XP, gp for gp; to group goes in the
 -- pot ----
 
-local SPEND_KINDS = { "spent", "frivolous", "to group" }
+local SPEND_KINDS = { "spent", "frivolous", "to group", "from group" }
 local spend_forms = {} -- type id -> { gp, kind }
 
 spend = function(type_id, gp, kind, who)
@@ -1082,25 +1155,38 @@ spend = function(type_id, gp, kind, who)
   if type(gp) ~= "number" or gp <= 0 then return false, "spend some gold" end
   local ok_kind = false
   for _, k in ipairs(SPEND_KINDS) do if k == kind then ok_kind = true end end
-  if not ok_kind then return false, "spent, frivolous or to group" end
+  if not ok_kind then return false, "spent, frivolous, to group or from group" end
   local bank = c.reserve or 0
-  if gp > bank then return false, name_of(type_id) .. " has " .. fmt(bank) .. " gp in the bank" end
+  local pot = dm.campaign.data().group_pot or 0
+  if kind == "from group" then
+    if gp > pot then return false, "the pot has " .. fmt(pot) .. " gp" end
+  elseif gp > bank then return false, name_of(type_id) .. " has " .. fmt(bank) .. " gp in the bank" end
   local name = name_of(type_id)
   local step = (who and (who .. ": ") or "") .. (kind == "to group" and (name .. " puts " .. fmt(gp) .. " gp in the group pot")
+    or kind == "from group" and (name .. " takes " .. fmt(gp) .. " gp from the group pot")
     or kind == "frivolous" and (name .. " spends " .. fmt(gp) .. " gp frivolously (+" .. fmt(gp) .. " xp)")
     or (name .. " spends " .. fmt(gp) .. " gp"))
   local before = level_of(c)
   local today, day = dm.today(), current_day()
   dm.campaign.edit(step, function(d)
     local x = d.characters[type_id]
-    x.reserve = (x.reserve or 0) - gp
+    if kind == "from group" then
+      x.reserve = (x.reserve or 0) + gp
+      d.group_pot = (d.group_pot or 0) - gp
+    else
+      x.reserve = (x.reserve or 0) - gp
+    end
     if kind == "frivolous" then x.xp = (x.xp or 0) + gp end
     if kind == "to group" then d.group_pot = (d.group_pot or 0) + gp end
     d.spending_log = d.spending_log or {}
     d.spending_log[#d.spending_log + 1] = { who = name, kind = kind, gp = gp, date = today, day = day }
     while #d.spending_log > 300 do table.remove(d.spending_log, 1) end
   end)
-  if level_of(character(type_id)) > before then dm.status(name .. " leveled up!", "success") end
+  local after = level_of(character(type_id))
+  if after > before then
+    dm.status(name .. " leveled up!", "success")
+    level_float("spending", "spend-" .. type_id, name, after)
+  end
   return true
 end
 
@@ -1109,10 +1195,12 @@ local function draw_spending()
   if not p then return end
   local d = dm.campaign.data()
   local is_dm = dm.is_dm()
-  local items = { { kind = "text", text = "group pot: " .. fmt(d.group_pot or 0) .. " gp", style = "strong" } }
+  local items = {}
   if is_dm then
     items[#items + 1] = { kind = "number", label = "group pot", value = d.group_pot or 0, min = 0, max = 99999999, relative = true,
       on_change = function(v) dm.campaign.edit("group pot " .. fmt(v), function(x) x.group_pot = v end) end }
+  else
+    items[#items + 1] = { kind = "text", text = "group pot " .. fmt(d.group_pot or 0) .. " gp", style = "body" }
   end
   for _, m in ipairs(party()) do
     if not m.c.follower then
@@ -1126,7 +1214,7 @@ local function draw_spending()
         items[#items + 1] = { kind = "row",
           { kind = "number", label = "gp", value = f.gp, min = 0, max = 99999999, on_change = function(v) f.gp = v end },
           { kind = "choice", options = SPEND_KINDS, value = f.kind, on_change = function(v) f.kind = v; draw_spending() end },
-          { kind = "button", label = "spend", style = "primary", on_click = function()
+          { kind = "button", label = "spend", key = "spend-" .. m.id, style = "primary", on_click = function()
             local ok, why
             if is_dm then ok, why = spend(m.id, f.gp, f.kind)
             else ok = dm.send("spend", { char = m.id, gp = f.gp, kind = f.kind }); why = ok and nil or "not joined" end
@@ -1136,15 +1224,16 @@ local function draw_spending()
       end
     end
   end
-  items[#items + 1] = { kind = "text", text = "frivolous spending is XP, gp for gp; to group goes in the pot", style = "hint" }
+  items[#items + 1] = { kind = "text", text = "frivolous spending is XP, gp for gp; to group goes in the pot, from group comes out of it", style = "hint" }
   local log = d.spending_log or {}
   local list = {}
   for i = #log, math.max(1, #log - 29), -1 do
     local e = log[i]
-    list[#list + 1] = { text = e.who .. ": " .. fmt(e.gp) .. " gp " .. (e.kind == "to group" and "to the pot" or e.kind),
-      sub = (e.day and date_of(e.day) or e.date or "") }
+    list[#list + 1] = { text = e.who .. ": " .. fmt(e.gp) .. " gp " .. (e.kind == "to group" and "to the pot" or e.kind == "from group" and "from the pot" or e.kind),
+      right = { { kind = "text", text = (e.day and date_of(e.day) or e.date or ""), style = "muted" } } }
   end
-  items[#items + 1] = { kind = "section", title = "spent lately" }
+  -- folded at first: rarely looked at (user)
+  items[#items + 1] = { kind = "section", title = "spent lately", collapsible = true, collapsed = true }
   items[#items + 1] = { kind = "list", items = list, empty = "nothing yet" }
   p.set(items)
 end

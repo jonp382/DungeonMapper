@@ -11370,19 +11370,44 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var lootNow = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().Where(x => x?["group"]?.ToString() == "loot").Select(x => x!["name"]!.ToString()).ToList();
         Check(lootNow.SequenceEqual(new[] { "Silver idol", "Rope, hemp (50 ft.)" }), $"sell loot: Mira's loot ({string.Join(", ", lootNow)})");
         var bank = Texts(hb.Panels["bank"].Content);
-        Check(bank.Contains("loot worth 121 gp") && bank.Contains("Silver idol | Mira · 2 lb · 120 gp") && bank.Contains("Bo | share 0.5 · +17 xp")
+        List<DungeonMapper.PluginSupport.UiNode> Grids() => hb.Panels["bank"].Content.Where(n => n.Kind == "grid").ToList();
+        var lootCells = Grids()[0].Items;
+        var bo = Grids()[1].Items.Single();
+        Check(lootCells.Select(c => c.Text).SequenceEqual(new[] { "120 gp", "1 gp" }) && lootCells[0].Tip == "Silver idol (Mira)" && bank.Contains("found loot | loot worth 121 gp · the DM sells it all at once")
+            && bo.Text == "Bo" && bo.Sub == "share 0.5" && bo.Tip == "share 0.5 · +17 xp"
             && bank.Contains("followers take 17 gp (as XP) · the rest is 104 gp") && bank.Contains("Mira | earns 104 gp and 104 xp · bank 100 → 204")
             && !All(hb.Panels["bank"].Content).Any(n => n.Label is "spent" or "frivolous" or "to group"),
-            $"sell loot: the loot, the followers' share (0.5 against 3 players), what Mira earns; no spending here ({string.Join(" / ", bank)})");
+            $"sell loot: the loot as cells worth the most first, the name on hover; followers as cells with their share; what Mira earns ({string.Join(" / ", bank)})");
+        lootCells[0].OnClick!();
+        var bankFoot = Texts(hb.Panels["bank"].Footer!);
+        Check(bankFoot.Contains("Silver idol | held by Mira") && bankFoot.Contains("worth 120 gp · weighs 2 lb") && Grids()[0].Items[0].Active,
+            $"sell loot: clicking loot pins who holds it, its worth and weight ({string.Join(" / ", bankFoot)})");
+        Grids()[0].Items[0].OnClick!();
+        Check(hb.Panels["bank"].Footer is null && !Grids()[0].Items[0].Active, "sell loot: clicking it again takes the details away");
         void BankNum(string label, double v) { All(hb.Panels["bank"].Content).First(n => n.Kind == "number" && n.Label == label).OnChange!(v); RaiseAll(); }
         BankNum("player shares", 1);
-        Check(Texts(hb.Panels["bank"].Content).Contains("Bo | share 0.5 · +40 xp"), "sell loot: the player shares are the DM's setting (1 player: the follower takes a third)");
+        Check(Grids()[1].Items.Single().Tip == "share 0.5 · +40 xp", "sell loot: the player shares are the DM's setting (1 player: the follower takes a third)");
         BankNum("player shares", 3);
-        All(hb.Panels["bank"].Content).First(n => n.Label == "sell the loot").OnClick!();
+        // a follower who is not here has no share
+        Grids()[1].Items.Single().OnClick!();
+        hb.Panels["bank"].Footer!.First(n => n.Kind == "row").Items.First(n => n.Kind == "toggle" && n.Label == "here").OnChange!(false);
+        RaiseAll();
+        bank = Texts(hb.Panels["bank"].Content);
+        Check(Grids()[1].Items.Single().Sub == "away" && Grids()[1].Items.Single().Dim && bank.Contains("followers take 0 gp (as XP) · the rest is 121 gp")
+            && bank.Contains("Mira | earns 121 gp and 121 xp · bank 100 → 221"), $"sell loot: a follower not here has no share ({string.Join(" / ", bank)})");
+        hb.Panels["bank"].Footer!.First(n => n.Kind == "row").Items.First(n => n.Kind == "toggle" && n.Label == "here").OnChange!(true);
         RaiseAll();
         double Dn(System.Text.Json.Nodes.JsonNode? x) => x is null ? double.NaN : double.Parse(x.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+        // Mira at 7950 xp: the 104 from selling makes her level 4
+        hb.Campaign["characters"]!["mira"]!["xp"] = 7950;
+        RaiseAll();
+        hb.Shown.Add("bank");
+        All(hb.Panels["bank"].Content).First(n => n.Label == "sell the loot").OnClick!();
+        RaiseAll();
+        Check(hb.Floats.Any(f => f.Panel == "bank" && f.Text == "Mira: level 4!" && f.Anchor == "sell" && f.Color == "#f2c94c"),
+            $"sell loot: a level up rises in gold over the sell button ({string.Join(", ", hb.Floats.Select(f => f.Text + " @" + f.Anchor))})");
         var chars = hb.Campaign["characters"]!;
-        Check(Dn(chars["mira"]!["xp"]) == 5104 && Dn(chars["mira"]!["reserve"]) == 204 && Dn(chars["bo"]!["xp"]) == 17 && Dn(hb.Campaign["group_pot"]) == 5,
+        Check(Dn(chars["mira"]!["xp"]) == 8054 && Dn(chars["mira"]!["reserve"]) == 204 && Dn(chars["bo"]!["xp"]) == 17 && Dn(hb.Campaign["group_pot"]) == 5,
             $"sell loot: banks and XP go up, the pot is not touched ({chars["mira"]!.ToJsonString()} / {chars["bo"]!.ToJsonString()} / {hb.Campaign["group_pot"]})");
         var logged = hb.Campaign["loot_log"]!.AsArray()[^2]!;
         Check(logged["name"]!.ToString() == "Silver idol" && logged["date"]!.ToString() == "2026-12-12" && logged["who"]!.ToString() == "Mira" && Dn(logged["cost"]) == 120
@@ -11404,13 +11429,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             SpendP().First(n => n.Label == "spend").OnClick!();
             RaiseAll();
         }
-        Check(SpendP().Any(n => n.Kind == "section" && n.Text!.StartsWith("Mira (") && n.Sub!.StartsWith("bank 204 gp · 5104 xp · ") && n.Sub.Contains(" xp to level ")) && !SpendP().Any(n => (n.Text ?? "").StartsWith("Bo")),
+        Check(SpendP().Any(n => n.Kind == "section" && n.Text!.StartsWith("Mira (") && n.Sub!.StartsWith("bank 204 gp · 8054 xp · ") && n.Sub.Contains(" xp to level ")) && !SpendP().Any(n => (n.Text ?? "").StartsWith("Bo")),
             $"spending: each player character with their level, bank, and XP to the next level (followers have none) ({string.Join(" / ", SpendP().Where(n => n.Kind == "section").Select(n => n.Text + " | " + n.Sub))})");
         Spend(10, "spent");
         Spend(50, "frivolous");
         Spend(5, "to group");
         chars = hb.Campaign["characters"]!;
-        Check(Dn(chars["mira"]!["reserve"]) == 139 && Dn(chars["mira"]!["xp"]) == 5154 && Dn(hb.Campaign["group_pot"]) == 10 && hb.Campaign["spending_log"]!.AsArray().Count == 3
+        Check(Dn(chars["mira"]!["reserve"]) == 139 && Dn(chars["mira"]!["xp"]) == 8104 && Dn(hb.Campaign["group_pot"]) == 10 && hb.Campaign["spending_log"]!.AsArray().Count == 3
             && hb.Steps.Last() == "Mira puts 5 gp in the group pot" && hb.Steps[^2] == "Mira spends 50 gp frivolously (+50 xp)" && hb.Steps[^3] == "Mira spends 10 gp",
             $"spending: from Mira's own bank; frivolous is XP, to group goes in the pot ({chars["mira"]!.ToJsonString()})");
         Spend(1000, "spent");
@@ -11419,7 +11444,18 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             && hb.PlayerActionHandler!("Dee", "spend", J("{\"char\":\"gob\",\"gp\":1,\"kind\":\"spent\"}")) == "that is not a player's character",
             "spending: players spend their characters' gold through the DM");
         RaiseAll();
-        Check(Texts(hb.Panels["spending"].Content).Any(x => x.StartsWith("Mira: 9 gp spent")), "spending: what was spent lately, newest first");
+        var spentSec = hb.Panels["spending"].Content.First(n => n.Kind == "section" && n.Text == "spent lately");
+        var firstSpent = All(hb.Panels["spending"].Content).First(n => n.Kind == "item" && (n.Text ?? "").StartsWith("Mira: 9 gp spent"));
+        Check(spentSec.Collapsible && spentSec.Collapsed && firstSpent.Sub is null && firstSpent.Right.Count == 1 && firstSpent.Right[0].Style == "muted",
+            "spending: what was spent lately, newest first, one line each, folded at first");
+        Check(!hb.Panels["spending"].Content.Any(n => (n.Text ?? "").StartsWith("group pot:")) && hb.Panels["spending"].Content.Count(n => n.Label == "group pot") == 1,
+            "spending: the group pot once, as its box");
+        // from the group pot into a bank, never more than it holds
+        Spend(4, "from group");
+        Check(Dn(hb.Campaign["characters"]!["mira"]!["reserve"]) == 134 && Dn(hb.Campaign["group_pot"]) == 6 && hb.Steps.Last() == "Mira takes 4 gp from the group pot",
+            $"spending: from group takes from the pot into the bank ({hb.Campaign["characters"]!["mira"]!["reserve"]} / {hb.Campaign["group_pot"]})");
+        Spend(100, "from group");
+        Check(said.Any(x => x.text.Contains("the pot has 6 gp")) && Dn(hb.Campaign["group_pot"]) == 6, "spending: never more than the pot holds");
 
         // --- the calendar: in-game days (the workbook's date numbers: 883 is Sun Jun 1), a month at a time ---
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "calendar").OnClick!();
