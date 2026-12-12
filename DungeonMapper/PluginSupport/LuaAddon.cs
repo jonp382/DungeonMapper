@@ -812,7 +812,7 @@ public sealed class LuaAddon
             {
                 Kind = "item", Text = OptText(t, "text") ?? "", Sub = OptText(t, "sub"), PawnId = OptText(t, "pawn"), Tip = OptText(t, "tip"),
                 Active = OptBool(t, "active"), Dim = OptBool(t, "dim"), OnClick = Click(t, "on_click"),
-                Color = Hex(OptText(t, "color")), Fill = Hex(OptText(t, "fill")),
+                Color = Hex(OptText(t, "color")), Fill = Hex(OptText(t, "fill")), Outline = Hex(OptText(t, "outline")),
                 Icon = OptText(t, "icon") is { } ii && AddonIcons.Paths.ContainsKey(ii) ? ii : null,
                 Parts = t["parts"].TryRead<LuaTable>(out var pt) ? Nodes(pt, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
                 Right = t["right"].TryRead<LuaTable>(out var r) ? Nodes(r, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),

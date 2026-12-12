@@ -207,7 +207,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `list` | `items`, `empty`; each item: `text`, `sub`, `parts` (pieces as the second line, instead of `sub`: icons with numbers), `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
-| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month |
+| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `outline` (a border color, such as a search match), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month |
 | `tag` | `text`, `color` (`"#rrggbb"`), `tip`: a small pill in that color (a class, a race). Goes in rows and in a list item's `right` |
 
 Every piece can also have a `tip`.

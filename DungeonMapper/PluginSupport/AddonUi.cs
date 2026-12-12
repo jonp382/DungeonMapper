@@ -64,6 +64,8 @@ public sealed class UiNode
     public string? Icon { get; init; }
     /// a grid cell's background tint, "#rrggbb"
     public string? Fill { get; init; }
+    /// a grid cell's border color (a search match)
+    public string? Outline { get; init; }
     /// a list item's second line made of pieces (icons with numbers), instead of Sub
     public List<UiNode> Parts { get; init; } = new();
     /// a list item's controls at its right

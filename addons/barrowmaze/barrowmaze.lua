@@ -314,10 +314,12 @@ end
 local function report(ok, why) if not ok and why then dm.status("barrowmaze: " .. why, "warning") end end
 
 local guild_action -- the guild hall's (below)
+local calendar_action -- the calendar's (below)
 local spend -- spending's (below)
 
 dm.on("player_action", function(player, action, a)
   if action == "guild" then return guild_action(player, a) end
+  if action == "calendar" then return calendar_action(player, a) end
   if action == "spend" then
     local t = type(a.char) == "string" and find_type(a.char)
     if not t or t.side ~= "Player" then return false, "that is not a player's character" end
@@ -1306,49 +1308,173 @@ end
 local cal_pick, cal_month = nil, nil
 local cal_future = nil -- a date after the last day, picked to plan it
 local cal_start = ""
-local cal_add = { characters = "", followers = "" }
+local cal_search = ""
 
--- the DM ends the day being played (the one after the latest): it is made,
--- if it is not there yet, with everyone's entries one day on
-local function end_day()
+-- marks on a day (user: anyone marks the days that matter): a color and an icon
+local MARK_COLORS = { { "red", "#e05a50" }, { "orange", "#e8934a" }, { "yellow", "#f2c94c" }, { "green", "#62c66e" }, { "blue", "#5ca9f2" }, { "purple", "#a98af2" } }
+local MARK_ICONS = { "coin", "star", "skull", "sword", "house", "alert", "moon", "heart" }
+local function mark_hex(name) for _, c in ipairs(MARK_COLORS) do if c[1] == name then return c[2] end end end
+
+-- ---- the calendar's changes: by name, so players make them through the DM
+-- (user: the calendar is everyone's) ----
+
+local function day_index(days, serial)
+  for i, d in ipairs(days) do if d.day == serial then return i end end
+end
+
+local function new_day(serial, lodging)
+  return { day = serial, ended = false, lodging = lodging or "", characters = {}, followers = {}, notes = {} }
+end
+
+local function clean_people(list)
+  if type(list) ~= "table" then return nil end
+  local out = {}
+  for _, e in ipairs(list) do
+    if type(e) == "table" and type(e.name) == "string" and e.name ~= "" then
+      out[#out + 1] = { name = e.name:sub(1, 60), day = type(e.day) == "number" and e.day > 0 and math.floor(e.day) or nil, died = e.died == true or nil }
+    end
+  end
+  return out
+end
+
+local CAL = {}
+
+function CAL.start(a, who)
+  if #calendar() > 0 then return false, "the calendar has started" end
+  if type(a.day) ~= "number" then return false, "which day?" end
+  dm.campaign.edit(who .. "the calendar starts " .. date_of(a.day), function(d) d.calendar = { new_day(a.day) } end)
+  return true
+end
+
+-- the day being played (the one after the latest) ends: it is made, if it is
+-- not there yet, with everyone's entries one day on; the day after it too
+function CAL.finish(a, who)
   local days = calendar()
   local at = latest() or 0
   local prev = days[at]
-  local nxt = days[at + 1]
-  local made = not nxt
-  if made then
-    if not prev then return end
-    nxt = { day = prev.day + 1, lodging = prev.lodging or "", characters = {}, followers = {}, notes = {} }
-  end
-  local function carried(field)
-    if not prev or #(nxt[field] or {}) > 0 then return nil end
-    local out = {}
-    for _, e in ipairs(entries(prev[field])) do out[#out + 1] = next_entry(e) end
-    return out
-  end
-  local chars, followers = carried("characters"), carried("followers")
-  dm.campaign.edit(date_of(nxt.day) .. " ends", function(d)
+  if not days[at + 1] and not prev then return false, "no day to end" end
+  local label = date_of(days[at + 1] and days[at + 1].day or (prev.day + 1))
+  dm.campaign.edit(who .. label .. " ends", function(d)
     d.calendar = d.calendar or {}
-    if made then d.calendar[#d.calendar + 1] = nxt end
+    local before = d.calendar[at]
+    if not d.calendar[at + 1] then d.calendar[at + 1] = new_day(before.day + 1, before.lodging) end
     local day = d.calendar[at + 1]
-    if chars then day.characters = chars end
-    if followers then day.followers = followers end
-    if (day.lodging or "") == "" and prev then day.lodging = prev.lodging end
-    day.ended = true
-    -- the day after is the one played now: made if not there, everyone on it
-    local following = d.calendar[at + 2]
-    if not following then
-      following = { day = day.day + 1, ended = false, lodging = day.lodging or "", characters = {}, followers = {}, notes = {} }
-      d.calendar[at + 2] = following
-    end
-    for _, field in ipairs({ "characters", "followers" }) do
-      if #(following[field] or {}) == 0 then
-        following[field] = {}
-        for _, e in ipairs(entries(day[field])) do following[field][#following[field] + 1] = next_entry(e) end
+    local function carry(from, to)
+      for _, field in ipairs({ "characters", "followers" }) do
+        if from and #(to[field] or {}) == 0 then
+          to[field] = {}
+          for _, e in ipairs(entries(from[field])) do to[field][#to[field] + 1] = next_entry(e) end
+        end
       end
     end
+    carry(before, day)
+    if (day.lodging or "") == "" and before then day.lodging = before.lodging end
+    day.ended = true
+    if not d.calendar[at + 2] then d.calendar[at + 2] = new_day(day.day + 1, day.lodging) end
+    carry(day, d.calendar[at + 2])
   end)
   cal_pick = nil
+  return true
+end
+
+-- a lodging, and the days after that had the same one (or none)
+function CAL.lodging(a, who)
+  local days = calendar()
+  local i = day_index(days, a.day)
+  if not i or type(a.value) ~= "string" then return false, "which day?" end
+  local old = days[i].lodging or ""
+  local v = a.value:sub(1, 60)
+  dm.campaign.edit(who .. date_of(a.day) .. ": lodging " .. v, function(d)
+    d.calendar[i].lodging = v
+    for k = i + 1, #d.calendar do
+      local l = d.calendar[k].lodging or ""
+      if l ~= old and l ~= "" then break end
+      d.calendar[k].lodging = v
+    end
+  end)
+  return true
+end
+
+function CAL.ended(a, who)
+  local i = day_index(calendar(), a.day)
+  if not i then return false, "which day?" end
+  local v = a.value == true
+  dm.campaign.edit(who .. date_of(a.day) .. (v and ": ended" or ": not ended"), function(d) d.calendar[i].ended = v end)
+  return true
+end
+
+function CAL.people(a, who)
+  local i = day_index(calendar(), a.day)
+  local list = clean_people(a.list)
+  if not i or not list or (a.field ~= "characters" and a.field ~= "followers") then return false, "which day?" end
+  dm.campaign.edit(who .. date_of(a.day) .. ": " .. (type(a.step) == "string" and a.step:sub(1, 80) or a.field), function(d) d.calendar[i][a.field] = list end)
+  return true
+end
+
+function CAL.note(a, who)
+  local i = day_index(calendar(), a.day)
+  if not i or type(a.text) ~= "string" or a.text == "" then return false, "which day?" end
+  local t = a.text:sub(1, 500)
+  dm.campaign.edit(who .. date_of(a.day) .. ": note", function(d)
+    d.calendar[i].notes = d.calendar[i].notes or {}
+    table.insert(d.calendar[i].notes, t)
+  end)
+  return true
+end
+
+function CAL.unnote(a, who)
+  local days = calendar()
+  local i = day_index(days, a.day)
+  if not i or type(a.index) ~= "number" or not (days[i].notes or {})[a.index] then return false, "that note is gone" end
+  dm.campaign.edit(who .. date_of(a.day) .. ": remove a note", function(d) table.remove(d.calendar[i].notes, a.index) end)
+  return true
+end
+
+function CAL.mark(a, who)
+  local i = day_index(calendar(), a.day)
+  if not i then return false, "which day?" end
+  local color = (type(a.color) == "string" and mark_hex(a.color)) and a.color or nil
+  local icon = nil
+  for _, n in ipairs(MARK_ICONS) do if n == a.icon then icon = n end end
+  dm.campaign.edit(who .. date_of(a.day) .. ": mark " .. (color or "no color") .. ", " .. (icon or "no icon"), function(d)
+    d.calendar[i].color = color
+    d.calendar[i].icon = icon
+  end)
+  return true
+end
+
+-- a note on a day after the last: the days up to it are made
+function CAL.plan(a, who)
+  local days = calendar()
+  if #days == 0 or type(a.day) ~= "number" or a.day <= days[#days].day or a.day > days[#days].day + 3660 then return false, "which day?" end
+  if type(a.text) ~= "string" or a.text == "" then return false, "write a note" end
+  local t = a.text:sub(1, 500)
+  dm.campaign.edit(who .. date_of(a.day) .. ": note", function(d)
+    local last = d.calendar[#d.calendar]
+    for serial = last.day + 1, a.day do d.calendar[#d.calendar + 1] = new_day(serial, last.lodging) end
+    table.insert(d.calendar[#d.calendar].notes, t)
+  end)
+  return true
+end
+
+calendar_action = function(player, a)
+  local op = type(a) == "table" and CAL[a.op]
+  if not op then return false, "the calendar can not do that" end
+  return op(a, player .. ": ")
+end
+
+-- a change: the DM's copy makes it, a player's goes to the DM
+local function cal(op, a)
+  a = a or {}
+  local ok, why
+  if dm.is_dm() then ok, why = CAL[op](a, "")
+  else
+    a.op = op
+    ok = dm.send("calendar", a)
+    why = (not ok) and "not joined" or nil
+  end
+  report(ok, why)
+  return ok
 end
 
 -- a date number's year, month and day of the month
@@ -1375,76 +1501,60 @@ local function serial_ymd(y, m, d)
 end
 local MONTH_NAMES = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 
--- the day's details, pinned under the month: lodging, characters and
--- followers one per row (name, then its day), notes
-local function day_footer(day, idx, is_dm)
+-- the day's details, pinned under the month: its mark, lodging, characters
+-- and followers one per row (name, then its day), notes
+local function day_footer(day)
   local items = {}
-  local function edit_day(step, fn)
-    dm.campaign.edit(date_of(day.day) .. ": " .. step, function(d) fn(d.calendar[idx]) end)
-  end
-  items[#items + 1] = { kind = "section", title = date_of(day.day), description = "day " .. tostring(day_count(day.day)) .. (day.ended and ", ended" or "") }
-  if is_dm then
-    items[#items + 1] = { kind = "row",
-      { kind = "textbox", label = "lodging", value = day.lodging or "", tip = "the days after that had the same lodging (or none) change too",
-        on_change = function(v)
-          local old = day.lodging or ""
-          dm.campaign.edit(date_of(day.day) .. ": lodging " .. v, function(d)
-            d.calendar[idx].lodging = v
-            for k = idx + 1, #d.calendar do
-              local l = d.calendar[k].lodging or ""
-              if l ~= old and l ~= "" then break end
-              d.calendar[k].lodging = v
-            end
-          end)
-        end },
-      { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) edit_day(v and "ended" or "not ended", function(x) x.ended = v end) end } }
-  elseif (day.lodging or "") ~= "" then
-    items[#items + 1] = { kind = "text", text = "lodging " .. day.lodging, style = "muted" }
-  end
+  local serial = day.day
+  items[#items + 1] = { kind = "section", title = date_of(serial), description = "day " .. tostring(day_count(serial)) .. (day.ended and ", ended" or "") }
+  local colors = { "none" }
+  for _, c in ipairs(MARK_COLORS) do colors[#colors + 1] = c[1] end
+  local icons = { "none" }
+  for _, n in ipairs(MARK_ICONS) do icons[#icons + 1] = n end
+  items[#items + 1] = { kind = "choice", label = "mark", options = colors, value = day.color or "none",
+    on_change = function(v) cal("mark", { day = serial, color = v ~= "none" and v or nil, icon = day.icon }) end }
+  items[#items + 1] = { kind = "choice", options = icons, value = day.icon or "none",
+    on_change = function(v) cal("mark", { day = serial, color = day.color, icon = v ~= "none" and v or nil }) end }
+  items[#items + 1] = { kind = "row",
+    { kind = "textbox", label = "lodging", value = day.lodging or "", tip = "the days after that had the same lodging (or none) change too",
+      on_change = function(v) cal("lodging", { day = serial, value = v }) end },
+    { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) cal("ended", { day = serial, value = v }) end } }
   local function people(field, label)
     local list = entries(day[field])
-    local function save(step, l) edit_day(step, function(x) x[field] = l end) end
     local function copy() local l = {}; for i, e in ipairs(list) do l[i] = { name = e.name, day = e.day, died = e.died } end; return l end
+    local function save(step, l) cal("people", { day = serial, field = field, list = l, step = step }) end
     local rows = {}
     for i, e in ipairs(list) do
-      local right = nil
-      if is_dm then
-        right = {
-          { kind = "number", value = e.day or 0, min = 0, max = 99999, tip = "their day (0: none)", on_change = function(v)
-            local l = copy(); l[i].day = v > 0 and v or nil; save(e.name .. " day " .. v, l) end },
-          { kind = "toggle", label = "died", value = e.died == true, on_change = function(v)
-            local l = copy(); l[i].died = v or nil; save(e.name .. (v and " died" or " lives"), l) end },
-          { kind = "button", label = "remove", style = "quiet", on_click = function()
-            local l = copy(); table.remove(l, i); save("remove " .. e.name, l) end },
-        }
-      end
-      rows[#rows + 1] = { text = e.name, sub = e.died and "died" or (e.day and ("day " .. e.day) or nil), right = right }
+      rows[#rows + 1] = { text = e.name, sub = e.died and "died" or (e.day and ("day " .. e.day) or nil), right = {
+        { kind = "number", value = e.day or 0, min = 0, max = 99999, tip = "their day (0: none)", on_change = function(v)
+          local l = copy(); l[i].day = v > 0 and v or nil; save(e.name .. " day " .. v, l) end },
+        { kind = "toggle", label = "died", value = e.died == true, on_change = function(v)
+          local l = copy(); l[i].died = v or nil; save(e.name .. (v and " died" or " lives"), l) end },
+        { kind = "button", label = "remove", style = "quiet", on_click = function()
+          local l = copy(); table.remove(l, i); save("remove " .. e.name, l) end },
+      } }
     end
     items[#items + 1] = { kind = "text", text = label, style = "muted" }
     items[#items + 1] = { kind = "list", items = rows, empty = "nobody" }
-    if is_dm then
-      items[#items + 1] = { kind = "textbox", placeholder = "add one: their name", value = "", on_change = function(v)
-        v = v:match("^%s*(.-)%s*$")
-        if v == "" then return end
-        local l = copy(); l[#l + 1] = { name = v, day = 1 }; save("add " .. v, l)
-      end }
-    end
+    items[#items + 1] = { kind = "textbox", placeholder = "add one: their name", value = "", on_change = function(v)
+      v = v:match("^%s*(.-)%s*$")
+      if v == "" then return end
+      local l = copy(); l[#l + 1] = { name = v, day = 1 }; save("add " .. v, l)
+    end }
   end
   people("characters", "characters")
   people("followers", "followers")
   local notes = {}
   for j, n in ipairs(day.notes or {}) do
-    notes[#notes + 1] = { text = n, right = is_dm and { { kind = "button", label = "remove", style = "quiet", on_click = function()
-      edit_day("remove a note", function(x) table.remove(x.notes, j) end) end } } or nil }
+    notes[#notes + 1] = { text = n, right = { { kind = "button", label = "remove", style = "quiet", on_click = function()
+      cal("unnote", { day = serial, index = j }) end } } }
   end
   items[#items + 1] = { kind = "text", text = "notes", style = "muted" }
   items[#items + 1] = { kind = "list", items = notes, empty = "no notes" }
-  if is_dm then
-    items[#items + 1] = { kind = "textbox", placeholder = "add a note", value = "", on_change = function(v)
-      v = v:match("^%s*(.-)%s*$")
-      if v ~= "" then edit_day("note", function(x) x.notes = x.notes or {}; x.notes[#x.notes + 1] = v end) end
-    end }
-  end
+  items[#items + 1] = { kind = "textbox", placeholder = "add a note", value = "", on_change = function(v)
+    v = v:match("^%s*(.-)%s*$")
+    if v ~= "" then cal("note", { day = serial, text = v }) end
+  end }
   return items
 end
 
@@ -1452,34 +1562,51 @@ local function draw_calendar()
   local p = panels.calendar
   if not p then return end
   local days = calendar()
-  local is_dm = dm.is_dm()
   local at = latest()
   if not cal_pick or not days[cal_pick] then cal_pick = at and math.min(at + 1, #days) or #days end
   local items = {}
   if #days == 0 then
-    if is_dm then
-      items[#items + 1] = { kind = "row",
-        { kind = "textbox", label = "the first day", placeholder = "Jun 1", value = cal_start, on_change = function(v) cal_start = v end },
-        { kind = "button", label = "start the calendar", style = "primary", on_click = function()
-          local serial = serial_of(cal_start)
-          if not serial then dm.status("barrowmaze: type the first day as a month and a day, like Jun 1", "warning"); return end
-          dm.campaign.edit("the calendar starts " .. date_of(serial), function(d)
-            d.calendar = { { day = serial, ended = false, lodging = "", characters = {}, followers = {}, notes = {} } }
-          end)
-        end } }
-    else
-      items[#items + 1] = { kind = "text", text = "no days yet", style = "muted" }
-    end
+    items[#items + 1] = { kind = "row",
+      { kind = "textbox", label = "the first day", placeholder = "Jun 1", value = cal_start, on_change = function(v) cal_start = v end },
+      { kind = "button", label = "start the calendar", style = "primary", on_click = function()
+        local serial = serial_of(cal_start)
+        if not serial then dm.status("barrowmaze: type the first day as a month and a day, like Jun 1", "warning"); return end
+        cal("start", { day = serial })
+      end } }
     p.set(items)
     p.footer(nil)
     return
   end
   items[#items + 1] = { kind = "text", text = at and ("latest day: " .. date_of(days[at].day) .. " (day " .. day_count(days[at].day) .. ")") or "no day has ended yet", style = "strong" }
-  if is_dm then
-    local playing = days[(at or 0) + 1]
-    local label = playing and date_of(playing.day) or (days[at] and date_of(days[at].day + 1))
-    items[#items + 1] = { kind = "button", label = "end " .. label, style = "primary",
-      tip = "the day being played ends: everyone's day goes on one", on_click = end_day }
+  local playing = days[(at or 0) + 1]
+  local label = playing and date_of(playing.day) or (days[at] and date_of(days[at].day + 1))
+  items[#items + 1] = { kind = "button", label = "end " .. label, style = "primary",
+    tip = "the day being played ends: everyone's day goes on one", on_click = function() cal("finish") end }
+  -- searching the notes: the days that have it, to jump to (user)
+  local want = cal_search:lower():match("^%s*(.-)%s*$")
+  local found = {}
+  if want ~= "" then
+    for i, day in ipairs(days) do
+      for _, n in ipairs(day.notes or {}) do
+        if tostring(n):lower():find(want, 1, true) then found[#found + 1] = { i = i, note = n }; break end
+      end
+    end
+  end
+  local hit = {}
+  for _, f in ipairs(found) do hit[f.i] = true end
+  items[#items + 1] = { kind = "textbox", label = "search the notes", placeholder = "Wraith", value = cal_search,
+    on_change = function(v) cal_search = v; draw_calendar() end }
+  if want ~= "" then
+    local list = {}
+    for k = 1, math.min(#found, 30) do
+      local f = found[k]
+      local i = f.i
+      list[#list + 1] = { text = date_of(days[i].day), sub = f.note, active = i == cal_pick, on_click = function()
+        local yy, mm = ymd(days[i].day)
+        cal_pick = i; cal_future = nil; cal_month = { yy, mm }; draw_calendar()
+      end }
+    end
+    items[#items + 1] = { kind = "list", items = list, empty = "no note has that" }
   end
   -- the month: the picked day's, until another is shown
   local by_serial = {}
@@ -1510,7 +1637,7 @@ local function draw_calendar()
     if day then
       dim = false
       local n = #(day.notes or {})
-      if not day.ended then sub = (i == (at or 0) + 1) and "now" or "ahead"; dim = i ~= (at or 0) + 1
+      if not day.ended then sub = (i == (at or 0) + 1) and "now" or "ahead"; dim = i ~= (at or 0) + 1 and not day.color
       elseif n > 0 then sub = n .. (n == 1 and " note" or " notes") end
     end
     local later = not i and s > days[#days].day
@@ -1518,7 +1645,10 @@ local function draw_calendar()
     local click = nil
     if i then click = function() cal_pick = i; cal_future = nil; cal_month = { y, m }; draw_calendar() end
     elseif later then click = function() cal_future = here; cal_month = { y, m }; draw_calendar() end end
-    cells[#cells + 1] = { text = tostring(dd), sub = sub, active = (cal_future == nil and i ~= nil and i == cal_pick) or (cal_future ~= nil and cal_future == s), dim = dim,
+    cells[#cells + 1] = { text = tostring(dd), sub = sub, dim = dim,
+      active = (cal_future == nil and i ~= nil and i == cal_pick) or (cal_future ~= nil and cal_future == s),
+      fill = day and mark_hex(day.color) or nil, icon = day and day.icon or nil,
+      outline = (i and hit[i]) and "#f2c94c" or nil,
       tip = day and (date_of(s) .. (day.notes and day.notes[1] and (": " .. day.notes[1]) or "")) or (later and (date_of(s) .. ": not reached yet") or nil),
       on_click = click }
     s = s + 1
@@ -1527,28 +1657,22 @@ local function draw_calendar()
   p.set(items)
   if cal_future and cal_future > days[#days].day then
     local target = cal_future
-    local foot = { { kind = "section", title = date_of(target), description = "day " .. day_count(target) .. ", not reached yet" } }
-    if is_dm then
-      foot[#foot + 1] = { kind = "textbox", placeholder = "add a note (plans it: the days up to it are made)", value = "", on_change = function(v)
+    p.footer {
+      { kind = "section", title = date_of(target), description = "day " .. day_count(target) .. ", not reached yet" },
+      { kind = "textbox", placeholder = "add a note (plans it: the days up to it are made)", value = "", on_change = function(v)
         v = v:match("^%s*(.-)%s*$")
         if v == "" then return end
-        dm.campaign.edit(date_of(target) .. ": note", function(d)
-          local last = d.calendar[#d.calendar]
-          for serial = last.day + 1, target do
-            d.calendar[#d.calendar + 1] = { day = serial, ended = false, lodging = last.lodging or "", characters = {}, followers = {}, notes = {} }
-          end
-          local t = d.calendar[#d.calendar]
-          t.notes[#t.notes + 1] = v
-        end)
-        cal_future = nil
-        cal_pick = #calendar()
-      end }
-    end
-    p.footer(foot)
+        if cal("plan", { day = target, text = v }) then
+          cal_future = nil
+          cal_pick = day_index(calendar(), target) -- a player's: once the DM has it
+          cal_month = { ymd(target) }
+        end
+      end },
+    }
     return
   end
   cal_future = nil
-  p.footer(days[cal_pick] and day_footer(days[cal_pick], cal_pick, is_dm) or nil)
+  p.footer(days[cal_pick] and day_footer(days[cal_pick]) or nil)
 end
 
 

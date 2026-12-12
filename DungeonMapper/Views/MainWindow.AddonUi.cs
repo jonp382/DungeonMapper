@@ -658,9 +658,10 @@ public partial class MainWindow
                             inner = new Grid { Children = { stack, ic } };
                         }
                         var fill = Color.TryParse(it.Fill, out var fc) ? fc : (Color?)null;
+                        var outline = Color.TryParse(it.Outline, out var oc) ? oc : (Color?)null;
                         var box = new Border { Child = inner, Classes = { "row", "grid-cell" }, MinHeight = 40, Padding = new Thickness(4, 3), CornerRadius = new CornerRadius(4),
-                            BorderThickness = new Thickness(1),
-                            BorderBrush = it.Active ? new SolidColorBrush(Colors.White, 0.9) : fill is { } f1 ? new SolidColorBrush(f1, 0.6) : new SolidColorBrush(Colors.White, 0.12),
+                            BorderThickness = new Thickness(outline is null ? 1 : 2),
+                            BorderBrush = it.Active ? new SolidColorBrush(Colors.White, 0.9) : outline is { } o1 ? new SolidColorBrush(o1) : fill is { } f1 ? new SolidColorBrush(f1, 0.6) : new SolidColorBrush(Colors.White, 0.12),
                             Background = fill is { } f2 ? new SolidColorBrush(f2, it.Active ? 0.4 : 0.25) : new SolidColorBrush(Colors.White, it.Active ? 0.12 : 0.03) };
                         if (it.Dim) box.Opacity = 0.5;
                         if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(box, it.Tip);

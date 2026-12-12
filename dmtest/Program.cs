@@ -11528,6 +11528,31 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         cal = hb.Campaign["calendar"]!.AsArray();
         Check(cal.Count == 6 && cal[2]!["ended"]!.GetValue<bool>() && cal[3]!["characters"]!.ToJsonString() == "[{\"name\":\"Mira\",\"day\":4}]",
             $"calendar: ending a day before planned ones gives the next everyone's entries ({cal.ToJsonString()})");
+        // marks: a color tints the day, an icon goes in its corner
+        CalP().First(n => n.Kind == "grid").Items[0].OnClick!();
+        CalP().First(n => n.Kind == "choice" && n.Label == "mark").OnChange!("red");
+        RaiseAll();
+        CalP().First(n => n.Kind == "choice" && n.Options.Contains("skull")).OnChange!("skull");
+        RaiseAll();
+        var marked = hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[0];
+        Check(marked.Fill == "#e05a50" && marked.Icon == "skull" && hb.Campaign["calendar"]![0]!["color"]!.ToString() == "red" && hb.Steps.Last() == "Sun Jun 1: mark red, skull",
+            $"calendar: a mark tints the day and puts its icon in the corner ({marked.Fill} {marked.Icon})");
+        // searching the notes: the days that have it, outlined; clicking one jumps there
+        CalP().First(n => n.Kind == "textbox" && n.Label == "search the notes").OnChange!("FAIR");
+        var hits = hb.Panels["calendar"].Content.First(n => n.Kind == "list").Items;
+        Check(hits.Count == 1 && hits[0].Text == "Fri Jun 6" && hits[0].Sub == "the fair"
+            && hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items.Count(c => c.Outline == "#f2c94c") == 1,
+            $"calendar: searching the notes lists the days that have it, outlined on the month ({string.Join(", ", hits.Select(h => h.Text))})");
+        hits[0].OnClick!();
+        Check(Texts(hb.Panels["calendar"].Footer!).Contains("Fri Jun 6 | day 6"), "calendar: clicking a found day shows it");
+        CalP().First(n => n.Kind == "textbox" && n.Label == "search the notes").OnChange!("");
+        // players do it all through the DM
+        Check(hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"note\",\"day\":884,\"text\":\"saw a wraith\"}")) is null
+            && hb.Steps.Last() == "Dee: Mon Jun 2: note" && hb.Campaign["calendar"]![1]!["notes"]!.AsArray().Any(x => x!.ToString() == "saw a wraith")
+            && hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"mark\",\"day\":884,\"color\":\"blue\",\"icon\":\"coin\"}")) is null
+            && hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"finish\"}")) is null && hb.Steps.Last() == "Dee: Wed Jun 4 ends"
+            && hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"nope\"}")) == "the calendar can not do that",
+            $"calendar: players note, mark and end days through the DM ({hb.Steps.Last()})");
         while (hb.Campaign["calendar"]!.AsArray().Count > 2) hb.Campaign["calendar"]!.AsArray().RemoveAt(2);
         RaiseAll();
 
