@@ -24,6 +24,8 @@ public sealed class PluginManifest
     /// addons it uses when they are on (started first when they will start)
     [JsonPropertyName("optional")] public List<string>? Optional { get; set; }
     [JsonPropertyName("author")] public string? Author { get; set; }
+    /// a line or two on what it does (the addon browser shows it)
+    [JsonPropertyName("description")] public string? Description { get; set; }
     [JsonPropertyName("url")] public string? Url { get; set; }
 }
 
@@ -94,6 +96,8 @@ public sealed class PluginManager
         foreach (var dir in Directory.GetDirectories(Folder).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
         {
             if (_plugins.Any(p => p.Folder == dir)) continue;
+            // the addon browser's half-done installs (.install-*, .old-*)
+            if (Path.GetFileName(dir).StartsWith('.')) continue;
             var file = Path.Combine(dir, "plugin.json");
             if (!File.Exists(file)) continue;
             PluginManifest? m = null;
@@ -138,6 +142,16 @@ public sealed class PluginManager
     public event Action? Changed;
 
     public PluginEntry? Find(string id) => _plugins.FirstOrDefault(p => p.Id == id);
+
+    /// drops a plugin that is not on from the list, so Discover reads its
+    /// folder again (after the addon browser replaced or removed it)
+    public bool Forget(PluginEntry p)
+    {
+        if (p.State == PluginState.On) return false;
+        bool gone = _plugins.Remove(p);
+        if (gone) Changed?.Invoke();
+        return gone;
+    }
 
     /// the addons p requires, and theirs, nearest first
     public List<PluginEntry> Needs(PluginEntry p)

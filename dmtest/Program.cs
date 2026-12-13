@@ -12370,6 +12370,148 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     }
 }
 
+// --- addon browser: the Addons release's index, unzipping, install / update / remove ---
+{
+    static byte[] Zip(params (string name, string text)[] files)
+    {
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            foreach (var (name, text) in files)
+            {
+                var e = z.CreateEntry(name);
+                using var s = new StreamWriter(e.Open());
+                s.Write(text);
+            }
+        return ms.ToArray();
+    }
+    static string Manifest(string id, string version, string extra = "") =>
+        "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"" + version + "\",\"api\":\"1.0\",\"main\":\"a.lua\"" + extra + "}";
+    static byte[] AddonZip(string id, string version, string lua = "local dm = ...", string extra = "") =>
+        Zip(($"{id}/plugin.json", Manifest(id, version, extra)), ($"{id}/a.lua", lua));
+    static string Sha(byte[] d) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d));
+    static string Entry(string id, string version, byte[] zip, string api = "1.0", string requires = "") =>
+        "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"" + version + "\",\"api\":\"" + api + "\",\"requires\":[" + requires + "],"
+        + "\"file\":\"" + id + "-v" + version + ".zip\",\"size\":" + zip.Length + ",\"sha256\":\"" + Sha(zip) + "\","
+        + "\"changes\":[{\"version\":\"" + version + "\",\"date\":\"2026-12-12\",\"notes\":\"" + id + " notes\",\"commits\":[\"a commit\"]}]}";
+
+    var alpha2 = AddonZip("alpha", "1.0.1", "local dm = ...\ndm.status('alpha two')");
+    var beta = AddonZip("beta", "1.0.0", extra: ",\"requires\":[\"alpha\"]");
+    var gamma = AddonZip("gamma", "1.0.0");
+    var indexJson = "{\"format\":1,\"addons\":[" + string.Join(",", new[]
+    {
+        Entry("alpha", "1.0.1", alpha2), Entry("beta", "1.0.0", beta, requires: "\"alpha\""), Entry("gamma", "1.0.0", gamma, api: "9.0"),
+        // malformed: left out
+        "{\"id\":\"Bad Id\",\"version\":\"1.0.0\",\"file\":\"x.zip\",\"size\":1,\"sha256\":\"" + new string('a', 64) + "\"}",
+        "{\"id\":\"wrongfile\",\"version\":\"1.0.0\",\"file\":\"../../evil.zip\",\"size\":1,\"sha256\":\"" + new string('a', 64) + "\"}",
+        "{\"id\":\"nosha\",\"version\":\"1.0.0\",\"file\":\"nosha-v1.0.0.zip\",\"size\":1,\"sha256\":\"xyz\"}",
+    }) + "]}";
+    var index = DungeonMapper.PluginSupport.AddonIndex.Parse(indexJson);
+    Check(index.Select(l => l.Id).SequenceEqual(new[] { "alpha", "beta", "gamma" }), $"addon browser: the index keeps good listings and drops bad ones ({string.Join(",", index.Select(l => l.Id))})");
+    Check(index[0].Url == "https://github.com/jonp382/DungeonMapper/releases/download/addons-index/alpha-v1.0.1.zip" && index[1].Requires.SequenceEqual(new[] { "alpha" })
+        && index[0].Changes is [{ Version: "1.0.1", Notes: "alpha notes" }], "addon browser: a listing's address is built from its file, in the Addons release");
+    bool Throws(Action a) { try { a(); return false; } catch { return true; } }
+    Check(Throws(() => DungeonMapper.PluginSupport.AddonIndex.Parse("[]")) && Throws(() => DungeonMapper.PluginSupport.AddonIndex.Parse("{}")), "addon browser: something that is not an index is refused");
+    var (also, missing) = DungeonMapper.PluginSupport.AddonIndex.Needs(index[1], index, _ => false);
+    Check(also.Select(l => l.Id).SequenceEqual(new[] { "alpha" }) && missing.Count == 0, "addon browser: installing beta brings alpha, which it requires");
+    Check(DungeonMapper.PluginSupport.AddonIndex.Needs(index[1], index, id => id == "alpha").also.Count == 0, "addon browser: a required addon already installed is not brought again");
+    var lone = DungeonMapper.PluginSupport.AddonIndex.Parse("{\"addons\":[" + Entry("lone", "1.0.0", gamma, requires: "\"ghost\"") + "]}")[0];
+    Check(DungeonMapper.PluginSupport.AddonIndex.Needs(lone, new[] { lone }, _ => false).missing.SequenceEqual(new[] { "ghost" }), "addon browser: a required addon not in the list is named");
+    Check(Throws(() => DungeonMapper.PluginSupport.AddonIndex.Verify(index[0], beta)) && !Throws(() => DungeonMapper.PluginSupport.AddonIndex.Verify(index[0], alpha2)),
+        "addon browser: a download must match the list's size and checksum");
+
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_browser_" + Guid.NewGuid().ToString("N")[..8]);
+    var plugins = Path.Combine(root, "plugins");
+    Directory.CreateDirectory(Path.Combine(plugins, "alpha"));
+    File.WriteAllText(Path.Combine(plugins, "alpha", "plugin.json"), Manifest("alpha", "1.0.0"));
+    File.WriteAllText(Path.Combine(plugins, "alpha", "a.lua"), "local dm = ...");
+    File.WriteAllText(Path.Combine(plugins, "alpha", "old-only.txt"), "gone after an update");
+    try
+    {
+        // unzipping refuses what would land outside the addon's folder
+        var evil = Zip(("alpha/plugin.json", Manifest("alpha", "1.0.1")), ("alpha/../../escaped.txt", "x"));
+        var stray = Zip(("alpha/plugin.json", Manifest("alpha", "1.0.1")), ("other/x.lua", "x"));
+        Check(Throws(() => DungeonMapper.PluginSupport.AddonIndex.Unzip(evil, "alpha", Path.Combine(root, "u1"))) && !File.Exists(Path.Combine(root, "escaped.txt")),
+            "addon browser: a zip entry climbing out of the folder is refused");
+        Check(Throws(() => DungeonMapper.PluginSupport.AddonIndex.Unzip(stray, "alpha", Path.Combine(root, "u2"))), "addon browser: a zip entry outside the addon's folder is refused");
+        Check(Throws(() => DungeonMapper.PluginSupport.AddonIndex.Install(AddonZip("alpha", "2.0.0"), index[0], plugins)) && File.Exists(Path.Combine(plugins, "alpha", "old-only.txt")),
+            "addon browser: a zip whose plugin.json is not the listed version is refused, leaving the old one");
+        Directory.CreateDirectory(Path.Combine(plugins, "gamma"));
+        Check(Throws(() => DungeonMapper.PluginSupport.AddonIndex.Install(gamma, index[2], plugins)) && Directory.Exists(Path.Combine(plugins, "gamma")),
+            "addon browser: a folder of the same name that is not an addon is never replaced");
+        Directory.Delete(Path.Combine(plugins, "gamma"));
+        Check(Directory.GetDirectories(plugins).All(d => !Path.GetFileName(d).StartsWith('.')), "addon browser: a refused install leaves nothing behind");
+
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = plugins;
+        var w = new DungeonMapper.Views.MainWindow();
+        try
+        {
+            var t = typeof(DungeonMapper.Views.MainWindow);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            w.Show();
+            void Wait(object? task)
+            {
+                var tk = (Task)task!;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!tk.IsCompleted && sw.ElapsedMilliseconds < 5000) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+                for (int i = 0; i < 3; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            }
+            object? Call(string name, params object?[] a) => t.GetMethods(flags).First(x => x.Name == name && x.GetParameters().Length == a.Length).Invoke(w, a);
+            var m = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+            var zips = new Dictionary<string, byte[]> { ["alpha"] = alpha2, ["beta"] = beta, ["gamma"] = gamma };
+            int fetches = 0;
+            t.GetField("_fetchAddonIndex", flags)!.SetValue(w, new Func<CancellationToken, Task<string>>(_ => { fetches++; return Task.FromResult(indexJson); }));
+            t.GetField("_downloadAddon", flags)!.SetValue(w, new Func<DungeonMapper.PluginSupport.AddonListing, CancellationToken, Task<byte[]>>((l, _) => Task.FromResult(zips[l.Id])));
+            Check(m.Find("alpha")?.State == DungeonMapper.PluginSupport.PluginState.On, "addon browser window: alpha 1.0.0 is installed and on");
+
+            Call("EnsureAddonIndex");
+            Check(fetches == 0, "addon browser window: tests never read the list by themselves (no network)");
+            Wait(Call("StartupAddonCheck"));
+            Check(fetches == 1 && ((System.Collections.ICollection?)t.GetProperty("AddonIndexList", flags)!.GetValue(w))?.Count == 3, "addon browser window: the startup check reads the list");
+            var rows = (Avalonia.Controls.StackPanel)t.GetField("_addonBrowserRows", flags)!.GetValue(w)!;
+            var texts = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text).ToList();
+            var buttons = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.Button>().ToDictionary(b => (string)b.Tag!, b => b.Content as string);
+            Check(texts.Contains("alpha 1.0.1 (you have 1.0.0)") && buttons.GetValueOrDefault("addon-get-alpha") == "update" && buttons.GetValueOrDefault("addon-get-beta") == "install"
+                && texts.Contains("needs a newer DungeonMapper") && !buttons.ContainsKey("addon-get-gamma") && texts.Contains("needs alpha"),
+                $"addon browser window: update, install and too-new show on their rows ({string.Join(" | ", texts)})");
+
+            var alpha = index[0];
+            Wait(Call("InstallAddons", new List<DungeonMapper.PluginSupport.AddonListing> { alpha }));
+            var a2 = m.Find("alpha");
+            Check(a2 is { State: DungeonMapper.PluginSupport.PluginState.On } && a2.Manifest?.Version == "1.0.1" && !File.Exists(Path.Combine(plugins, "alpha", "old-only.txt")),
+                $"addon browser window: an update replaces the folder and the addon runs again at once ({a2?.State} {a2?.Manifest?.Version} {a2?.Error})");
+            Wait(Call("InstallAddons", new List<DungeonMapper.PluginSupport.AddonListing> { index[1] }));
+            Check(m.Find("beta")?.State == DungeonMapper.PluginSupport.PluginState.On, "addon browser window: a new addon is installed and on");
+            texts = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(rows).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text).ToList();
+            Check(texts.Count(x => x == "installed") == 2, "addon browser window: both now say installed");
+
+            // updating what beta needs switches beta off for the swap and back on
+            zips["alpha"] = AddonZip("alpha", "1.0.2");
+            var alpha3 = DungeonMapper.PluginSupport.AddonIndex.Parse("{\"addons\":[" + Entry("alpha", "1.0.2", zips["alpha"]) + "]}")[0];
+            Wait(Call("InstallAddons", new List<DungeonMapper.PluginSupport.AddonListing> { alpha3 }));
+            Check(m.Find("alpha")?.Manifest?.Version == "1.0.2" && m.Find("beta")?.State == DungeonMapper.PluginSupport.PluginState.On,
+                "addon browser window: updating a required addon brings what needs it back on");
+
+            // a bad download changes nothing
+            zips["gamma"] = new byte[] { 1, 2, 3 };
+            var g = DungeonMapper.PluginSupport.AddonIndex.Parse("{\"addons\":[" + Entry("gamma", "1.0.0", zips["gamma"]) + "]}")[0];
+            Wait(Call("InstallAddons", new List<DungeonMapper.PluginSupport.AddonListing> { g }));
+            var status = ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text ?? "";
+            Check(status.StartsWith("could not install gamma") && m.Find("gamma") is null && !Directory.Exists(Path.Combine(plugins, "gamma")),
+                $"addon browser window: a zip that will not open installs nothing ({status})");
+
+            Call("RemoveAddon", m.Find("beta")!);
+            Check(m.Find("beta") is null && !Directory.Exists(Path.Combine(plugins, "beta")) && m.Find("alpha")?.State == DungeonMapper.PluginSupport.PluginState.On,
+                "addon browser window: remove deletes the folder and forgets the addon");
+            Call("RemoveAddon", m.Find("alpha")!);
+            Check(m.Find("alpha") is null && !Directory.Exists(Path.Combine(plugins, "alpha")), "addon browser window: removing the last one leaves the folder empty");
+        }
+        catch (Exception ex) { Check(false, $"addon browser window: test failed: {(ex.InnerException ?? ex)}"); }
+        finally { w.Close(); DungeonMapper.Views.MainWindow.PluginFolderOverride = null; }
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+    Check(AppSettings.Default().CheckAddonUpdatesOnStart, "addon browser: the startup addon check is on by default");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 

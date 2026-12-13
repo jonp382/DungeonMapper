@@ -29,7 +29,7 @@ public partial class MainWindow
     private void InitUpdates()
     {
         MenuCheckUpdates.Click += (_, _) => { CloseModals(); ShowUpdates(); };
-        if (!StartupUpdateCheckAllowed || !_settings.CheckUpdatesOnStart) return;
+        if (!StartupUpdateCheckAllowed || !(_settings.CheckUpdatesOnStart || _settings.CheckAddonUpdatesOnStart)) return;
         Opened += (_, _) =>
         {
             var once = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(StartupCheckDelayMs) };
@@ -38,16 +38,26 @@ public partial class MainWindow
         };
     }
 
-    // quiet: a newer release gets one status line, anything else nothing
+    // quiet: a newer release or addon updates get one status line, anything
+    // else nothing. the addons are checked after the app, so one line can say both
     private async Task StartupUpdateCheck()
     {
-        try
+        string? app = null;
+        if (_settings.CheckUpdatesOnStart)
         {
-            var latest = await _fetchLatest(CancellationToken.None);
-            if (UpdateCheck.IsNewer(latest.Tag, NetProtocol.AppVersion))
-                SetStatus($"{latest.Tag} is available (you have {CurrentVersion()}): Help > Check for updates", StatusKind.Success);
+            try
+            {
+                var latest = await _fetchLatest(CancellationToken.None);
+                if (UpdateCheck.IsNewer(latest.Tag, NetProtocol.AppVersion))
+                    app = $"{latest.Tag} is available (you have {CurrentVersion()}): Help > Check for updates";
+            }
+            catch { /* offline or GitHub busy: say nothing at startup */ }
         }
-        catch { /* offline or GitHub busy: say nothing at startup */ }
+        // (never in the test harness: the addon list is only read for real)
+        int addons = _settings.CheckAddonUpdatesOnStart && StartupUpdateCheckAllowed ? await StartupAddonCheck() : 0;
+        string? addonText = addons == 0 ? null : $"{addons} addon update{(addons == 1 ? "" : "s")}: settings > plugins";
+        if (app is not null || addonText is not null)
+            SetStatus(app is not null && addonText is not null ? $"{app}; {addonText}" : app ?? addonText!, StatusKind.Success);
     }
 
     // the version without the commit a local build adds after "+"

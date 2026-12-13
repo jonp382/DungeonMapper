@@ -100,13 +100,13 @@ internal static class Ui
     }
 
     // asks before a destructive action: message, danger confirm, normal cancel
-    public static Flyout ConfirmFlyout(Control anchor, string message, Action onYes, string yesLabel = "delete")
+    public static Flyout ConfirmFlyout(Control anchor, string message, Action onYes, string yesLabel = "delete", bool danger = true)
     {
         var popup = new StackPanel { Spacing = 8 };
         popup.Children.Add(new TextBlock { Text = message, Classes = { "body" }, TextWrapping = TextWrapping.Wrap, MaxWidth = 240 });
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         var flyout = new Flyout { Content = popup };
-        var yes = Btn(yesLabel, danger: true);
+        var yes = Btn(yesLabel, primary: !danger, danger: danger);
         var no = Btn("cancel");
         yes.Click += (_, _) => { flyout.Hide(); onYes(); };
         no.Click += (_, _) => flyout.Hide();

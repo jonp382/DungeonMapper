@@ -10,6 +10,8 @@ using Avalonia.Threading;
 using DungeonMapper.Models;
 using DungeonMapper.PluginSupport;
 
+using static DungeonMapper.Views.Ui;
+
 namespace DungeonMapper.Views;
 
 // plugins (agent/plugins.md): Lua addons, found in plugins/ next to the
@@ -364,6 +366,9 @@ public partial class MainWindow
                 },
             },
         };
+        // get addons sits under installed
+        var browser = BuildAddonBrowser();
+        for (int i = 0; i < browser.Length; i++) _pluginsPage.Children.Insert(3 + i, browser[i]);
         SettingsPages.Children.Add(_pluginsPage);
     }
 
@@ -373,6 +378,7 @@ public partial class MainWindow
 
     private void RefreshPluginsPage()
     {
+        RefreshAddonBrowser();
         if (_pluginRows is null || _pluginManager is not { } m) return;
         _pluginRows.Children.Clear();
         if (m.Plugins.Count == 0)
@@ -408,9 +414,23 @@ public partial class MainWindow
                 bool on = toggle.IsChecked == true;
                 if (on != (entry.State == PluginState.On)) SetPluginOn(entry, on);
             };
-            var row = new Grid { Classes = { "setting" }, ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            Button? remove = null;
+            remove = Btn("remove", danger: true);
+            remove.Tag = "plugin-remove-" + p.Id;
+            remove.VerticalAlignment = VerticalAlignment.Center;
+            remove.Margin = new Avalonia.Thickness(0, 0, 8, 0);
+            ToolTip.SetTip(remove, "deletes the addon's folder. what it saved in your maps and campaign stays, and comes back if you install it again.");
+            remove.Click += (_, _) =>
+            {
+                var needing = m.Plugins.Where(d => d.Manifest?.Requires?.Contains(entry.Id) == true).Select(d => d.Name).ToList();
+                ConfirmFlyout(remove!, $"remove {entry.Name}? its folder is deleted." + (needing.Count > 0 ? $" {string.Join(", ", needing)} need{(needing.Count == 1 ? "s" : "")} it and will stop." : ""),
+                    () => RemoveAddon(entry), "remove");
+            };
+            var row = new Grid { Classes = { "setting" }, ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
             row.Children.Add(text);
-            Grid.SetColumn(toggle, 1);
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+            Grid.SetColumn(toggle, 2);
             row.Children.Add(toggle);
             _pluginRows.Children.Add(row);
         }

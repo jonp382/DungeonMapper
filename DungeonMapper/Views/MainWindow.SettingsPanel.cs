@@ -301,6 +301,7 @@ public partial class MainWindow
     private void ApplySettingsView()
     {
         var query = (SettingsSearch.Text ?? "").Trim();
+        if (_settingsCategory == "plugins" && query.Length == 0 && SettingsOverlay.IsVisible) EnsureAddonIndex();
         bool searching = query.Length > 0;
         bool any = false;
         foreach (var page in SettingsCategoryPages)

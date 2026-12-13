@@ -296,6 +296,9 @@ public sealed class AppSettings
     [JsonPropertyName("cpu_renderer")] public bool CpuRenderer { get; set; } = false;
     // ask GitHub for the latest release on startup (Views/MainWindow.Updates.cs)
     [JsonPropertyName("check_updates_on_start")] public bool CheckUpdatesOnStart { get; set; } = true;
+    // read the addon list on startup and mention updates for installed addons
+    // (Views/MainWindow.AddonBrowser.cs); nothing is installed without a click
+    [JsonPropertyName("check_addon_updates_on_start")] public bool CheckAddonUpdatesOnStart { get; set; } = true;
     [JsonPropertyName("join_name")] public string JoinName { get; set; } = "";
     [JsonPropertyName("join_address")] public string JoinAddress { get; set; } = "";
     [JsonPropertyName("join_port")] public int JoinPort { get; set; } = 0;
