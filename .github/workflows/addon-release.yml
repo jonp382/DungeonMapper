@@ -8,57 +8,37 @@ on:
       # GitHub starts no workflow when more than three tags are pushed at once:
       # push tags three at a time or fewer
       - '*-v*'
+  # rebuild the Addons release by hand (Actions tab, or gh workflow run addon-release.yml)
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+# one run at a time writes the Addons release. GitHub keeps one run waiting and
+# cancels any older one waiting; that loses nothing, as every run rebuilds the
+# whole index from the tags (.github/scripts/addon-index.sh)
+concurrency:
+  group: addon-index
+  cancel-in-progress: false
+
 jobs:
-  # what the tag names, and that addons/<id> agrees with it
-  manifest:
+  publish:
     runs-on: ubuntu-latest
-    outputs:
-      id: ${{ steps.tag.outputs.id }}
-      version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # every tag, for each addon's newest and its changes
 
-      - name: Read the tag
-        id: tag
+      - name: Fetch the tags as they are
         shell: bash
-        run: |
-          tag="${{ github.ref_name }}"
-          id="${tag%-v*}"
-          version="${tag##*-v}"
-          dir="addons/$id"
-          manifest="$dir/plugin.json"
-          if [ ! -f "$manifest" ]; then
-            echo "::error::$tag names addon '$id', but $manifest does not exist"
-            exit 1
-          fi
-          mid=$(jq -r '.id // ""' "$manifest")
-          mversion=$(jq -r '.version // ""' "$manifest")
-          if [ "$mid" != "$id" ]; then
-            echo "::error::$manifest has id '$mid', the tag says '$id'"
-            exit 1
-          fi
-          if [ "$mversion" != "$version" ]; then
-            echo "::error::$manifest has version '$mversion', the tag says '$version': bump plugin.json and tag again"
-            exit 1
-          fi
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-  # the addon starts in a trimmed build of the app, like the one people run
-  check:
-    needs: manifest
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+        # checkout's copy of the pushed tag is lightweight; the real ones carry the messages
+        run: git fetch --force --tags origin
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
+      # the load check runs addons in a trimmed build, like the one people run
       - name: Publish the app
         shell: bash
         run: >
@@ -72,93 +52,9 @@ jobs:
           -p:InvariantGlobalization=true
           -p:DebugType=none
 
-      - name: Gather the addon and what it requires
+      - name: Build the Addons release
         shell: bash
-        run: |
-          # the addon, and the addons it requires and theirs (optional ones are left out)
-          mkdir check
-          todo=("${{ needs.manifest.outputs.id }}")
-          while [ ${#todo[@]} -gt 0 ]; do
-            id="${todo[0]}"; todo=("${todo[@]:1}")
-            [ -d "check/$id" ] && continue
-            if [ ! -f "addons/$id/plugin.json" ]; then
-              echo "::error::addon '$id' is required but addons/$id is missing"
-              exit 1
-            fi
-            cp -r "addons/$id" "check/$id"
-            echo "checking with $id"
-            while IFS= read -r dep; do
-              [ -n "$dep" ] && todo+=("$dep")
-            done < <(jq -r '.requires // [] | .[]' "addons/$id/plugin.json")
-          done
-
-      - name: Check it loads
-        shell: bash
-        run: |
-          id="${{ needs.manifest.outputs.id }}"
-          set +e
-          ./out/DungeonMapper --check-plugins "$PWD/check" | tee check.log
-          code=${PIPESTATUS[0]}
-          set -e
-          if [ "$code" -ne 0 ] || ! grep -q "^$id: ok" check.log; then
-            echo "::error::$id did not load, see the log above"
-            exit 1
-          fi
-
-  release:
-    needs: [manifest, check]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # full history and tags, needed to find the addon's previous tag
-
-      - name: Zip
-        shell: bash
-        run: |
-          # combat/ at the top, so unzipping into plugins/ gives plugins/combat/
-          mkdir dist
-          (cd addons && zip -r "../dist/${{ github.ref_name }}.zip" "${{ needs.manifest.outputs.id }}")
-
-      - name: Release notes
-        shell: bash
-        run: |
-          tag="${{ github.ref_name }}"
-          id="${{ needs.manifest.outputs.id }}"
-          manifest="addons/$id/plugin.json"
-          # the tag's actions/checkout copy is lightweight, fetch the real one so an annotated message is readable
-          git fetch --force origin "refs/tags/$tag:refs/tags/$tag"
-          {
-            if [ "$(git cat-file -t "$tag")" = "tag" ]; then
-              git tag -l --format='%(contents)' "$tag"
-              echo
-            fi
-            desc=$(jq -r '.description // ""' "$manifest")
-            [ -n "$desc" ] && { echo "$desc"; echo; }
-            echo "Unzip into the \`plugins\` folder next to DungeonMapper, then switch it on in settings > plugins."
-            echo "Written for addon API $(jq -r '.api' "$manifest")."
-            requires=$(jq -r '.requires // [] | join(", ")' "$manifest")
-            optional=$(jq -r '.optional // [] | join(", ")' "$manifest")
-            [ -n "$requires" ] && echo "Requires: $requires."
-            [ -n "$optional" ] && echo "Works with, if present: $optional."
-            echo
-            prev=$(git describe --tags --match "$id-v*" --abbrev=0 "$tag^" 2>/dev/null || true)
-            if [ -n "$prev" ]; then
-              echo "## Changes since $prev"
-              range="$prev..$tag"
-            else
-              echo "## Changes"
-              range="$tag"
-            fi
-            echo
-            # only commits that touched this addon
-            git log --no-merges --reverse --pretty='- %s' "$range" -- "addons/$id"
-          } > notes.md
-          cat notes.md
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          body_path: notes.md
-          # the repo's "latest" stays the app (the update check reads v tags only anyway)
-          make_latest: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ github.workspace }}/out/DungeonMapper
+        run: bash .github/scripts/addon-index.sh
