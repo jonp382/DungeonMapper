@@ -10879,10 +10879,12 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(m.Enable(m.Plugins.Single()), $"pf2e: the addon starts ({m.Plugins.Single().Error})");
         var pc = new DungeonMapper.PluginSupport.PawnInfo("p1", 1, 1, "pc", "Ana", "Player", false, false, []);
         IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
-            ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)));
+            ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)).Concat(All(n.Parts)));
         List<DungeonMapper.PluginSupport.UiNode> Sheet() => All(h!.PawnSection!.Build(pc)).ToList();
-        List<DungeonMapper.PluginSupport.UiNode> Panel() => All(h!.Panels["sheet-pc"].Content).ToList();
+        List<DungeonMapper.PluginSupport.UiNode> Panel() => All(h!.Panels["sheet"].Content).ToList();
         List<string> Texts() => Panel().Select(n => (n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub)).ToList();
+        List<string> Foot() => All(h!.Panels["sheet"].Footer ?? new()).Select(n => n.Text ?? n.Label ?? "").ToList();
+        DungeonMapper.PluginSupport.UiNode Cell(string text, string? sub = null) => Panel().First(n => n.Text == text && (sub is null || n.Sub == sub));
 
         var first = Sheet();
         Check(first.Any(n => n.Kind == "button" && n.Label == "import from Pathbuilder"), "pf2e: no character yet: an import button");
@@ -10898,26 +10900,54 @@ try { Directory.Delete(imgDir, true); } catch { }
         var menu = Sheet().Select(n => (n.Text ?? n.Label ?? "")).ToList();
         Check(menu.Contains("AC 19") && menu.Contains("fort +8") && menu.Contains("open sheet") && !menu.Contains("athletics"),
             "pf2e: the pawn menu shows a summary and a way to the whole sheet");
+        Check(menu.Contains("1d8+4 S") && menu.Contains("+7"), "pf2e: the pawn menu shows the strikes, to hit and damage");
         Sheet().First(n => n.Label == "open sheet").OnClick!();
-        Check(h.Panels.ContainsKey("sheet-pc") && h.Shown.Contains("sheet-pc") && h.Panels["sheet-pc"].Width == 580, "pf2e: open sheet shows the character's own panel");
-        Check(h.Panels["sheet-pc"].Content.Any(n => n.Kind == "row" && n.Items.Count == 2 && n.Items.All(c => c.Kind == "column" && c.Width == 260)),
+        Check(h.Panels.ContainsKey("sheet") && h.Shown.Contains("sheet") && h.Panels["sheet"].Width == 600, "pf2e: open sheet shows the sheet window");
+        Check(h.Panels["sheet"].Content.Any(n => n.Kind == "row" && n.Items.Count == 2 && n.Items.All(c => c.Kind == "column" && c.Width == 276)),
             "pf2e: the sheet is two columns");
         var t = Texts();
-        string[] want = ["Unknown Adventurer · Human Champion 1", "hit points | max 21", "AC 19", "speed 20 ft", "fort +8", "ref +3", "will +5",
-            "perception +3", "class DC 17", "STR +4", "Bastard Sword | +7 · 1d8+4 S", "athletics | +7 T", "religion | +3 T", "God of Battle lore | +4 T",
-            "divine focus | DC 14 · attack +4", "Lay on Hands"];
+        string[] want = ["Unknown Adventurer · Champion 1", "Human · Versatile Human · Osprey Warrior", "19 | AC", "20 ft | speed", "+8 | fortitude", "+3 | reflex", "+5 | will",
+            "+3 | perception", "17 | class DC", "21 | max hp", "STR +4 | 18", "CHA +1 | 12", "Bastard Sword", "1d8+4 S", "athletics | +7 · trained", "religion | +3 · trained",
+            "God of Battle lore | +4 · trained", "acrobatics | +0 · untrained", "divine focus spells | DC 14 · attack +4 · 2 focus points", "Lay on Hands | 1 focus point",
+            "Assurance (Athletics) | general feat · level 1", "Shield Block | awarded feat · level 1", "Full Plate | worn", "0 pp · 15 gp · 0 sp · 0 cp", "Osprey Warrior | background"];
         var missing = want.Where(x => !t.Contains(x)).ToList();
         Check(missing.Count == 0, $"pf2e: the sheet works out Pathfinder's numbers from the export (missing: {string.Join("; ", missing)})");
-        Check(!JsonText(h.Campaign).Contains("breakdown") && !JsonText(h.Campaign).Contains("inventorMods"), "pf2e: only what the sheet uses is kept");
+        Check(Cell("acrobatics").Dim && !Cell("athletics").Dim, "pf2e: untrained skills are dimmed");
+        Check(Panel().Where(n => n.Kind == "section").All(n => n.Collapsible) && Panel().First(n => n.Kind == "section" && n.Text == "gear").Collapsed,
+            "pf2e: the sheet is in folding sections (gear folded at first)");
+        Check(!JsonText(h.Campaign).Contains("inventorMods") && !JsonText(h.Campaign).Contains("mapLevelledBoosts"), "pf2e: only what the sheet uses is kept");
 
-        var hp = Panel().First(n => n.Kind == "number" && n.Label == "hp");
+        // a number's math, under the sheet, on click
+        Check(h.Panels["sheet"].Footer is null, "pf2e: no math until a number is clicked");
+        Cell("19", "AC").OnClick!();
+        var foot = Foot();
+        Check(foot.Contains("AC 19") && foot.Contains("item (armor and its runes)") && foot.Contains("+6") && foot.Contains("proficiency (armor or unarmored)") && Cell("19", "AC").Active,
+            $"pf2e: AC shows how it adds up ({string.Join(" / ", foot)})");
+        Cell("19", "AC").OnClick!();
+        Check(h.Panels["sheet"].Footer is null, "pf2e: clicking it again takes the math away");
+        Cell("STR +4").OnClick!();
+        foot = Foot();
+        Check(foot.Contains("STR +4 (score 18)") && foot.Contains("ancestry (free)") && foot.Contains("background") && foot.Contains("class") && foot.Contains("level 1")
+            && !foot.Any(x => x.StartsWith("other")), $"pf2e: an attribute's boosts ({string.Join(" / ", foot)})");
+        Cell("athletics").OnClick!();
+        foot = Foot();
+        Check(foot.Contains("athletics +7") && foot.Contains("STR mod") && foot.Contains("trained") && foot.Contains("level"), $"pf2e: a skill's math ({string.Join(" / ", foot)})");
+        Panel().First(n => n.Text == "Bastard Sword" && n.OnClick is not null).OnClick!();
+        foot = Foot();
+        Check(foot.Contains("Bastard Sword: +7, 1d8+4 S") && foot.Contains("trained in martial weapons") && foot.Contains("STR mod") && foot.Contains("damage: STR mod")
+            && foot.Any(x => x.StartsWith("second attack +2")), $"pf2e: a strike's math ({string.Join(" / ", foot)})");
+        Cell("divine focus spells").OnClick!();
+        Check(Foot().Contains("divine focus: DC 14, attack +4"), $"pf2e: a spellcasting's math ({string.Join(" / ", Foot())})");
+        Cell("divine focus spells").OnClick!();
+
+        var hp = Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp"));
         hp.OnChange!(12.0);
         Check(Char("play.hp")?.ToJsonString() == "12" && h.Steps.Last() == "Unknown Adventurer's hp 12", $"pf2e: hp changes as a named step ({h.Steps.Last()})");
-        Panel().First(n => n.Kind == "number" && n.Label == "hp").OnChange!(99.0);
+        Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp")).OnChange!(99.0);
         Check(Char("play.hp")?.ToJsonString() == "21", "pf2e: hp stops at the max");
-        Panel().First(n => n.Kind == "number" && n.Label == "hp").OnChange!(12.0);
+        Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp")).OnChange!(12.0);
         h.Raise();
-        Check(Panel().First(n => n.Kind == "number" && n.Label == "hp").NumberValue == 12, "pf2e: an open sheet follows the change");
+        Check(Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp")).NumberValue == 12, "pf2e: an open sheet follows the change");
         Panel().First(n => n.Label == "import again").OnClick!();
         Check(Char("play.hp")?.ToJsonString() == "12" && h.Steps.Last() == "import Unknown Adventurer", "pf2e: importing again replaces the build and keeps hp");
 
@@ -10931,7 +10961,7 @@ try { Directory.Delete(imgDir, true); } catch { }
             "pf2e: a player can send their own import");
         Panel().First(n => n.Label == "forget").OnClick!();
         h.Raise();
-        Check(Char("build") is null && !h.Panels.ContainsKey("sheet-pc"), "pf2e: forgetting the character closes its sheet");
+        Check(Char("build") is null && !h.Shown.Contains("sheet"), "pf2e: forgetting the character closes its sheet");
         Sheet().First(n => n.Label == "import from Pathbuilder").OnClick!();
         Sheet().First(n => n.Label == "open sheet").OnClick!();
         h.PickResult = ("{\"nope\":1}", "other.json");
@@ -10992,11 +11022,11 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         openSheet!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
         Pump();
         var panels = (Avalonia.Controls.Panel)t.GetField("AddonPanels", flags)!.GetValue(w)!;
-        var sheetPanel = panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pf2e-sheet-pc");
-        var cols = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.StackPanel>().Where(c => c.Width == 260).ToList();
+        var sheetPanel = panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pf2e-sheet");
+        var cols = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.StackPanel>().Where(c => c.Width == 276).ToList();
         Check(sheetPanel.IsVisible && cols.Count == 2 && Math.Abs(cols[0].Bounds.Y - cols[1].Bounds.Y) < 1 && cols[1].Bounds.X > cols[0].Bounds.X + 200,
             $"sheet panel: the whole sheet opens in a panel, two columns side by side ({string.Join(", ", cols.Select(c => c.Bounds.Position))})");
-        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "class DC 17"),
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "Unknown Adventurer · Champion 1"),
             "sheet panel: with the numbers");
         Check(sheetPanel.Bounds.Bottom <= panels.Bounds.Height + 0.5, $"sheet panel: it fits the map area, scrolling ({sheetPanel.Bounds.Bottom:0} of {panels.Bounds.Height:0})");
     }
