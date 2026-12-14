@@ -886,6 +886,7 @@ local sheet, sheet_type
 -- XP typed on the sheet past a level: gold text over the sheet's title
 on_level_up = function(type_id, lv)
   if sheet and sheet_type == type_id and sheet.shown() then sheet.float(name_of(type_id) .. ": level " .. lv .. "!", "#f2c94c") end
+  level_toast(name_of(type_id), lv)
 end
 
 draw_sheet = function(type_id)
@@ -1115,9 +1116,15 @@ local level_float
 
 -- a level up: gold text rising over a button of that panel (user: who levelled
 -- must be clear; what a new level brings is the table's to sort out)
+-- and a toast (user: both), which stays until its ✕ unless the barrowmaze
+-- setting hides it after 10 s
+local function level_toast(name, lv)
+  dm.toast { text = name .. ": level " .. lv .. "!", color = "#f2c94c", hide_after = dm.settings.get("level_toast_hide") and 10 or nil }
+end
 level_float = function(panel, key, name, lv)
   local p = panels[panel]
   if p and p.shown() then p.float(name .. ": level " .. lv .. "!", "#f2c94c", key) end
+  level_toast(name, lv)
 end
 
 local function bank_numbers()
@@ -1849,7 +1856,9 @@ local RACE_COLORS = {
 }
 local function color_key(kind, name) return kind .. "_" .. name:lower():gsub("[^%w]", "") end
 do
-  local list = { { kind = "section", label = "guild hall: class colors" } }
+  local list = { { kind = "section", label = "level ups" },
+    { kind = "toggle", key = "level_toast_hide", label = "hide level up toasts after 10 s", hint = "off: a level up toast stays until its ✕", default = false },
+    { kind = "section", label = "guild hall: class colors" } }
   for _, c in ipairs(CLASS_COLORS) do list[#list + 1] = { kind = "color", key = color_key("class", c[1]), label = c[1], default = c[2] } end
   list[#list + 1] = { kind = "section", label = "guild hall: race colors" }
   for _, r in ipairs(RACE_COLORS) do list[#list + 1] = { kind = "color", key = color_key("race", r[1]), label = r[1], default = r[2] } end

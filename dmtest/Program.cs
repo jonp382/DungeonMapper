@@ -11515,6 +11515,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         RaiseAll();
         Check(hb.Floats.Any(f => f.Panel == "bank" && f.Text == "Mira: level 4!" && f.Anchor == "sell" && f.Color == "#f2c94c"),
             $"sell loot: a level up rises in gold over the sell button ({string.Join(", ", hb.Floats.Select(f => f.Text + " @" + f.Anchor))})");
+        Check(hb.Toasts.Any(x => x.Text == "Mira: level 4!" && x.Color == "#f2c94c" && x.HideAfter is null),
+            $"sell loot: a level up is a gold toast too, staying until closed ({string.Join(", ", hb.Toasts)})");
         var chars = hb.Campaign["characters"]!;
         Check(Dn(chars["mira"]!["xp"]) == 8054 && Dn(chars["mira"]!["reserve"]) == 204 && Dn(chars["bo"]!["xp"]) == 17 && Dn(hb.Campaign["group_pot"]) == 5,
             $"sell loot: banks and XP go up, the pot is not touched ({chars["mira"]!.ToJsonString()} / {chars["bo"]!.ToJsonString()} / {hb.Campaign["group_pot"]})");
@@ -11565,6 +11567,18 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"spending: from group takes from the pot into the bank ({hb.Campaign["characters"]!["mira"]!["reserve"]} / {hb.Campaign["group_pot"]})");
         Spend(100, "from group");
         Check(said.Any(x => x.text.Contains("the pot has 6 gp")) && Dn(hb.Campaign["group_pot"]) == 6, "spending: never more than the pot holds");
+        {
+            // the setting hides level up toasts after 10 s (off: they stay until closed)
+            var keepMira = hb.Campaign["characters"]!["mira"]!.DeepClone();
+            hb.ChangeSetting("level_toast_hide", System.Text.Json.Nodes.JsonValue.Create(true));
+            hb.Campaign["characters"]!["mira"]!["xp"] = 14990;
+            RaiseAll();
+            Spend(20, "frivolous");
+            Check(hb.Toasts.Last() == ("Mira: level 5!", "#f2c94c", 10.0), $"spending: a level up toast, hidden after 10 s when the setting says ({hb.Toasts.Last()})");
+            hb.ChangeSetting("level_toast_hide", System.Text.Json.Nodes.JsonValue.Create(false));
+            hb.Campaign["characters"]!["mira"] = keepMira;
+            RaiseAll();
+        }
 
         // --- the calendar: in-game days (the workbook's date numbers: 883 is Sun Jun 1), a month at a time ---
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "calendar").OnClick!();
