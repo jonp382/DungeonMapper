@@ -50,6 +50,11 @@ public partial class MainWindow
         // where it was scrolled to, kept across redraws (user: adding an item
         // jumped back to the top); the size the user dragged it to
         public double ScrollY;
+        /// the footer's scroll offset, kept while it shows the same thing
+        /// (its first piece's text: a calendar day), so adding a note to the
+        /// footer does not send it back to the top (user)
+        public double FooterScrollY;
+        public string? FooterKey;
         public double? UserWidth, UserHeight;
     }
 
@@ -430,6 +435,23 @@ public partial class MainWindow
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, AllowAutoHide = false,
             };
+            string footKey = (foot[0].Text ?? foot[0].Label ?? foot[0].Kind) ?? "";
+            if (footKey != panel.FooterKey) { panel.FooterKey = footKey; panel.FooterScrollY = 0; }
+            double fkeep = panel.FooterScrollY;
+            bool frestoring = fkeep > 0;
+            fsv.ScrollChanged += (_, _) => { if (!frestoring) panel.FooterScrollY = fsv.Offset.Y; };
+            if (frestoring)
+            {
+                void FRestore(object? _, EventArgs __)
+                {
+                    if (fsv.Extent.Height <= 0) return;
+                    fsv.LayoutUpdated -= FRestore;
+                    fsv.Offset = new Vector(0, Math.Min(fkeep, Math.Max(0, fsv.Extent.Height - fsv.Viewport.Height)));
+                    frestoring = false;
+                    panel.FooterScrollY = fsv.Offset.Y;
+                }
+                fsv.LayoutUpdated += FRestore;
+            }
             var fwrap = new DockPanel();
             var line = new Border { Classes = { "divider" }, Width = double.NaN, Height = 1, Margin = new Thickness(10, 0, 10, 0) };
             DockPanel.SetDock(line, Dock.Top);

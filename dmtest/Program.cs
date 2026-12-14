@@ -11636,9 +11636,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         CalP().First(n => n.Label == "start the calendar").OnClick!();
         RaiseAll();
         var grid = hb.Panels["calendar"].Content.First(n => n.Kind == "grid");
-        Check(grid.Columns == 7 && grid.Options.SequenceEqual(new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }) && grid.Items.Count == 30
-            && grid.Items[0].Text == "1" && grid.Items[0].Sub == "now" && grid.Items[0].Active && grid.Items[1].Dim && CalP().Any(n => n.Text == "June"),
-            $"calendar: a month grid, June 1902 starting on a Sunday ({grid.Items.Count} cells, first {grid.Items[0].Text} {grid.Items[0].Sub})");
+        Check(grid.Columns == 7 && grid.Options.SequenceEqual(new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }) && grid.Items.Count == 28
+            && grid.Items[0].Text == "1" && grid.Items[27].Text == "28" && grid.Items[0].Sub == "now" && grid.Items[0].Active && grid.Items[1].Dim && CalP().Any(n => n.Text == "June"),
+            $"calendar: a month grid, 28 days starting on a Sunday ({grid.Items.Count} cells, first {grid.Items[0].Text} {grid.Items[0].Sub})");
         CalP().First(n => n.Kind == "textbox" && n.Placeholder == "add one: their name").OnChange!("Mira");
         RaiseAll();
         CalP().Where(n => n.Kind == "textbox" && n.Placeholder == "add one: their name").ElementAt(1).OnChange!("Bo");
@@ -11675,8 +11675,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(foot.Contains("Sun Jun 1 | day 1, ended") && foot.Contains("Explored Mound 8") && foot.Contains("Mira | day 1") && foot.Contains("Cy | died"),
             $"calendar: clicking a day shows it at the bottom ({string.Join(" / ", foot)})");
         CalP().First(n => n.Label == ">").OnClick!();
-        Check(CalP().Any(n => n.Text == "July") && hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items.Count(c => c.Text != "") == 31,
-            "calendar: the next month");
+        Check(CalP().Any(n => n.Text == "July") && hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items.Count(c => c.Text != "") == 28
+            && hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[0].Text == "1",
+            "calendar: the next month, 28 days again from a Sunday");
         // lodging: a new day has the day before's; a change goes on to the days after that had the same
         CalP().First(n => n.Label == "<").OnClick!();
         var lodgeBox = CalP().First(n => n.Kind == "textbox" && n.Label == "lodging");
@@ -11725,6 +11726,91 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             && hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"finish\"}")) is null && hb.Steps.Last() == "Dee: Wed Jun 4 ends"
             && hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"nope\"}")) == "the calendar can not do that",
             $"calendar: players note, mark and end days through the DM ({hb.Steps.Last()})");
+        {
+            // Jun 1 to 4 ended, Jun 5 being played, Jun 6 planned
+            RaiseAll();
+            cal = hb.Campaign["calendar"]!.AsArray();
+            Check(cal[2]!["irl"]?.ToString() == "2026-12-12" && cal[3]!["irl"]?.ToString() == "2026-12-12" && cal[4]!["irl"] is null,
+                $"calendar: ending a day puts today's real date on it ({cal.ToJsonString()})");
+            grid = hb.Panels["calendar"].Content.First(n => n.Kind == "grid");
+            Check(grid.Items[4].CellStyle?.Border?.Color == "#8fd3ff" && grid.Items.Count(c => c.CellStyle?.Border?.Color == "#8fd3ff") == 1,
+                "calendar: the day being played has a light blue ring");
+            // a day not played yet can not end: no toggle, and the DM's copy says no
+            grid.Items[5].OnClick!();
+            bool noToggle = !CalP().Any(n => n.Kind == "toggle" && n.Label == "day ended");
+            grid.Items[4].OnClick!();
+            bool playingToggle = CalP().Any(n => n.Kind == "toggle" && n.Label == "day ended");
+            Check(noToggle && playingToggle && hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"ended\",\"day\":888,\"value\":true}")) == "Fri Jun 6 has not been played yet",
+                $"calendar: a later day can not be ended; the one being played can ({noToggle} {playingToggle})");
+            // the IRL date: shown grey, overridden in a box, with a today button
+            hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[2].OnClick!();
+            Check(Texts(hb.Panels["calendar"].Footer!).Contains("IRL date: 2026-12-12") && !CalP().Any(n => n.Kind == "textbox" && n.Label == "IRL date"),
+                $"calendar: a day shows its real date ({string.Join(" / ", Texts(hb.Panels["calendar"].Footer!))})");
+            CalP().First(n => n.Label == "override").OnClick!();
+            said.Clear();
+            CalP().First(n => n.Kind == "textbox" && n.Label == "IRL date").OnChange!("2026-02-30");
+            bool badSaid = said.Any(x => x.text.Contains("type the real date like 2026-12-13")) && hb.Campaign["calendar"]![2]!["irl"]!.ToString() == "2026-12-12";
+            CalP().First(n => n.Kind == "textbox" && n.Label == "IRL date").OnChange!("2026-11-30");
+            RaiseAll();
+            Check(badSaid && hb.Campaign["calendar"]![2]!["irl"]!.ToString() == "2026-11-30" && hb.Steps.Last() == "Tue Jun 3: IRL date 2026-11-30"
+                && !CalP().Any(n => n.Kind == "textbox" && n.Label == "IRL date"),
+                $"calendar: the real date can be overridden; a wrong one is not taken ({hb.Steps.Last()})");
+            CalP().First(n => n.Label == "override").OnClick!();
+            CalP().First(n => n.Label == "today").OnClick!();
+            RaiseAll();
+            Check(hb.Campaign["calendar"]![2]!["irl"]!.ToString() == "2026-12-12", "calendar: today fills in today's date");
+            // clicking the picked day again hides its details; again shows them
+            hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[2].OnClick!();
+            bool hidden = (hb.Panels["calendar"].Footer ?? new()).Count == 0 && !hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[2].Active;
+            hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[2].OnClick!();
+            Check(hidden && Texts(hb.Panels["calendar"].Footer!).Contains("Tue Jun 3 | day 3, ended"), "calendar: clicking the picked day again hides it, and again shows it");
+            // the month ends on the 28th: planning on, Jun 28 is followed by Sun Jul 1
+            Check(hb.PlayerActionHandler!("Dee", "calendar", J("{\"op\":\"plan\",\"day\":913,\"text\":\"the summer fair\"}")) is null && hb.Steps.Last() == "Dee: Sun Jul 1: note",
+                $"calendar: a note on Jul 1 ({hb.Steps.Last()})");
+            cal = hb.Campaign["calendar"]!.AsArray();
+            var serials = cal.Select(d => (int)Dn(d!["day"])).ToList();
+            Check(serials.Count == 29 && serials[27] == 910 && serials[28] == 913 && serials.Zip(serials.Skip(1)).All(z => z.Second > z.First),
+                $"calendar: no 29th to 31st: Jun 28 is followed by Jul 1 ({string.Join(",", serials.Skip(25))})");
+            hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[2].OnClick!(); // hidden: nothing picked shown
+            CalP().First(n => n.Label == ">").OnClick!();
+            var july = hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items;
+            july[0].OnClick!();
+            Check(Texts(hb.Panels["calendar"].Footer!).Contains("Sun Jul 1 | day 29"), $"calendar: Jul 1 is day 29 ({string.Join(" / ", Texts(hb.Panels["calendar"].Footer!))})");
+            CalP().First(n => n.Label == "<").OnClick!();
+            // a follower's hire date: typed on the sheet; a gold corner every 7 days after it
+            var boP = new DungeonMapper.PluginSupport.PawnInfo("b1", 3, 1, "bo", "Bo", "Player", true, false, []);
+            All(hb.PawnSection!.Build(boP)).First(n => n.Label == "open sheet").OnClick!();
+            said.Clear();
+            All(hb.Panels["sheet"].Content).First(n => n.Kind == "textbox" && n.Label == "hired").OnChange!("Jun 30");
+            bool badHire = said.Any(x => x.text.Contains("days 1 to 28")) && hb.Campaign["characters"]!["bo"]!["hired"] is null;
+            All(hb.Panels["sheet"].Content).First(n => n.Kind == "textbox" && n.Label == "hired").OnChange!("jun 2");
+            RaiseAll();
+            Check(badHire && Dn(hb.Campaign["characters"]!["bo"]!["hired"]) == 884 && hb.Steps.Last() == "Bo's hired Mon Jun 2"
+                && All(hb.Panels["sheet"].Content).First(n => n.Kind == "textbox" && n.Label == "hired").StringValue == "Mon Jun 2",
+                $"hire date: typed as a month and a day ({hb.Steps.Last()})");
+            hb.Bar["barrowmaze"].OnClick!();
+            All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "calendar").OnClick!();
+            grid = hb.Panels["calendar"].Content.First(n => n.Kind == "grid");
+            var paid = grid.Items.Select((c, k) => (c, k)).Where(x => x.c.CellStyle?.Corners?.GetValueOrDefault("bottom_right") == "#f2c94c").Select(x => x.k + 1).ToList();
+            Check(paid.SequenceEqual(new[] { 9, 16, 23 }) && (grid.Items[8].Tip ?? "").Contains("pay day: Bo"),
+                $"hire date: a gold corner on pay days, every 7 days after it ({string.Join(",", paid)})");
+            All(hb.Panels["sheet"].Content).First(n => n.Kind == "textbox" && n.Label == "hired").OnChange!("");
+            RaiseAll();
+            Check(hb.Campaign["characters"]!["bo"]!["hired"] is null && hb.Steps.Last() == "Bo's hired none", $"hire date: emptied, none ({hb.Steps.Last()})");
+            // calendars from before: days the addon made on the 29th to 31st are numbered again, the logs follow
+            var keepCal = hb.Campaign["calendar"]!.DeepClone();
+            hb.Campaign["calendar"] = System.Text.Json.Nodes.JsonNode.Parse("[{\"day\":909,\"ended\":true},{\"day\":910,\"ended\":true},{\"day\":911,\"ended\":true},{\"day\":912},{\"day\":913}]");
+            var keepLog = hb.Campaign["spending_log"]?.DeepClone();
+            hb.Campaign["spending_log"] = System.Text.Json.Nodes.JsonNode.Parse("[{\"who\":\"Mira\",\"kind\":\"spent\",\"gp\":1,\"date\":\"2026-12-12\",\"day\":912}]");
+            RaiseAll();
+            var fixedDays = hb.Campaign["calendar"]!.AsArray().Select(d => (int)Dn(d!["day"])).ToList();
+            Check(fixedDays.SequenceEqual(new[] { 909, 910, 913, 914, 915 }) && Dn(hb.Campaign["spending_log"]![0]!["day"]) == 914
+                && hb.Steps.Contains("barrowmaze: the calendar's days in 28-day months"),
+                $"calendar: an older calendar's 29th to 31st are numbered again into 28-day months ({string.Join(",", fixedDays)})");
+            hb.Campaign["calendar"] = keepCal;
+            if (keepLog is null) hb.Campaign.Remove("spending_log"); else hb.Campaign["spending_log"] = keepLog;
+            RaiseAll();
+        }
         while (hb.Campaign["calendar"]!.AsArray().Count > 2) hb.Campaign["calendar"]!.AsArray().RemoveAt(2);
         RaiseAll();
 
@@ -12148,7 +12234,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             hb.Bar["barrowmaze"].OnClick!();
             All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "calendar").OnClick!();
             var calReal = Texts(hb.Panels["calendar"].Content);
-            if (!calReal.Contains("latest day: Thu Jul 17 (day 47)") || !All(hb.Panels["calendar"].Content).Any(n => n.Label == "end Fri Jul 18"))
+            if (!calReal.Contains("latest day: Tue Jul 17 (day 45)") || !All(hb.Panels["calendar"].Content).Any(n => n.Label == "end Wed Jul 18"))
                 wrong.Add("calendar: " + calReal.FirstOrDefault(x => x.StartsWith("latest")));
             foreach (var e in check["expected"]!.AsArray())
             {
@@ -12287,8 +12373,10 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                   border = { color = "#00ff00", width = 2, dash = "dashed" }, hover = { fill = "#2050e0ff" } } },
               { text = "st2" }, { text = "st3" } } },
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
-          p.footer { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
+          local foot = { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
             { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
+          for k = 1, 30 do foot[#foot + 1] = { kind = "text", text = "foot line " .. k } end
+          p.footer(foot)
           p.header { { kind = "textbox", label = "search", value = "" }, { kind = "text", text = "pinned on top" } }
         end
         draw()
@@ -12330,6 +12418,16 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var tagText = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(tb => tb.Text == "Wizard");
         Check(footOutside && tagText?.Foreground is Avalonia.Media.ISolidColorBrush tb2 && tb2.Color == Avalonia.Media.Color.Parse("#5ca9f2"),
             "addon panels: the footer is pinned under the scrolling content; a tag is a pill in its color");
+        {
+            // the footer stays where it was scrolled to when redrawn showing the same thing (a note added to a calendar day)
+            footSv!.Offset = new Avalonia.Vector(0, 60);
+            Pump();
+            Click();
+            Pump();
+            var footSv2 = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.ScrollViewer>().First(x => x.Tag as string == "addon-panel-footer");
+            Check(footSv2 != footSv && footSv2.Extent.Height > footSv2.Viewport.Height && Math.Abs(footSv2.Offset.Y - 60) < 1,
+                $"addon panels: redrawn, the footer stays where it was scrolled to ({footSv2.Offset.Y:0})");
+        }
         {
             // the header: under the title, over the scrolling content, still there however far it is scrolled
             var headBox = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.DockPanel>().FirstOrDefault(x => x.Tag as string == "addon-panel-header");

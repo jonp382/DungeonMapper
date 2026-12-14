@@ -271,7 +271,9 @@ local FIELDS = {
   skills = "table", spells = "table",
 }
 FIELDS.reserve = "number"; FIELDS.present = "boolean"
-local DM_ONLY = { follower = true, share = true, reserve = true, present = true }
+-- a follower's hire date (an in-game date number): pay day every 7 days after it
+FIELDS.hired = "number"
+local DM_ONLY = { follower = true, share = true, reserve = true, present = true, hired = true }
 
 local function clean_list(v, fields)
   local out = {}
@@ -289,6 +291,7 @@ local function clean_list(v, fields)
 end
 
 local on_level_up -- the sheet's floating text (below)
+local hired_text -- a hire date as the step names it (the calendar part, below)
 
 local function apply_set(type_id, field, value, who)
   local kind = FIELDS[field]
@@ -307,6 +310,7 @@ local function apply_set(type_id, field, value, who)
     if field == "hp" then value = math.max(0, math.min(value, (character(type_id) or {}).max_hp or value)) end
   end
   local shown = kind == "table" and "" or (" " .. tostring(value))
+  if field == "hired" and hired_text then shown = " " .. hired_text(value >= 1 and value or nil) end
   local label = field:gsub("^stats%.", ""):gsub("^bio%.", ""):gsub("_", " ")
   local before = level_of(character(type_id) or {})
   dm.campaign.edit((who and (who .. ": ") or "") .. name_of(type_id) .. "'s " .. label .. shown, function(d)
@@ -314,6 +318,7 @@ local function apply_set(type_id, field, value, who)
     local c = d.characters[type_id] or {}
     d.characters[type_id] = c
     local a, b = field:match("^(%w+)%.(%w+)$")
+    if field == "hired" and value < 1 then value = nil end -- no hire date
     if a then c[a] = c[a] or {}; c[a][b] = value else c[field] = value end
   end)
   local after = level_of(character(type_id) or {})
@@ -420,13 +425,11 @@ local bury
 
 local function calendar() return dm.campaign.data().calendar or {} end
 
--- an in-game date (an Excel date number) as "Sun Jun 1"
 local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
 local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
 local function idiv(a, b) return math.floor(a / b) end
-local function date_of(serial)
-  if type(serial) ~= "number" then return "?" end
-  -- days since 1970-01-01, then the civil date (Howard Hinnant's days_from_civil, backwards)
+-- a date number's year, month and day of the month
+local function ymd(serial)
   local z = serial - 25569 + 719468
   local era = idiv((z >= 0 and z or z - 146096), 146097)
   local doe = z - era * 146097
@@ -435,23 +438,60 @@ local function date_of(serial)
   local mp = idiv((5 * doy + 2), 153)
   local d = doy - idiv((153 * mp + 2), 5) + 1
   local m = mp < 10 and mp + 3 or mp - 9
-  return WEEKDAYS[(serial + 6) % 7 + 1] .. " " .. MONTHS[m] .. " " .. d
+  return yoe + era * 400 + (m <= 2 and 1 or 0), m, d
+end
+-- a year, month and day as a date number
+local function serial_ymd(y, m, d)
+  y = m <= 2 and y - 1 or y
+  local mm = m <= 2 and m + 9 or m - 3
+  local era = idiv(y, 400)
+  local yoe = y - era * 400
+  local doy = idiv((153 * mm + 2), 5) + d - 1
+  local doe = yoe * 365 + idiv(yoe, 4) - idiv(yoe, 100) + doy
+  return era * 146097 + doe - 719468 + 25569
 end
 
--- "Jun 1" (any year: the workbook's is 1902) as a date number
-local function serial_of(text)
+-- the in-game calendar (user, Dec 14): every month is days 1 to 28 and
+-- starts on a Sunday, so a month is a 4 x 7 grid. days are kept as the
+-- workbook's date numbers (883 is Jun 1), which already skip the 29th to the
+-- 31st; counting goes by the calendar's own days: the day after the 28th is
+-- the next month's 1st
+local function cal_index(serial)
+  local y, m, d = ymd(serial)
+  return (y * 12 + m - 1) * 28 + math.min(d, 28) - 1
+end
+local function cal_serial(i)
+  local months = idiv(i, 28)
+  return serial_ymd(idiv(months, 12), months % 12 + 1, i % 28 + 1)
+end
+local function next_day(serial) return cal_serial(cal_index(serial) + 1) end
+-- 0 for Sunday: the day of the month says it
+local function weekday(serial) local _, _, d = ymd(serial); return (math.min(d, 28) - 1) % 7 end
+
+-- an in-game date as "Sun Jun 1"
+local function date_of(serial)
+  if type(serial) ~= "number" then return "?" end
+  local _, m, d = ymd(serial)
+  return WEEKDAYS[weekday(serial) + 1] .. " " .. MONTHS[m] .. " " .. d
+end
+hired_text = function(v) return v and date_of(v) or "none" end
+
+-- "Jun 1" as its month and day (days 1 to 28), or nil
+local function month_day(text)
   local mon, d = tostring(text):match("^%s*(%a%a%a)%a*%.?%s+(%d+)%s*$")
   if not mon then return nil end
   local m
   for i, name in ipairs(MONTHS) do if name:lower() == mon:lower() then m = i end end
+  d = tonumber(d)
+  if not m or d < 1 or d > 28 then return nil end
+  return m, d
+end
+
+-- "Jun 1" (any year: the workbook's is 1902) as a date number
+local function serial_of(text)
+  local m, d = month_day(text)
   if not m then return nil end
-  local y = m <= 2 and 1901 or 1902
-  local mm = m <= 2 and m + 9 or m - 3
-  local era = idiv(y, 400)
-  local yoe = y - era * 400
-  local doy = idiv((153 * mm + 2), 5) + tonumber(d) - 1
-  local doe = yoe * 365 + idiv(yoe, 4) - idiv(yoe, 100) + doy
-  return era * 146097 + doe - 719468 + 25569
+  return serial_ymd(m <= 2 and 1903 or 1902, m, d)
 end
 
 -- the latest day: the last one ended (its index and date number)
@@ -462,10 +502,33 @@ local function latest()
 end
 local function current_day() local _, day = latest(); return day end
 
+-- the day being played: the one after the last ended (nil before the calendar starts)
+local function playing_day()
+  local days = calendar()
+  local at = latest() or 0
+  if days[at + 1] then return days[at + 1].day end
+  return days[at] and next_day(days[at].day) or nil
+end
+
+-- "Jun 1" as the date number of that day nearest the day being played (the
+-- calendar runs past a year; the year is never typed)
+local function serial_near(text)
+  local m, d = month_day(text)
+  if not m then return nil end
+  local here = playing_day() or serial_of("Jun 1")
+  local y = ymd(here)
+  local best
+  for yy = y - 1, y + 1 do
+    local sv = serial_ymd(yy, m, d)
+    if not best or math.abs(cal_index(sv) - cal_index(here)) < math.abs(cal_index(best) - cal_index(here)) then best = sv end
+  end
+  return best
+end
+
 -- the campaign's day count (the grave's "death day": 1 is the first day)
 local function day_count(serial)
   local first = calendar()[1]
-  return (first and type(first.day) == "number" and type(serial) == "number") and (serial - first.day + 1) or nil
+  return (first and type(first.day) == "number" and type(serial) == "number") and (cal_index(serial) - cal_index(first.day) + 1) or nil
 end
 
 -- the most days a character's calendar entries count (its "day")
@@ -732,6 +795,23 @@ local function overview(type_id, c, n)
       field_box(type_id, "class", c.class or "", "class", { dropdown = CLASS_NAMES }) },
     { kind = "text", text = (n.next_xp and ("level " .. (n.level + 1) .. " at " .. fmt(n.next_xp) .. " xp") or (n.level > 0 and "top level" or "no level (no class)"))
       .. " · " .. (c.follower and ("follower, share " .. fmt(c.share or 0.5)) or ("bank " .. fmt(c.reserve or 0) .. " gp")), style = "muted" } }
+  -- a follower's hire date (user: typed; pay day every 7 days after it, on the calendar)
+  if c.follower then
+    local shown = type(c.hired) == "number" and date_of(c.hired) or ""
+    if dm.is_dm() then
+      items[#items + 1] = { kind = "textbox", label = "hired", value = shown, placeholder = "Jun 1",
+        tip = "the in-game day they were hired: pay day every 7 days after it (a gold corner on the calendar). empty: none",
+        on_change = function(v)
+          v = v:match("^%s*(.-)%s*$")
+          if v == "" then report(set(type_id, "hired", -1)); return end
+          local sv = serial_near(v)
+          if not sv then report(false, "type the hire date as a month and a day, like Jun 1 (days 1 to 28)"); return end
+          report(set(type_id, "hired", sv))
+        end }
+    elseif shown ~= "" then
+      items[#items + 1] = { kind = "text", text = "hired " .. shown, style = "muted" }
+    end
+  end
   local function cell(what, text, label, icon, tip)
     return { text = text, sub = label, icon = icon, tip = tip or "click: how it adds up", active = look and look.kind == "math" and look.what == what,
       on_click = function() pick("math", what); draw_sheet(type_id) end }
@@ -1429,7 +1509,7 @@ local function draw_grave()
     local lv = (g.level and g.level > 0) and (" " .. g.level) or ""
     list[#list + 1] = { text = (g.name or "?") .. " · " .. ((g.race or "") ~= "" and (g.race .. " ") or "") .. (g.class or "") .. lv,
       sub = ((g.method or "") ~= "" and g.method or "died") .. ((g.cause or "") ~= "" and (" (" .. g.cause .. ")") or "")
-        .. (g.death_day and (" · day " .. g.death_day .. ((calendar()[1] and type(calendar()[1].day) == "number") and (", " .. date_of(calendar()[1].day + g.death_day - 1)) or "")) or "") .. ((g.days or 0) > 0 and (" · lived " .. g.days .. (g.days == 1 and " day" or " days")) or ""),
+        .. (g.death_day and (" · day " .. g.death_day .. ((calendar()[1] and type(calendar()[1].day) == "number") and (", " .. date_of(cal_serial(cal_index(calendar()[1].day) + g.death_day - 1))) or "")) or "") .. ((g.days or 0) > 0 and (" · lived " .. g.days .. (g.days == 1 and " day" or " days")) or ""),
       right = dm.is_dm() and { { kind = "button", label = "remove", style = "quiet", on_click = function()
         dm.campaign.edit("grave: remove " .. (g.name or "?"), function(d) table.remove(d.grave, i) end)
       end } } or nil }
@@ -1465,6 +1545,8 @@ local cal_pick, cal_month = nil, nil
 local cal_future = nil -- a date after the last day, picked to plan it
 local cal_start = ""
 local cal_search = ""
+local cal_hidden = false -- the picked day's details hidden (clicked again)
+local irl_editing = nil -- the day whose IRL date is being typed (override)
 
 -- marks on a day (user: anyone marks the days that matter): a color and an icon
 local MARK_COLORS = { { "red", "#e05a50" }, { "orange", "#e8934a" }, { "yellow", "#f2c94c" }, { "green", "#62c66e" }, { "blue", "#5ca9f2" }, { "purple", "#a98af2" } }
@@ -1509,11 +1591,13 @@ function CAL.finish(a, who)
   local at = latest() or 0
   local prev = days[at]
   if not days[at + 1] and not prev then return false, "no day to end" end
-  local label = date_of(days[at + 1] and days[at + 1].day or (prev.day + 1))
+  local label = date_of(days[at + 1] and days[at + 1].day or next_day(prev.day))
+  -- the real date it was played, when none was typed (user): the DM's today
+  local today = dm.today()
   dm.campaign.edit(who .. label .. " ends", function(d)
     d.calendar = d.calendar or {}
     local before = d.calendar[at]
-    if not d.calendar[at + 1] then d.calendar[at + 1] = new_day(before.day + 1, before.lodging) end
+    if not d.calendar[at + 1] then d.calendar[at + 1] = new_day(next_day(before.day), before.lodging) end
     local day = d.calendar[at + 1]
     local function carry(from, to)
       for _, field in ipairs({ "characters", "followers" }) do
@@ -1526,7 +1610,8 @@ function CAL.finish(a, who)
     carry(before, day)
     if (day.lodging or "") == "" and before then day.lodging = before.lodging end
     day.ended = true
-    if not d.calendar[at + 2] then d.calendar[at + 2] = new_day(day.day + 1, day.lodging) end
+    if (day.irl or "") == "" then day.irl = today end
+    if not d.calendar[at + 2] then d.calendar[at + 2] = new_day(next_day(day.day), day.lodging) end
     carry(day, d.calendar[at + 2])
   end)
   cal_pick = nil
@@ -1555,7 +1640,31 @@ function CAL.ended(a, who)
   local i = day_index(calendar(), a.day)
   if not i then return false, "which day?" end
   local v = a.value == true
+  -- a day not played yet can not end (user)
+  if v and i > (latest() or 0) + 1 then return false, date_of(a.day) .. " has not been played yet" end
   dm.campaign.edit(who .. date_of(a.day) .. (v and ": ended" or ": not ended"), function(d) d.calendar[i].ended = v end)
+  return true
+end
+
+-- the real date a day was played, "2026-12-13" ("" takes it away)
+local function real_date(text)
+  local y, m, d = tostring(text or ""):match("^%s*(%d%d%d%d)%-(%d%d)%-(%d%d)%s*$")
+  y, m, d = tonumber(y), tonumber(m), tonumber(d)
+  if not y or m < 1 or m > 12 or d < 1 then return nil end
+  local days_in = { 31, (y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)) and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+  if d > days_in[m] then return nil end
+  return string.format("%04d-%02d-%02d", y, m, d)
+end
+
+function CAL.irl(a, who)
+  local i = day_index(calendar(), a.day)
+  if not i or type(a.value) ~= "string" then return false, "which day?" end
+  local v = a.value:match("^%s*(.-)%s*$")
+  if v ~= "" then
+    v = real_date(v)
+    if not v then return false, "type the real date like 2026-12-13" end
+  end
+  dm.campaign.edit(who .. date_of(a.day) .. ": IRL date " .. (v ~= "" and v or "none"), function(d) d.calendar[i].irl = v ~= "" and v or nil end)
   return true
 end
 
@@ -1602,12 +1711,16 @@ end
 -- a note on a day after the last: the days up to it are made
 function CAL.plan(a, who)
   local days = calendar()
-  if #days == 0 or type(a.day) ~= "number" or a.day <= days[#days].day or a.day > days[#days].day + 3660 then return false, "which day?" end
+  if #days == 0 or type(a.day) ~= "number" or a.day <= days[#days].day or cal_index(a.day) > cal_index(days[#days].day) + 3360 then return false, "which day?" end
   if type(a.text) ~= "string" or a.text == "" then return false, "write a note" end
   local t = a.text:sub(1, 500)
   dm.campaign.edit(who .. date_of(a.day) .. ": note", function(d)
     local last = d.calendar[#d.calendar]
-    for serial = last.day + 1, a.day do d.calendar[#d.calendar + 1] = new_day(serial, last.lodging) end
+    local serial = last.day
+    while serial < a.day do
+      serial = next_day(serial)
+      d.calendar[#d.calendar + 1] = new_day(serial, last.lodging)
+    end
     table.insert(d.calendar[#d.calendar].notes, t)
   end)
   return true
@@ -1633,36 +1746,29 @@ local function cal(op, a)
   return ok
 end
 
--- a date number's year, month and day of the month
-local function ymd(serial)
-  local z = serial - 25569 + 719468
-  local era = idiv((z >= 0 and z or z - 146096), 146097)
-  local doe = z - era * 146097
-  local yoe = idiv((doe - idiv(doe, 1460) + idiv(doe, 36524) - idiv(doe, 146096)), 365)
-  local doy = doe - (365 * yoe + idiv(yoe, 4) - idiv(yoe, 100))
-  local mp = idiv((5 * doy + 2), 153)
-  local d = doy - idiv((153 * mp + 2), 5) + 1
-  local m = mp < 10 and mp + 3 or mp - 9
-  return yoe + era * 400 + (m <= 2 and 1 or 0), m, d
-end
--- a year, month and day as a date number
-local function serial_ymd(y, m, d)
-  y = m <= 2 and y - 1 or y
-  local mm = m <= 2 and m + 9 or m - 3
-  local era = idiv(y, 400)
-  local yoe = y - era * 400
-  local doy = idiv((153 * mm + 2), 5) + d - 1
-  local doe = yoe * 365 + idiv(yoe, 4) - idiv(yoe, 100) + doy
-  return era * 146097 + doe - 719468 + 25569
-end
 local MONTH_NAMES = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 
 -- the day's details, pinned under the month: its mark, lodging, characters
 -- and followers one per row (name, then its day), notes
-local function day_footer(day)
+local draw_calendar
+local function day_footer(day, index)
   local items = {}
   local serial = day.day
+  local played = index <= (latest() or 0) + 1 -- the day being played or before it
   items[#items + 1] = { kind = "section", title = date_of(serial), description = "day " .. tostring(day_count(serial)) .. (day.ended and ", ended" or "") }
+  -- the real date it was played (user): grey, with a small override that
+  -- turns it into a box with a today button
+  if irl_editing == serial then
+    items[#items + 1] = { kind = "row",
+      { kind = "textbox", label = "IRL date", placeholder = "2026-12-13", value = day.irl or "", tip = "YYYY-MM-DD; empty takes it away",
+        on_change = function(v) if cal("irl", { day = serial, value = v }) then irl_editing = nil end end },
+      { kind = "button", label = "today", on_click = function() if cal("irl", { day = serial, value = dm.today() }) then irl_editing = nil end end },
+      { kind = "button", label = "done", style = "quiet", on_click = function() irl_editing = nil; draw_calendar() end } }
+  else
+    items[#items + 1] = { kind = "row",
+      { kind = "text", text = "IRL date: " .. (day.irl or "not set"), style = "muted" },
+      { kind = "button", label = "override", style = "quiet", tip = "type the real date it was played", on_click = function() irl_editing = serial; draw_calendar() end } }
+  end
   local colors = { "none" }
   for _, c in ipairs(MARK_COLORS) do colors[#colors + 1] = c[1] end
   local icons = { "none" }
@@ -1674,7 +1780,7 @@ local function day_footer(day)
   items[#items + 1] = { kind = "row",
     { kind = "textbox", label = "lodging", value = day.lodging or "", tip = "the days after that had the same lodging (or none) change too",
       on_change = function(v) cal("lodging", { day = serial, value = v }) end },
-    { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) cal("ended", { day = serial, value = v }) end } }
+    played and { kind = "toggle", label = "day ended", value = day.ended == true, on_change = function(v) cal("ended", { day = serial, value = v }) end } or nil }
   local function people(field, label)
     local list = entries(day[field])
     local function copy() local l = {}; for i, e in ipairs(list) do l[i] = { name = e.name, day = e.day, died = e.died } end; return l end
@@ -1714,7 +1820,7 @@ local function day_footer(day)
   return items
 end
 
-local function draw_calendar()
+draw_calendar = function()
   local p = panels.calendar
   if not p then return end
   local days = calendar()
@@ -1735,7 +1841,7 @@ local function draw_calendar()
   end
   items[#items + 1] = { kind = "text", text = at and ("latest day: " .. date_of(days[at].day) .. " (day " .. day_count(days[at].day) .. ")") or "no day has ended yet", style = "strong" }
   local playing = days[(at or 0) + 1]
-  local label = playing and date_of(playing.day) or (days[at] and date_of(days[at].day + 1))
+  local label = playing and date_of(playing.day) or (days[at] and date_of(next_day(days[at].day)))
   items[#items + 1] = { kind = "button", label = "end " .. label, style = "primary",
     tip = "the day being played ends: everyone's day goes on one", on_click = function() cal("finish") end }
   -- searching the notes: the days that have it, to jump to (user)
@@ -1769,7 +1875,6 @@ local function draw_calendar()
   for i, day in ipairs(days) do if type(day.day) == "number" then by_serial[day.day] = i end end
   local y, m = ymd(days[cal_pick].day)
   if cal_month then y, m = cal_month[1], cal_month[2] end
-  local first = serial_ymd(y, m, 1)
   local function shift(k)
     local mm2, yy2 = m + k, y
     if mm2 < 1 then mm2, yy2 = 12, y - 1 elseif mm2 > 12 then mm2, yy2 = 1, y + 1 end
@@ -1780,13 +1885,16 @@ local function draw_calendar()
     { kind = "button", label = "<", style = "quiet", tip = "the month before", on_click = function() shift(-1) end },
     { kind = "text", text = MONTH_NAMES[m], style = "strong" },
     { kind = "button", label = ">", style = "quiet", tip = "the month after", on_click = function() shift(1) end } }
+  -- followers' pay days: every 7 days after their hire date (user), a gold
+  -- corner over whatever color the day has
+  local hires = {}
+  for _, mem in ipairs(party()) do
+    if mem.c.follower and type(mem.c.hired) == "number" then hires[#hires + 1] = { name = mem.name, at = cal_index(mem.c.hired) } end
+  end
+  local playing_i = (at or 0) + 1
   local cells = {}
-  local weekday = (first + 6) % 7 -- 0: Sunday
-  for _ = 1, weekday do cells[#cells + 1] = { text = "" } end
-  local s = first
-  while true do
-    local yy, mm, dd = ymd(s)
-    if mm ~= m then break end
+  for dd = 1, 28 do
+    local s = serial_ymd(y, m, dd)
     local i = by_serial[s]
     local day = i and days[i]
     local sub, dim = nil, true
@@ -1799,18 +1907,39 @@ local function draw_calendar()
     local later = not i and s > days[#days].day
     local here = s
     local click = nil
-    if i then click = function() cal_pick = i; cal_future = nil; cal_month = { y, m }; draw_calendar() end
-    elseif later then click = function() cal_future = here; cal_month = { y, m }; draw_calendar() end end
+    -- clicking the picked one again hides its details (user); again shows them
+    if i then click = function()
+        if cal_future == nil and cal_pick == i then cal_hidden = not cal_hidden else cal_hidden = false end
+        cal_pick = i; cal_future = nil; cal_month = { y, m }; draw_calendar()
+      end
+    elseif later then click = function()
+        if cal_future == here then cal_hidden = not cal_hidden else cal_hidden = false end
+        cal_future = here; cal_month = { y, m }; draw_calendar()
+      end end
+    local paid = {}
+    local here_i = cal_index(s)
+    for _, h in ipairs(hires) do
+      if here_i > h.at and (here_i - h.at) % 7 == 0 then paid[#paid + 1] = h.name end
+    end
+    local tip = day and (date_of(s) .. (day.notes and day.notes[1] and (": " .. day.notes[1]) or "")) or (later and (date_of(s) .. ": not reached yet") or nil)
+    if #paid > 0 then tip = (tip or date_of(s)) .. "\npay day: " .. table.concat(paid, ", ") end
+    local style = nil
+    -- the day being played: a light blue ring (user); a search match keeps its gold one
+    local now = i ~= nil and i == playing_i and not (i and hit[i])
+    if now or #paid > 0 then
+      style = {}
+      if now then style.border = { color = "#8fd3ff", width = 2 }; style.selected_border = { color = "#8fd3ff", width = 3 } end
+      if #paid > 0 then style.corners = { bottom_right = "#f2c94c" } end
+    end
     cells[#cells + 1] = { text = tostring(dd), sub = sub, dim = dim,
-      active = (cal_future == nil and i ~= nil and i == cal_pick) or (cal_future ~= nil and cal_future == s),
+      active = not cal_hidden and ((cal_future == nil and i ~= nil and i == cal_pick) or (cal_future ~= nil and cal_future == s)),
       fill = day and mark_hex(day.color) or nil, icon = day and day.icon or nil,
-      outline = (i and hit[i]) and "#f2c94c" or nil,
-      tip = day and (date_of(s) .. (day.notes and day.notes[1] and (": " .. day.notes[1]) or "")) or (later and (date_of(s) .. ": not reached yet") or nil),
-      on_click = click }
-    s = s + 1
+      outline = (i and hit[i]) and "#f2c94c" or nil, style = style,
+      tip = tip, on_click = click }
   end
   items[#items + 1] = { kind = "grid", columns = 7, headers = WEEKDAYS, items = cells }
   p.set(items)
+  if cal_hidden then p.footer(nil); return end
   if cal_future and cal_future > days[#days].day then
     local target = cal_future
     p.footer {
@@ -1828,7 +1957,8 @@ local function draw_calendar()
     return
   end
   cal_future = nil
-  p.footer(days[cal_pick] and day_footer(days[cal_pick]) or nil)
+  if irl_editing and (not days[cal_pick] or days[cal_pick].day ~= irl_editing) then irl_editing = nil end
+  p.footer(days[cal_pick] and day_footer(days[cal_pick], cal_pick) or nil)
 end
 
 
@@ -2158,13 +2288,14 @@ local function hire(index, who)
   end
   local id, why = dm.campaign.add_pawn_type { name = name, side = "Player", hero = true }
   if not id then return false, why end
+  local hired_on = playing_day() -- pay day every 7 days from the day being played
   local skills = {}
   for _, t in ipairs(a.talents or {}) do
     for _, sk in ipairs(talent_skills(t)) do skills[#skills + 1] = sk end
   end
   dm.campaign.edit((who and (who .. ": ") or "") .. "hire " .. name, function(d)
     d.characters = d.characters or {}
-    d.characters[id] = { class = a.class, xp = xp, hp = hp, max_hp = hp, follower = true, share = 0.5, stats = stats, skills = skills, spells = {},
+    d.characters[id] = { class = a.class, xp = xp, hp = hp, max_hp = hp, follower = true, share = 0.5, stats = stats, skills = skills, spells = {}, hired = hired_on,
       note = a.background_other, bio = { race = a.race, background = a.background, occupation = a.occupation, height = a.height,
         age = a.age and tostring(a.age) or nil, languages = { "Common" } } }
     if d.guild and d.guild.applicants then table.remove(d.guild.applicants, index) end
@@ -2408,9 +2539,33 @@ local function keep_shop()
   dm.campaign.edit("the shop is in the catalog", function(x) x.shop_copied = true end)
 end
 
+-- calendars from before the 28-day months (user, Dec 14) may hold a 29th to
+-- 31st the addon made by counting real days. once, the days are numbered
+-- again in order from the first (the workbook's already skip those), and the
+-- spending and loot logs follow their days
+local function keep_calendar()
+  if not dm.is_dm() then return end
+  local days = calendar()
+  local bad = false
+  for _, day in ipairs(days) do
+    if type(day.day) == "number" then local _, _, dd = ymd(day.day); if dd > 28 then bad = true end end
+  end
+  if not bad or type(days[1].day) ~= "number" then return end
+  local first = cal_index(days[1].day)
+  local moved = {}
+  for k, day in ipairs(days) do if type(day.day) == "number" then moved[day.day] = cal_serial(first + k - 1) end end
+  dm.campaign.edit("barrowmaze: the calendar's days in 28-day months", function(x)
+    for _, day in ipairs(x.calendar) do if moved[day.day] then day.day = moved[day.day] end end
+    for _, log in ipairs({ x.spending_log or {}, x.loot_log or {} }) do
+      for _, e in ipairs(log) do if type(e.day) == "number" and moved[e.day] then e.day = moved[e.day] end end
+    end
+  end)
+end
+
 dm.on("map_changed", function()
   keep_scores()
   keep_shop()
+  keep_calendar()
   for which, p in pairs(panels) do if p.shown() then DRAW[which]() end end
 end)
 dm.on("setting_changed", function()
