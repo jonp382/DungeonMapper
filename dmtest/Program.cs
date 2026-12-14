@@ -11889,10 +11889,14 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             Check((torchHeld["item"]?.ToString() ?? "").StartsWith("c"), $"item catalog: a carried catalog item keeps the entry's id ({torchHeld.ToJsonString()})");
             hi.Bar["inventory"].OnClick!();
             All(hi.Panels["rules"].Content).First(n => n.Label == "item catalog").OnClick!();
-            List<DungeonMapper.PluginSupport.UiNode> CatP() => All(hi.Panels["catalog"].Content).Concat(All(hi.Panels["catalog"].Footer ?? new())).ToList();
+            List<DungeonMapper.PluginSupport.UiNode> CatP() => All(hi.Panels["catalog"].Header ?? new()).Concat(All(hi.Panels["catalog"].Content)).Concat(All(hi.Panels["catalog"].Footer ?? new())).ToList();
             List<DungeonMapper.PluginSupport.UiNode> Rows() => hi.Panels["catalog"].Content.First(n => n.Kind == "list").Items;
             int total = hi.Campaign["catalog"]!.AsObject().Count;
             Check(total > 50 && CatP().Any(n => n.Text == total + " of " + total + " items"), $"item catalog: the import brought the workbook's shop ({total})");
+            Check(All(hi.Panels["catalog"].Header ?? new()).Any(n => n.Kind == "textbox" && n.Label == "search") && All(hi.Panels["catalog"].Header!).Any(n => n.Label == "add an item")
+                && All(hi.Panels["catalog"].Header!).Any(n => n.Kind == "choice" && n.Options.Contains("all")) && !All(hi.Panels["catalog"].Content).Any(n => n.Kind == "textbox" && n.Label == "search")
+                && hi.Panels["catalog"].Content.Count == 1 && hi.Panels["catalog"].Content[0].Kind == "list",
+                "item catalog: search, add an item and the kinds are pinned on top; the list scrolls under them");
             CatP().First(n => n.Kind == "textbox" && n.Label == "search").OnChange!("longsw");
             Check(Rows().Select(r => r.Text).SequenceEqual(new[] { "Longsword", "Magic Longsword +1" }), $"item catalog: search ({string.Join(", ", Rows().Select(r => r.Text))})");
             Rows()[0].OnClick!();

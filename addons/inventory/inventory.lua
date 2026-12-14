@@ -916,7 +916,8 @@ draw_catalog = function()
   end
   local kind_opts = { "all" }
   for _, k in ipairs(kinds()) do kind_opts[#kind_opts + 1] = k end
-  cat_panel.set {
+  -- search, add and the kinds pinned on top: they stay while the list scrolls (user)
+  cat_panel.header {
     { kind = "row",
       { kind = "textbox", label = "search", value = cat_search, placeholder = "a name", on_change = function(v) cat_search = v; draw_catalog() end },
       { kind = "button", label = "add an item", style = "primary", on_click = function()
@@ -926,6 +927,8 @@ draw_catalog = function()
       end } },
     { kind = "choice", options = kind_opts, value = cat_kind, on_change = function(v) cat_kind = v; draw_catalog() end },
     { kind = "text", text = #list .. " of " .. #all .. " items", style = "muted" },
+  }
+  cat_panel.set {
     { kind = "list", items = list, empty = #all == 0 and "no items yet: add some" or "none match" },
   }
   cat_panel.footer(catalog_footer())
