@@ -11809,17 +11809,19 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                     RaiseAll();
                     int P = ((long)gold).ToString().Length;
                     var g = hb.Campaign["guild"]!;
-                    var apps = g["applicants"]!.AsArray();
+                    // no applicants: an empty Lua table saves as {}, not []
+                    var apps = g["applicants"] is System.Text.Json.Nodes.JsonArray ga ? ga : new System.Text.Json.Nodes.JsonArray();
                     var batch = hd.Campaign["log"]!.AsArray().Last()!;
                     var parts = batch["parts"]!.AsArray();
                     double appRolls = parts.Where(x => x!["label"]!.ToString().StartsWith("applicants ")).Sum(x => Dn(x!["total"]));
                     int nAppDice = parts.Count(x => x!["label"]!.ToString().StartsWith("applicants "));
-                    int total = (int)Math.Max(appRolls - 4, 1);
+                    int total = (int)Math.Max(appRolls - 4, 0);
                     int mercs = (int)Math.Floor(total * (P + 1) / 10.0);
                     int maa = Math.Max(0, Math.Min(P > 4 ? (int)Math.Floor(total * 0.3) - 1 : (int)Math.Floor(total * 0.4), total - mercs));
                     string tag = $"{gold} gp #{rep}";
                     if (nAppDice != P + 1) bad.Add($"{tag}: {nAppDice} applicant dice");
                     if (apps.Count != total) bad.Add($"{tag}: {apps.Count} applicants, not {total}");
+                    if (total == 0 && !GuildP().Any(n => n.Kind == "list" && n.Empty == "nobody came")) bad.Add($"{tag}: nobody came, not said");
                     if (apps.Count(x => x!["class"]!.ToString() == "MAA") != maa) bad.Add($"{tag}: men-at-arms");
                     if (apps.Count(x => x!["class"]!.ToString() is not ("MAA" or "Torchbearer")) != mercs) bad.Add($"{tag}: mercs");
                     foreach (var x in apps.Take(mercs))

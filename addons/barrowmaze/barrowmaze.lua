@@ -1955,7 +1955,8 @@ local function find_applicants(gold)
   local rolls = P + 1
   local sum = 0
   for i = 1, rolls do sum = sum + d(4, "applicants " .. i) end
-  local total = math.max(sum - 4, 1)
+  -- nobody may come (user: the workbook's "at least 1" is gone)
+  local total = math.max(sum - 4, 0)
   local mercs = math.floor(total * rolls / 10)
   local maa = P > 4 and (math.floor(total * 0.3) - 1) or math.floor(total * 0.4)
   maa = math.max(0, math.min(maa, total - mercs))
@@ -2214,7 +2215,7 @@ local function draw_guild()
     items[#items + 1] = { kind = "section", title = "applicants for " .. fmt(g.gold or 0) .. " gp",
       description = g.count.total .. " came: " .. g.count.mercs .. " mercenaries, " .. g.count.maa .. " men-at-arms, " .. g.count.torch .. " torchbearers. every roll is in the dice log" }
   end
-  items[#items + 1] = { kind = "list", items = list, empty = "nobody yet: offer some gold" }
+  items[#items + 1] = { kind = "list", items = list, empty = g.count and "nobody came" or "nobody yet: offer some gold" }
   -- the picked applicant, pinned at the bottom (user: readable on a TV)
   local list_items = items
   items = {}
