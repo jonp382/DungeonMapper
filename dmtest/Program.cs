@@ -11488,6 +11488,27 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             "barrowmaze: never the shares, never another side");
         Check(hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":99}")) is null && hb.Campaign["characters"]?["mira"]?["hp"]?.ToJsonString() == "12",
             "barrowmaze: hp stops at the max");
+        {
+            // lost hp: every drop adds up, healing does not take it off, reset sets 0; hp never changes by itself
+            double Lost() => hb.Campaign["characters"]!["mira"]!["lost"] is { } l ? Dn(l) : 0;
+            double lost0 = Lost();
+            hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":7}"));
+            hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":10}"));
+            hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":8}"));
+            RaiseAll();
+            Check(Lost() - lost0 == 7 && Dn(hb.Campaign["characters"]!["mira"]!["hp"]) == 8, $"lost hp: drops add up (5 + 2), healing does not take it off ({lost0} -> {Lost()})");
+            All(hb.PawnSection!.Build(mira)).First(n => n.Label == "open sheet").OnClick!();
+            var lostLine = All(hb.Panels["sheet"].Content).FirstOrDefault(n => (n.Text ?? "").StartsWith("lost "));
+            Check(lostLine?.Text == $"lost {Lost()} HP · recovers 3 a day" && lostLine.Style == "muted",
+                $"lost hp: a grey line under hp, with what a day of rest gives back ({lostLine?.Text})");
+            All(hb.Panels["sheet"].Content).First(n => n.Label == "reset").OnClick!();
+            RaiseAll();
+            Check(Lost() == 0 && Dn(hb.Campaign["characters"]!["mira"]!["hp"]) == 8 && hb.Steps.Last() == "Mira's lost 0"
+                && !All(hb.Panels["sheet"].Content).Any(n => (n.Text ?? "").StartsWith("lost ")),
+                $"lost hp: reset sets it to 0, hp stays; nothing lost, no line ({hb.Steps.Last()})");
+            hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"mira\",\"field\":\"hp\",\"value\":12}"));
+            RaiseAll();
+        }
 
         // the inventory
         All(hi.PawnSection!.Build(mira)).First(n => n.Label == "open inventory").OnClick!();

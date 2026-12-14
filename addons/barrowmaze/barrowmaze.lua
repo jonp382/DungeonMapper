@@ -273,6 +273,9 @@ local FIELDS = {
 FIELDS.reserve = "number"; FIELDS.present = "boolean"
 -- a follower's hire date (an in-game date number): pay day every 7 days after it
 FIELDS.hired = "number"
+-- hp lost since the last reset (user): every drop adds to it, healing does
+-- not take it off. only shown; nothing changes hp by itself
+FIELDS.lost = "number"
 local DM_ONLY = { follower = true, share = true, reserve = true, present = true, hired = true }
 
 local function clean_list(v, fields)
@@ -319,6 +322,10 @@ local function apply_set(type_id, field, value, who)
     d.characters[type_id] = c
     local a, b = field:match("^(%w+)%.(%w+)$")
     if field == "hired" and value < 1 then value = nil end -- no hire date
+    if field == "hp" then
+      local before_hp = c.hp or c.max_hp or value
+      if value < before_hp then c.lost = (c.lost or 0) + (before_hp - value) end
+    end
     if a then c[a] = c[a] or {}; c[a][b] = value else c[field] = value end
   end)
   local after = level_of(character(type_id) or {})
@@ -406,9 +413,19 @@ local function header(type_id, c, n)
 end
 
 local function hp_part(type_id, c)
-  return { kind = "row",
+  local row = { kind = "row",
     field_box(type_id, "hp (of " .. fmt(c.max_hp or 0) .. ")", c.hp or c.max_hp or 0, "hp", { relative = true, max = c.max_hp or 9999 }),
     field_box(type_id, "max hp", c.max_hp or 0, "max_hp", { min = 0 }) }
+  if (c.lost or 0) <= 0 then return row end
+  -- what was lost, for the players to rest it back (user: the app never heals by itself)
+  local lost = { kind = "row",
+    { kind = "text", text = "lost " .. fmt(c.lost) .. " HP · recovers " .. level_of(c) .. " a day", style = "muted",
+      tip = "every drop in hp adds to it; healing does not take it off" } }
+  if editable(type_id) then
+    lost[#lost + 1] = { kind = "button", label = "reset", style = "quiet", tip = "lost back to 0 (hp does not change)",
+      on_click = function() report(set(type_id, "lost", 0)) end }
+  end
+  return { kind = "column", row, lost }
 end
 
 local function stat_text(label, value, tip) return { kind = "text", text = label .. " " .. value, style = "strong", tip = tip } end
