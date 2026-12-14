@@ -11790,6 +11790,28 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             hd.Campaign["log"] = keepLog;
             RaiseAll();
         }
+        // each dice term in brackets of its own (user: 2d6 + 4d8 shows [4, 6], [8, 8, 7, 8])
+        {
+            DiceP().First(n => n.Kind == "textbox" && n.Label == "roll").OnChange!("2d6+4d8+1");
+            DiceP().First(n => n.Kind == "button" && n.Label == "roll").OnClick!();
+            RaiseAll();
+            var eg = hd.Campaign["log"]!.AsArray().Last()!;
+            var groups = eg["groups"]!.AsArray();
+            DiceP().First(n => n.Kind == "toggle" && n.Label == "show each die").OnChange!(true);
+            var row = hd.Panels["dice"].Content.Where(n => n.Kind == "list").SelectMany(n => n.Items).First();
+            string Br(System.Text.Json.Nodes.JsonNode g) => "[" + string.Join(", ", g.AsArray().Select(x => x!.ToJsonString())) + "]";
+            Check(groups.Count == 2 && groups[0]!.AsArray().Count == 2 && groups[1]!.AsArray().Count == 4 && eg["rolls"]!.AsArray().Count == 6
+                && row.Sub == "a save · " + Br(groups[0]!) + ", " + Br(groups[1]!) + " +1",
+                $"dice: each term's dice in brackets of their own ({row.Sub})");
+            DiceP().First(n => n.Kind == "toggle" && n.Label == "show each die").OnChange!(false);
+            // an older entry (no terms) is one bracket
+            hd.Campaign["log"]!.AsArray().Add(JsonNode.Parse("{\"who\":\"DM\",\"what\":\"\",\"expr\":\"2d6\",\"rolls\":[2,5],\"total\":7,\"typed\":false}"));
+            RaiseAll();
+            DiceP().First(n => n.Kind == "toggle" && n.Label == "show each die").OnChange!(true);
+            var old = hd.Panels["dice"].Content.Where(n => n.Kind == "list").SelectMany(n => n.Items).First();
+            Check(old.Sub == "[2, 5]", $"dice: an older roll without terms stays one bracket ({old.Sub})");
+            DiceP().First(n => n.Kind == "toggle" && n.Label == "show each die").OnChange!(false);
+        }
 
         // --- the guild hall (the workbook's Hirelings macro) ---
         var added = new List<DungeonMapper.PluginSupport.PawnTypeInfo>();

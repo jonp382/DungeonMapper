@@ -3,7 +3,9 @@
 -- like physical dice; big repetitive rolls are automated but auditable).
 --
 -- campaign data:
---   log = { { who, what, expr, rolls = { n, ... }, plus, total, typed, parts } }
+--   log = { { who, what, expr, rolls = { n, ... }, groups, plus, total, typed, parts } }
+--     groups: the rolls again, one list per dice term ("2d6+4d8": { { 4, 6 },
+--     { 8, 8, 7, 8 } }), shown in brackets each (older entries have none)
 --     typed: entered from real dice. parts: a batch of rolls another addon
 --     made at once (the guild hall): { { label, expr, rolls, total } }
 --   the newest LIMIT are kept, and only as many batches as hold ROLL_BUDGET
@@ -39,23 +41,27 @@ local function parse(expr)
   return terms
 end
 
--- rolls it: the total, each die, and the plain numbers added
+-- rolls it: the total, each die, the plain numbers added, and each die
+-- again by its term
 local function roll(expr)
   local terms, why = parse(expr)
   if not terms then return nil, why end
-  local rolls, plus, total = {}, 0, 0
+  local rolls, plus, total, groups = {}, 0, 0, {}
   for _, t in ipairs(terms) do
     if t.value then
       plus = plus + t.sign * t.value
     else
+      local group = {}
       for _ = 1, t.n do
         local r = math.random(1, t.sides)
         rolls[#rolls + 1] = t.sign * r
+        group[#group + 1] = t.sign * r
         total = total + t.sign * r
       end
+      groups[#groups + 1] = group
     end
   end
-  return total + plus, rolls, plus
+  return total + plus, rolls, plus, groups
 end
 
 -- ---- the log (the DM's copy keeps it; a player's entries go through the DM) ----
@@ -67,6 +73,18 @@ local function clean_entry(e, who)
   if type(e.rolls) == "table" then
     out.rolls = {}
     for i, r in ipairs(e.rolls) do if type(r) == "number" and i <= 200 then out.rolls[i] = r end end
+  end
+  if type(e.groups) == "table" then
+    out.groups = {}
+    local count = 0
+    for _, g in ipairs(e.groups) do
+      if type(g) ~= "table" or #out.groups >= 50 then break end
+      local group = {}
+      for _, r in ipairs(g) do
+        if type(r) == "number" and count < 200 then group[#group + 1] = r; count = count + 1 end
+      end
+      out.groups[#out.groups + 1] = group
+    end
   end
   if type(e.parts) == "table" then
     out.parts = {}
@@ -120,9 +138,9 @@ end)
 dm.provide {
   -- rolls and logs it: the total and each die
   roll = function(expr, what)
-    local total, rolls, plus = roll(expr)
+    local total, rolls, plus, groups = roll(expr)
     if not total then return nil, rolls end
-    log { what = what, expr = expr, rolls = rolls, plus = plus, total = total }
+    log { what = what, expr = expr, rolls = rolls, groups = groups, plus = plus, total = total }
     return total, rolls
   end,
   -- rolls without logging (an addon making many rolls logs them with log_batch)
@@ -152,11 +170,18 @@ local function fmt_n(n)
   return string.format("%.2f", n)
 end
 
+-- each term's dice in brackets of their own: "2d6+4d8" is [4, 6], [8, 8, 7, 8]
+-- (user); older entries without terms are one bracket
 local function dice_text(e)
   if not e.rolls or #e.rolls == 0 then return "" end
-  local parts = {}
-  for i, r in ipairs(e.rolls) do parts[i] = tostring(r) end
-  return "[" .. table.concat(parts, ", ") .. "]" .. ((e.plus or 0) ~= 0 and ((e.plus > 0 and " +" or " ") .. e.plus) or "")
+  local groups = (e.groups and #e.groups > 0) and e.groups or { e.rolls }
+  local brackets = {}
+  for i, g in ipairs(groups) do
+    local parts = {}
+    for j, r in ipairs(g) do parts[j] = tostring(r) end
+    brackets[i] = "[" .. table.concat(parts, ", ") .. "]"
+  end
+  return table.concat(brackets, ", ") .. ((e.plus or 0) ~= 0 and ((e.plus > 0 and " +" or " ") .. e.plus) or "")
 end
 
 local function draw()
@@ -167,11 +192,11 @@ local function draw()
       { kind = "textbox", label = "for", value = form.what, placeholder = "an attack, a save", on_change = function(v) form.what = v end } },
     { kind = "row",
       { kind = "button", label = "roll", style = "primary", on_click = function()
-        local total, rolls, plus = roll(form.expr)
+        local total, rolls, plus, groups = roll(form.expr)
         if not total then dm.status("dice: " .. rolls, "warning"); return end
-        local ok, why = log { what = form.what, expr = form.expr, rolls = rolls, plus = plus, total = total }
+        local ok, why = log { what = form.what, expr = form.expr, rolls = rolls, groups = groups, plus = plus, total = total }
         if not ok then dm.status("dice: " .. tostring(why), "warning") end
-        dm.status(form.expr .. " = " .. total .. " " .. dice_text({ rolls = rolls, plus = plus }), "info")
+        dm.status(form.expr .. " = " .. total .. " " .. dice_text({ rolls = rolls, groups = groups, plus = plus }), "info")
       end },
       { kind = "number", label = "the dice showed", value = form.typed, min = -9999, max = 99999, on_change = function(v) form.typed = v end },
       { kind = "button", label = "log it", tip = "a roll made with real dice", on_click = function()
