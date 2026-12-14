@@ -646,6 +646,9 @@ public partial class MainWindow
                     }
                     row = 1;
                 }
+                // cells with text: their look (MainWindow.GridCells.cs); with on_move they drag to reorder
+                bool dragging = false;
+                var cells = new List<(Border box, int index, UiNode item)>();
                 for (int i = 0; i < n.Items.Count; i++)
                 {
                     if (i % n.Columns == 0) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -654,32 +657,9 @@ public partial class MainWindow
                     if (string.IsNullOrEmpty(it.Text)) cell = new Border();
                     else
                     {
-                        var stack = new StackPanel { Spacing = 1 };
-                        var tcol = Color.TryParse(it.Color, out var cc) ? cc : (Color?)null;
-                        var title = new TextBlock { Text = it.Text, FontSize = 13, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-                        title.Classes.Add("body");
-                        if (tcol is { } tc2) title.Foreground = new SolidColorBrush(tc2);
-                        stack.Children.Add(title);
-                        if (!string.IsNullOrEmpty(it.Sub)) stack.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis });
-                        Control inner = stack;
-                        if (it.Icon is not null)
-                        {
-                            // the corner icon, in the cell's color or the text's
-                            var ib = Color.TryParse(it.Color ?? it.Fill, out var icc) ? new SolidColorBrush(icc) : new SolidColorBrush(Colors.White, 0.8);
-                            var ic = AddonIcons.Make(it.Icon, ib, 12);
-                            ic.HorizontalAlignment = HorizontalAlignment.Right;
-                            ic.VerticalAlignment = VerticalAlignment.Top;
-                            inner = new Grid { Children = { stack, ic } };
-                        }
-                        var fill = Color.TryParse(it.Fill, out var fc) ? fc : (Color?)null;
-                        var outline = Color.TryParse(it.Outline, out var oc) ? oc : (Color?)null;
-                        var box = new Border { Child = inner, Classes = { "row", "grid-cell" }, MinHeight = 40, Padding = new Thickness(4, 3), CornerRadius = new CornerRadius(4),
-                            BorderThickness = new Thickness(outline is null ? 1 : 2),
-                            BorderBrush = it.Active ? new SolidColorBrush(Colors.White, 0.9) : outline is { } o1 ? new SolidColorBrush(o1) : fill is { } f1 ? new SolidColorBrush(f1, 0.6) : new SolidColorBrush(Colors.White, 0.12),
-                            Background = fill is { } f2 ? new SolidColorBrush(f2, it.Active ? 0.4 : 0.25) : new SolidColorBrush(Colors.White, it.Active ? 0.12 : 0.03) };
-                        if (it.Dim) box.Opacity = 0.5;
-                        if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(box, it.Tip);
-                        if (it.OnClick is { } go)
+                        var box = BuildGridCell(p, n, it, () => dragging);
+                        cells.Add((box, i, it));
+                        if (n.OnMove is null && it.OnClick is { } go)
                         {
                             box.Cursor = new Cursor(StandardCursorType.Hand);
                             box.PointerPressed += (_, _) => { AddonCall(p, go); FocusCanvas(); };
@@ -690,6 +670,7 @@ public partial class MainWindow
                     Grid.SetRow(cell, row + i / n.Columns);
                     g.Children.Add(cell);
                 }
+                if (n.OnMove is not null) WireGridDrag(p, n, g, cells, v => dragging = v);
                 c = g;
                 break;
             }

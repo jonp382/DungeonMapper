@@ -72,6 +72,11 @@ public sealed class UiNode
     public List<UiNode> Right { get; init; } = new();
     /// a list item's empty text
     public string? Empty { get; init; }
+    /// a grid cell's look (its `style`), or a grid's look for all its cells
+    /// (`cell_style`, under each cell's own)
+    public CellStyle? CellStyle { get; init; }
+    /// a grid whose cells drag to reorder: (from, to), 1-based
+    public Action<int, int>? OnMove { get; init; }
     public Action? OnClick { get; init; }
     /// toggle: bool, number: double, textbox and choice: string
     public Action<object>? OnChange { get; init; }
@@ -106,3 +111,69 @@ public sealed record SettingsCategorySpec(string Title, List<SettingSpec> Items)
 /// a section at the end of the pawn menu (a placed pawn's side panel)
 /// Order: lower comes first (default 100); equal ones in the order addons start
 public sealed record PawnSectionSpec(string Title, Func<PawnInfo, List<UiNode>> Build, double Order = 100);
+
+/// a grid cell's look (user, Dec 14: the addon says where icons go, the
+/// colors, corners, borders, and shapes of its own). places and sizes are
+/// fractions of the cell: (0, 0) its top left, (1, 1) its bottom right.
+/// colors are "#rrggbb" or "#rrggbbaa". the app draws it; nothing runs in Lua
+public sealed class CellStyle
+{
+    public static readonly string[] Fields = ["fill", "text_color", "sub_color", "text_align", "corners", "corner_size", "border", "selected_border", "icons", "shapes", "hover"];
+    public static readonly string[] CornerNames = ["top_left", "top_right", "bottom_left", "bottom_right"];
+    public static readonly string[] ShapeKinds = ["rect", "triangle", "circle", "line"];
+    public static readonly string[] Dashes = ["solid", "dashed", "dotted"];
+
+    /// the background: "#rrggbb" a faint tint (text stays readable), "#rrggbbaa" as given
+    public string? Fill { get; init; }
+    public string? TextColor { get; init; }
+    public string? SubColor { get; init; }
+    /// "left" or "center"
+    public string? TextAlign { get; init; }
+    /// a triangle in each named corner (CornerNames), drawn over the fill
+    public Dictionary<string, string>? Corners { get; init; }
+    /// a corner triangle's legs, as a fraction of the cell's height (0.35)
+    public double? CornerSize { get; init; }
+    public CellBorder? Border { get; init; }
+    /// the border of the picked cell (active)
+    public CellBorder? SelectedBorder { get; init; }
+    public List<CellIcon>? Icons { get; init; }
+    public List<CellShape>? Shapes { get; init; }
+    /// what changes while the mouse is over the cell
+    public CellStyle? Hover { get; init; }
+
+    /// over's fields win; corners and borders field by field
+    public static CellStyle? Merge(CellStyle? under, CellStyle? over)
+    {
+        if (under is null) return over;
+        if (over is null) return under;
+        Dictionary<string, string>? corners = under.Corners is null ? over.Corners : over.Corners is null ? under.Corners
+            : new Dictionary<string, string>(under.Corners).Also(d => { foreach (var (k, v) in over.Corners) d[k] = v; });
+        return new CellStyle
+        {
+            Fill = over.Fill ?? under.Fill, TextColor = over.TextColor ?? under.TextColor, SubColor = over.SubColor ?? under.SubColor,
+            TextAlign = over.TextAlign ?? under.TextAlign, Corners = corners, CornerSize = over.CornerSize ?? under.CornerSize,
+            Border = CellBorder.Merge(under.Border, over.Border), SelectedBorder = CellBorder.Merge(under.SelectedBorder, over.SelectedBorder),
+            Icons = over.Icons ?? under.Icons, Shapes = over.Shapes ?? under.Shapes, Hover = Merge(under.Hover, over.Hover),
+        };
+    }
+}
+
+public sealed record CellBorder(string? Color, double? Width, string? Dash)
+{
+    public static CellBorder? Merge(CellBorder? under, CellBorder? over) =>
+        under is null ? over : over is null ? under : new(over.Color ?? under.Color, over.Width ?? under.Width, over.Dash ?? under.Dash);
+}
+
+/// an icon at (X, Y), its center, Size pixels
+public sealed record CellIcon(string Icon, double X, double Y, double Size, string? Color);
+
+/// a shape in cell fractions. rect and circle: Coords = x, y, w, h (circle:
+/// the ellipse in that box); line: x1, y1, x2, y2; triangle: x1, y1, x2, y2,
+/// x3, y3. Filled (rect, circle, triangle) or an outline Width pixels wide
+/// (a line is always Width wide). Over: drawn over the text, not under it
+public sealed record CellShape(string Kind, IReadOnlyList<double> Coords, string Color, double Width, bool Filled, bool Over);
+
+static class CollectionAlso
+{
+    public static T Also<T>(this T t, Action<T> act) { act(t); return t; }
+}

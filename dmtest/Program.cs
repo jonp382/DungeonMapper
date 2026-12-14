@@ -10277,6 +10277,30 @@ try { Directory.Delete(imgDir, true); } catch { }
         Addon("toaster", "local dm = ...\ndm.toast { text = 'Ana: level 3!', color = '#f2c94c' }\ndm.toast { text = 'Orc: Poisoned wore off', hide_after = 10 }\ndm.toast { text = 'zero', hide_after = 0 }");
         Addon("badtoast", "local dm = ...\ndm.toast { text = 'x', color = 'gold' }");
         Addon("textless", "local dm = ...\ndm.toast { color = '#ffffff' }");
+        Addon("styled", """
+            local dm = ...
+            local p = dm.panel { id = "g", title = "grid" }
+            p.set { { kind = "grid", columns = 2, on_move = function(a, b) dm.status("moved " .. a .. " to " .. b) end,
+              cell_style = { fill = "#112233", text_align = "center", corners = { top_left = "#ff0000" }, border = { color = "#ffffff", width = 1 } },
+              items = {
+                { text = "a", style = { fill = "#e05a5080", corners = { bottom_right = "#f2c94c" }, corner_size = 0.5,
+                  icons = { { icon = "star", x = 0.9, y = 0.9, size = 14, color = "#ffffff" } },
+                  border = { dash = "dashed" }, selected_border = { color = "#8fd3ff", width = 3 },
+                  shapes = { { kind = "line", x1 = 0, y1 = 0.5, x2 = 1, y2 = 0.5, color = "#0000ff", width = 2, over = true },
+                             { kind = "triangle", x1 = 0, y1 = 0, x2 = 1, y2 = 0, x3 = 0.5, y3 = 2, color = "#00ff00" },
+                             { kind = "circle", x = 0.1, y = 0.1, w = 0.2, h = 0.2, color = "#ff00ff", filled = false } },
+                  hover = { fill = "#00ff00ff", corners = { top_right = "#123456" } } } },
+                { text = "b" } } } }
+            """);
+        void BadStyle(string id, string style) => Addon(id, "local dm = ...\nlocal p = dm.panel { title = 't' }\np.set { { kind = 'grid', items = { { text = 'x', style = " + style + " } } } }");
+        BadStyle("st-field", "{ colour = '#ffffff' }");
+        BadStyle("st-color", "{ fill = 'red' }");
+        BadStyle("st-shape", "{ shapes = { { kind = 'star', color = '#ffffff' } } }");
+        BadStyle("st-coords", "{ shapes = { { kind = 'line', x1 = 0, y1 = 0, color = '#ffffff' } } }");
+        BadStyle("st-hover", "{ hover = { hover = {} } }");
+        BadStyle("st-corner", "{ corners = { middle = '#ffffff' } }");
+        BadStyle("st-dash", "{ border = { dash = 'wavy' } }");
+        BadStyle("st-icon", "{ icons = { { icon = 'unicorn' } } }");
         var said = new List<(string id, string text)>();
         var hosts = new Dictionary<string, TestHost>();
         var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said));
@@ -10311,6 +10335,27 @@ try { Directory.Delete(imgDir, true); } catch { }
             $"addon toasts: dm.toast gives the app its text, color and seconds (none: stays until closed) ({string.Join(", ", hosts.GetValueOrDefault("toaster")?.Toasts ?? new())})");
         Check(!m.Enable(E("badtoast")) && E("badtoast").Error!.Contains("\"#rrggbb\"") && !m.Enable(E("textless")) && E("textless").Error!.Contains("a toast needs text"),
             $"addon toasts: a color that is not #rrggbb or no text is the addon's error ({E("badtoast").Error} / {E("textless").Error})");
+        {
+            Check(m.Enable(E("styled")), $"grid cell styles: an addon with styled cells starts ({E("styled").Error})");
+            var gridNode = hosts["styled"].Panels["g"].Content.Single();
+            var a = gridNode.Items[0].CellStyle!;
+            var merged = DungeonMapper.PluginSupport.CellStyle.Merge(gridNode.CellStyle, a)!;
+            Check(a.Fill == "#e05a5080" && a.CornerSize == 0.5 && a.Icons!.Single() == new DungeonMapper.PluginSupport.CellIcon("star", 0.9, 0.9, 14, "#ffffff")
+                && a.Border == new DungeonMapper.PluginSupport.CellBorder(null, null, "dashed") && a.SelectedBorder == new DungeonMapper.PluginSupport.CellBorder("#8fd3ff", 3, null)
+                && a.Shapes!.Count == 3 && a.Shapes[0] is { Kind: "line", Over: true, Width: 2, Filled: false } && a.Shapes[0].Coords.SequenceEqual(new[] { 0.0, 0.5, 1, 0.5 })
+                && a.Shapes[1] is { Kind: "triangle", Filled: true, Over: false } && a.Shapes[1].Coords[5] == 1 && a.Shapes[2] is { Kind: "circle", Filled: false }
+                && a.Hover!.Fill == "#00ff00ff" && gridNode.Items[1].CellStyle is null && gridNode.OnMove is not null,
+                "grid cell styles: a cell's style is read (fill with alpha, corners, icons, borders, shapes kept within the cell, hover)");
+            Check(merged.Fill == "#e05a5080" && merged.TextAlign == "center" && merged.Corners!.Count == 2 && merged.Corners["top_left"] == "#ff0000" && merged.Corners["bottom_right"] == "#f2c94c"
+                && merged.Border == new DungeonMapper.PluginSupport.CellBorder("#ffffff", 1, "dashed"),
+                "grid cell styles: the grid's cell_style is under each cell's own (corners and borders field by field)");
+            gridNode.OnMove!(1, 2);
+            Check(Said("styled") == "moved 1 to 2", "grid cell styles: on_move hands the addon from and to");
+            (string id, string want)[] bad = { ("st-field", "no field \"colour\""), ("st-color", "fill is a color like"), ("st-shape", "kind is one of rect, triangle, circle, line"),
+                ("st-coords", "needs x1, y1, x2, y2"), ("st-hover", "no field \"hover\""), ("st-corner", "no field \"middle\""), ("st-dash", "dash is one of solid, dashed, dotted"), ("st-icon", "no icon \"unicorn\"") };
+            var wrong = bad.Where(b => m.Enable(E(b.id)) || !(E(b.id).Error ?? "").Contains(b.want)).Select(b => $"{b.id}: {E(b.id).Error}").ToList();
+            Check(wrong.Count == 0, $"grid cell styles: a mistake in a style is the addon's error, naming it ({string.Join(" / ", wrong)})");
+        }
         Check(!m.Enable(E("nolabel")) && E("nolabel").Error!.Contains("label"), $"addon ui: a bar button needs a label ({E("nolabel").Error})");
         Check(!m.Enable(E("dupkey")) && E("dupkey").Error!.Contains("\"a\""), $"addon ui: two settings with one key are refused ({E("dupkey").Error})");
         Check(!m.Enable(E("badfield")) && E("badfield").Error!.Contains("on_click must be a function"), $"addon ui: a field of the wrong type says which ({E("badfield").Error})");
@@ -10319,7 +10364,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         try { hosts["badbuild"].PawnSection!.Build(new DungeonMapper.PluginSupport.PawnInfo("a", 0, 0, "", "", "", false, false, [])); }
         catch (DungeonMapper.PluginSupport.AddonException ex) { threw = ex.Message.Contains("zzz"); }
         Check(threw, "addon ui: a pawn section that builds wrong is the addon's error");
-        foreach (var id in new[] { "schema", "badkind", "nolabel", "dupkey", "badfield", "badbuild", "toaster", "badtoast", "textless" }) Directory.Delete(Path.Combine(root, id), true);
+        foreach (var id in new[] { "schema", "badkind", "nolabel", "dupkey", "badfield", "badbuild", "toaster", "badtoast", "textless", "styled", "st-field", "st-color", "st-shape", "st-coords", "st-hover", "st-corner", "st-dash", "st-icon" }) Directory.Delete(Path.Combine(root, id), true);
 
         // in the app: the demo addon and one whose button fails
         foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "ui-demo")))
@@ -12234,6 +12279,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             { kind = "section", title = "extras", collapsible = true, collapsed = true }, { kind = "text", text = "hidden thing" },
             { kind = "section", title = "more" }, { kind = "icon", icon = "crosshair", text = "+10" },
             { kind = "grid", columns = 7, items = { { text = "1", fill = "#e05a50", icon = "star" } } },
+            { kind = "grid", columns = 3, on_move = function(a, b) dm.status("moved " .. a .. " to " .. b) end, items = {
+              { text = "st1", on_click = function() dm.status("clicked st1") end,
+                style = { fill = "#e05a50ff", corners = { bottom_right = "#f2c94c" }, corner_size = 0.4,
+                  icons = { { icon = "star", x = 0.9, y = 0.85, size = 12, color = "#ffffff" } },
+                  shapes = { { kind = "line", x1 = 0, y1 = 0.5, x2 = 1, y2 = 0.5, color = "#0000ff", width = 3, over = true } },
+                  border = { color = "#00ff00", width = 2, dash = "dashed" }, hover = { fill = "#2050e0ff" } } },
+              { text = "st2" }, { text = "st3" } } },
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           p.footer { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
             { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
@@ -12310,6 +12362,64 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var cell = Desc().OfType<Avalonia.Controls.Border>().First(b => b.Classes.Contains("grid-cell"));
         Check(cell.Background is Avalonia.Media.ISolidColorBrush cb && cb.Color == Avalonia.Media.Color.Parse("#e05a50") && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(cell).OfType<Avalonia.Controls.Viewbox>().Any(),
             "addon panels: a grid cell with a color and a corner icon");
+        {
+            // grid cell styles drawn: fill with alpha as given, a corner, a line over the text, a dashed border, an icon where it says;
+            // hover changes the fill; a drag reorders, a press without one clicks
+            Avalonia.Controls.Border StCell(string text) => Desc().OfType<Avalonia.Controls.Border>().First(b => b.Classes.Contains("grid-cell")
+                && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(b).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == text));
+            var sc1 = StCell("st1");
+            // scrolled to it, so it is drawn
+            var scrollBody = (Avalonia.Visual)Sv().Content!;
+            Sv().Offset = new Avalonia.Vector(0, Math.Max(0, sc1.TranslatePoint(new Avalonia.Point(0, 0), scrollBody)!.Value.Y - 20));
+            Pump();
+            sc1 = StCell("st1");
+            var frame = Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)!;
+            (byte r, byte g, byte b) Px(Avalonia.Controls.Control c, double fx, double fy)
+            {
+                var pt = c.TranslatePoint(new Avalonia.Point(c.Bounds.Width * fx, c.Bounds.Height * fy), w)!.Value;
+                using var lk = frame.Lock();
+                int x = (int)pt.X, y = (int)pt.Y;
+                var addr = lk.Address + y * lk.RowBytes + x * 4;
+                var (b0, b1, b2) = (System.Runtime.InteropServices.Marshal.ReadByte(addr, 0), System.Runtime.InteropServices.Marshal.ReadByte(addr, 1), System.Runtime.InteropServices.Marshal.ReadByte(addr, 2));
+                return frame.Format == Avalonia.Platform.PixelFormat.Bgra8888 ? (b2, b1, b0) : (b0, b1, b2);
+            }
+            bool Near((byte r, byte g, byte b) p, int r, int g, int b) => Math.Abs(p.r - r) + Math.Abs(p.g - g) + Math.Abs(p.b - b) < 40;
+            var fillPx = Px(sc1, 0.35, 0.8);
+            var cornerPx = Px(sc1, 0.95, 0.88);
+            var linePx = Px(sc1, 0.5, 0.5);
+            var borderTop = Enumerable.Range(0, 24).Select(k => Px(sc1, 0.3 + k * 0.01, 0.0 + 1.0 / sc1.Bounds.Height)).ToList();
+            bool dashed = borderTop.Any(q => Near(q, 0, 255, 0)) && borderTop.Any(q => !Near(q, 0, 255, 0));
+            Check(Near(fillPx, 0xe0, 0x5a, 0x50) && Near(cornerPx, 0xf2, 0xc9, 0x4c) && Near(linePx, 0, 0, 255) && dashed,
+                $"grid cell styles: drawn: a solid fill (#rrggbbaa), the gold corner, a line over the text, a dashed green border (fill {fillPx}, corner {cornerPx}, line {linePx}, dashed {dashed})");
+            var star = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sc1).OfType<Avalonia.Controls.Viewbox>().Single();
+            var starAt = star.TranslatePoint(new Avalonia.Point(star.Bounds.Width / 2, star.Bounds.Height / 2), sc1)!.Value;
+            Check(Math.Abs(starAt.X - sc1.Bounds.Width * 0.9) < 7 && Math.Abs(starAt.Y - sc1.Bounds.Height * 0.85) < 7,
+                $"grid cell styles: the icon sits where the addon says ({starAt.X:0}, {starAt.Y:0} in {sc1.Bounds.Width:0} x {sc1.Bounds.Height:0})");
+            Avalonia.Point Mid(Avalonia.Controls.Control c) => c.TranslatePoint(new Avalonia.Point(c.Bounds.Width * 0.3, c.Bounds.Height * 0.3), w)!.Value;
+            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, Mid(sc1));
+            Pump();
+            bool hoverBlue = sc1.Background is Avalonia.Media.ISolidColorBrush hb && hb.Color == Avalonia.Media.Color.FromRgb(0x20, 0x50, 0xe0);
+            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, new Avalonia.Point(5, 5));
+            Pump();
+            bool hoverBack = sc1.Background is Avalonia.Media.ISolidColorBrush hb2 && hb2.Color == Avalonia.Media.Color.FromRgb(0xe0, 0x5a, 0x50);
+            Check(hoverBlue && hoverBack, $"grid cell styles: the hover look shows while the mouse is over it ({hoverBlue} {hoverBack})");
+            string StatusNow() => ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text ?? "";
+            Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, Mid(sc1), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+            Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, Mid(sc1), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+            Pump();
+            var clicked = StatusNow();
+            var sc3 = StCell("st3");
+            Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, Mid(sc1), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, Mid(StCell("st2")), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, Mid(sc3), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+            Pump();
+            bool faded = sc1.Opacity < 0.6;
+            var ring = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sc3).OfType<DungeonMapper.Views.CellLayer>().First(l => l.IsOver).DropTarget;
+            Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, Mid(sc3), Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+            Pump();
+            Check(clicked == "clicked st1" && faded && ring && StatusNow() == "moved 1 to 3" && sc1.Opacity == 1,
+                $"grid cell styles: a press is a click; a drag fades the cell, rings where it lands, and hands on_move from and to ({clicked} / {faded} {ring} / {StatusNow()})");
+        }
         // floating text over a button, one at a time
         DungeonMapper.Views.MainWindow.AddonFloatMs = 120;
         var sellBtn = Desc().OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "sell");

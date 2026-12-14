@@ -209,8 +209,37 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `list` | `items`, `empty`; each item: `text`, `sub`, `parts` (pieces as the second line, instead of `sub`: icons with numbers), `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
-| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `outline` (a border color, such as a search match), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month |
+| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `outline` (a border color, such as a search match), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month. A cell can have a `style` (below); the grid a `cell_style` (under every cell's own style) and `on_move(from, to)` (cells drag to reorder: drop one on another, 1-based; a press without a drag is still a click) |
 | `tag` | `text`, `color` (`"#rrggbb"`), `tip`: a small pill in that color (a class, a race). Goes in rows and in a list item's `right` |
+
+#### Grid cell styles
+
+A cell's `style` describes its look; the app draws it. Places and sizes are
+fractions of the cell: `x = 0, y = 0` is its top left, `x = 1, y = 1` its
+bottom right. Colors are `"#rrggbb"` or `"#rrggbbaa"` (`aa` how solid). A
+field it does not know is an error naming it.
+
+```lua
+{ text = "12", sub = "2 notes", style = {
+    fill = "#5ca9f2",            -- "#rrggbb" a faint tint (text stays readable); "#rrggbbaa" as given
+    text_color = "#ffffff", sub_color = "#cccccc", text_align = "center",   -- left (default) or center
+    corners = { bottom_right = "#f2c94c" },   -- top_left, top_right, bottom_left, bottom_right: triangles over the fill
+    corner_size = 0.35,                       -- their legs, of the cell's height
+    icons = { { icon = "star", x = 0.85, y = 0.8, size = 12, color = "#f2c94c" } },  -- centered there, kept inside
+    border = { color = "#8fd3ff", width = 2, dash = "dashed" },        -- solid, dashed, dotted; width 0 to 6
+    selected_border = { color = "#f2c94c", width = 2 },                -- the picked cell (active)
+    shapes = {                                                         -- under the text unless over = true
+      { kind = "rect", x = 0, y = 0.9, w = 0.6, h = 0.1, color = "#62c66e" },
+      { kind = "circle", x = 0.7, y = 0.1, w = 0.2, h = 0.3, color = "#e8934a", filled = false, width = 2 },
+      { kind = "triangle", x1 = 0, y1 = 0, x2 = 0.3, y2 = 0, x3 = 0, y3 = 0.3, color = "#ffffff" },
+      { kind = "line", x1 = 0.1, y1 = 0.5, x2 = 0.9, y2 = 0.5, color = "#e05a50", width = 2, over = true },
+    },
+    hover = { fill = "#5ca9f2a0" },   -- what changes while the mouse is over it (any field but hover)
+} }
+```
+
+The older cell fields (`fill`, `color`, `outline`, `icon` in the top right)
+still work; a style's fields win over them.
 
 Every piece can also have a `tip`.
 

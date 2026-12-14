@@ -811,6 +811,9 @@ public sealed class LuaAddon
                 {
                     Kind = kind, Columns = (int)Math.Clamp(OptNumber(t, "columns") ?? 7, 1, 12), Options = OptList(t, "headers"),
                     Items = t["items"].TryRead<LuaTable>(out var gi) ? Items(gi, where, depth) : new List<UiNode>(),
+                    CellStyle = t["cell_style"].Type == LuaValueType.Nil ? null
+                        : t["cell_style"].TryRead<LuaTable>(out var gs) ? CellStyleOf(gs, "cell_style") : throw new DataError("cell_style must be a table"),
+                    OnMove = OptFunc(t, "on_move") is { } mv ? (a, b) => Call(mv, a, b) : null,
                 },
                 "list" => new UiNode
                 {
@@ -821,6 +824,110 @@ public sealed class LuaAddon
             };
         }
         catch (DataError e) when (!e.Message.StartsWith(where, StringComparison.Ordinal)) { throw new DataError($"{where} ({kind}): {e.Message}"); }
+    }
+
+    // ---- grid cell styles (CellStyle) ----
+
+    /// "#rgb", "#rrggbb" or "#rrggbbaa", lowercase, or null
+    public static string? AlphaColor(string s)
+    {
+        if (ColorText(s) is { } c) return c;
+        s = s.Trim().ToLowerInvariant();
+        return s.Length == 9 && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit) ? s : null;
+    }
+
+    private static string? StyleColor(LuaTable t, string field, string where)
+    {
+        var v = OptText(t, field);
+        if (v is null) return null;
+        return AlphaColor(v) ?? throw new DataError($"{where}: {field} is a color like \"#ffb020\" or \"#ffb02080\", not \"{v}\"");
+    }
+
+    /// every key of t is one of allowed (so a typo is an error, not ignored)
+    private static void OnlyFields(LuaTable t, string[] allowed, string where)
+    {
+        foreach (var kv in t)
+        {
+            if (kv.Key.Type == LuaValueType.Number) continue; // a list's items
+            var k = kv.Key.Type == LuaValueType.String ? kv.Key.Read<string>() : kv.Key.ToString();
+            if (!allowed.Contains(k)) throw new DataError($"{where}: no field \"{k}\" (there are: {string.Join(", ", allowed)})");
+        }
+    }
+
+    private static double Frac(LuaTable t, string field, double def) => Math.Clamp(OptNumber(t, field) ?? def, 0, 1);
+
+    private static CellBorder? BorderOf(LuaTable t, string field, string where)
+    {
+        var v = t[field];
+        if (v.Type == LuaValueType.Nil) return null;
+        if (!v.TryRead<LuaTable>(out var b)) throw new DataError($"{where}: {field} must be a table like {{ color = \"#ffffff\", width = 2, dash = \"dashed\" }}");
+        OnlyFields(b, ["color", "width", "dash"], $"{where}: {field}");
+        var dash = OptText(b, "dash");
+        if (dash is not null && !CellStyle.Dashes.Contains(dash)) throw new DataError($"{where}: {field}'s dash is one of {string.Join(", ", CellStyle.Dashes)}");
+        return new CellBorder(StyleColor(b, "color", $"{where}: {field}"), OptNumber(b, "width") is { } w ? Math.Clamp(w, 0, 6) : null, dash);
+    }
+
+    private static CellStyle CellStyleOf(LuaTable t, string where, bool allowHover = true)
+    {
+        OnlyFields(t, allowHover ? CellStyle.Fields : CellStyle.Fields.Where(f => f != "hover").ToArray(), where);
+        var align = OptText(t, "text_align");
+        if (align is not null && align is not ("left" or "center")) throw new DataError($"{where}: text_align is left or center");
+        Dictionary<string, string>? corners = null;
+        if (t["corners"].Type != LuaValueType.Nil)
+        {
+            if (!t["corners"].TryRead<LuaTable>(out var ct)) throw new DataError($"{where}: corners must be a table like {{ bottom_right = \"#f2c94c\" }}");
+            OnlyFields(ct, CellStyle.CornerNames, $"{where}: corners");
+            corners = new();
+            foreach (var name in CellStyle.CornerNames) if (StyleColor(ct, name, $"{where}: corners") is { } cc) corners[name] = cc;
+        }
+        List<CellIcon>? icons = null;
+        if (t["icons"].Type != LuaValueType.Nil)
+        {
+            if (!t["icons"].TryRead<LuaTable>(out var it)) throw new DataError($"{where}: icons must be a list");
+            icons = new();
+            for (int i = 1; i <= Math.Min(it.ArrayLength, 16); i++)
+            {
+                if (!it[i].TryRead<LuaTable>(out var ic)) throw new DataError($"{where}: icon {i} must be a table");
+                OnlyFields(ic, ["icon", "x", "y", "size", "color"], $"{where}: icon {i}");
+                var name = OptText(ic, "icon");
+                if (name is null || !AddonIcons.Paths.ContainsKey(name)) throw new DataError($"{where}: icon {i}: no icon \"{name}\" (there are: {string.Join(", ", AddonIcons.Names)})");
+                icons.Add(new CellIcon(name, Frac(ic, "x", 0.85), Frac(ic, "y", 0.2), Math.Clamp(OptNumber(ic, "size") ?? 12, 6, 48), StyleColor(ic, "color", $"{where}: icon {i}")));
+            }
+        }
+        List<CellShape>? shapes = null;
+        if (t["shapes"].Type != LuaValueType.Nil)
+        {
+            if (!t["shapes"].TryRead<LuaTable>(out var st)) throw new DataError($"{where}: shapes must be a list");
+            shapes = new();
+            for (int i = 1; i <= Math.Min(st.ArrayLength, 32); i++)
+            {
+                string sw = $"{where}: shape {i}";
+                if (!st[i].TryRead<LuaTable>(out var sh)) throw new DataError($"{sw} must be a table");
+                var kind = OptText(sh, "kind");
+                if (kind is null || !CellStyle.ShapeKinds.Contains(kind)) throw new DataError($"{sw}: kind is one of {string.Join(", ", CellStyle.ShapeKinds)}");
+                string[] coordNames = kind switch
+                {
+                    "line" => ["x1", "y1", "x2", "y2"],
+                    "triangle" => ["x1", "y1", "x2", "y2", "x3", "y3"],
+                    _ => ["x", "y", "w", "h"],
+                };
+                OnlyFields(sh, [.. coordNames, "kind", "color", "width", "filled", "over"], sw);
+                var coords = coordNames.Select(n => OptNumber(sh, n) is { } v ? Math.Clamp(v, 0, 1) : throw new DataError($"{sw} ({kind}) needs {string.Join(", ", coordNames)}")).ToList();
+                var color = StyleColor(sh, "color", sw) ?? throw new DataError($"{sw} needs a color");
+                bool filled = sh["filled"].Type == LuaValueType.Nil || OptBool(sh, "filled");
+                shapes.Add(new CellShape(kind, coords, color, Math.Clamp(OptNumber(sh, "width") ?? 1, 0.5, 6), filled && kind != "line", OptBool(sh, "over")));
+            }
+        }
+        CellStyle? hover = null;
+        if (allowHover && t["hover"].Type != LuaValueType.Nil)
+            hover = t["hover"].TryRead<LuaTable>(out var ht) ? CellStyleOf(ht, $"{where}: hover", false) : throw new DataError($"{where}: hover must be a table");
+        return new CellStyle
+        {
+            Fill = StyleColor(t, "fill", where), TextColor = StyleColor(t, "text_color", where), SubColor = StyleColor(t, "sub_color", where),
+            TextAlign = align, Corners = corners, CornerSize = OptNumber(t, "corner_size") is { } cz ? Math.Clamp(cz, 0.05, 1) : null,
+            Border = BorderOf(t, "border", where), SelectedBorder = BorderOf(t, "selected_border", where),
+            Icons = icons, Shapes = shapes, Hover = hover,
+        };
     }
 
     private static string? Hex(string? c) => c is not null && System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$") ? c : null;
@@ -839,6 +946,8 @@ public sealed class LuaAddon
                 Icon = OptText(t, "icon") is { } ii && AddonIcons.Paths.ContainsKey(ii) ? ii : null,
                 Parts = t["parts"].TryRead<LuaTable>(out var pt) ? Nodes(pt, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
                 Right = t["right"].TryRead<LuaTable>(out var r) ? Nodes(r, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
+                // a grid cell's look (a list item ignores it)
+                CellStyle = t["style"].TryRead<LuaTable>(out var cs) ? CellStyleOf(cs, $"{where}: item {i}'s style") : null,
             });
         }
         return items;
