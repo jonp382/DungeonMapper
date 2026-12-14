@@ -38,7 +38,8 @@ dm.provide {
 local function stat_line(stats)
   if type(stats) ~= "table" then return nil end
   local keys = {}
-  for k, v in pairs(stats) do if v ~= "" and v ~= nil then keys[#keys + 1] = k end end
+  -- lists (a magic item's sets and adds) are the ruleset's to show
+  for k, v in pairs(stats) do if v ~= "" and v ~= nil and type(v) ~= "table" then keys[#keys + 1] = k end end
   table.sort(keys)
   local parts = {}
   for _, k in ipairs(keys) do parts[#parts + 1] = k:gsub("_", " ") .. " " .. tostring(stats[k]) end

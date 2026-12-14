@@ -87,12 +87,26 @@ local function title_of(c, lv)
 end
 
 -- skills and talents: the numbers added "to" something (Melee, AC, Casting ...)
+-- c.gear_adds and c.gear_sets: what the character's equipped magic items
+-- add and set (characters(), below; never saved on the character)
 local function bonus(c, to)
   local sum = 0
   for _, s in ipairs(c.skills or {}) do
     if type(s.add) == "number" and type(s.to) == "string" and s.to:lower() == to:lower() then sum = sum + s.add end
   end
+  for _, g in ipairs(c.gear_adds or {}) do
+    if g.to:lower() == to:lower() then sum = sum + g.add end
+  end
   return sum
+end
+
+-- the highest value an equipped item sets this to ("DEX", "AC"), and the item's name
+local function set_by(c, to)
+  local best, name
+  for _, g in ipairs(c.gear_sets or {}) do
+    if g.to:lower() == to:lower() and (not best or g.value > best) then best, name = g.value, g.name end
+  end
+  return best, name
 end
 
 -- the skills adding to something, each with its name (a number's math)
@@ -102,6 +116,9 @@ local function bonus_parts(c, to)
     if type(s.add) == "number" and type(s.to) == "string" and s.to:lower() == to:lower() and s.add ~= 0 then
       out[#out + 1] = { (s.name ~= "" and s.name or "a skill"), s.add }
     end
+  end
+  for _, g in ipairs(c.gear_adds or {}) do
+    if g.to:lower() == to:lower() and g.add ~= 0 then out[#out + 1] = { g.name .. " (equipped)", g.add } end
   end
   return out
 end
@@ -128,7 +145,12 @@ local function scores_apart(c)
 end
 
 local function base_stat(c, s) return (c.stats and c.stats[s]) or 10 end
-local function stat(c, s) return base_stat(c, s) + bonus(c, STAT_LABEL[s]) end
+-- with an equipped item that sets it (gloves of DEX 18): the higher of the two (user)
+local function stat(c, s)
+  local v = base_stat(c, s) + bonus(c, STAT_LABEL[s])
+  local set = set_by(c, STAT_LABEL[s])
+  return set and math.max(v, set) or v
+end
 
 -- a talent table entry that is a choice of its own: its options. "this or
 -- that" and "+2 STR/DEX/CON" (one of them) both are
@@ -215,6 +237,8 @@ local function numbers(type_id, c)
   if #armour == 0 then ac = 10 end
   local dex = math.max(dexm, 0)
   n.ac = ac + (cap and math.min(cap, dex) or dex) + bonus(c, "AC")
+  local ac_set = set_by(c, "AC")
+  if ac_set and ac_set > n.ac then n.ac_worked, n.ac = n.ac, ac_set end
   n.ac_dex, n.ac_cap = cap and math.min(cap, dex) or dex, cap
   n.armour = armour
   -- to hit, attacks
@@ -248,7 +272,32 @@ end
 
 -- ---- characters: reading and changing ----
 
-local function characters() return dm.campaign.data().characters or {} end
+-- what a character's equipped items add and set: catalog entries' stats.adds
+-- ({ to, add }) and stats.sets ({ to, value }) (the magic item panel's)
+local function gear_effects(type_id)
+  local adds, sets = {}, {}
+  local h = inv.holder(inv.key_of_type(type_id))
+  for _, it in ipairs(h and h.items or {}) do
+    local st = it.equipped and type(it.stats) == "table" and it.stats or nil
+    if st then
+      for _, a in ipairs(type(st.adds) == "table" and st.adds or {}) do
+        if type(a) == "table" and type(a.add) == "number" and type(a.to) == "string" then adds[#adds + 1] = { name = it.name, add = a.add, to = a.to } end
+      end
+      for _, x in ipairs(type(st.sets) == "table" and st.sets or {}) do
+        if type(x) == "table" and type(x.value) == "number" and type(x.to) == "string" then sets[#sets + 1] = { name = it.name, value = x.value, to = x.to } end
+      end
+    end
+  end
+  return adds, sets
+end
+
+local function characters()
+  local all = dm.campaign.data().characters or {}
+  for id, c in pairs(all) do
+    if type(c) == "table" then c.gear_adds, c.gear_sets = gear_effects(id) end
+  end
+  return all
+end
 local function character(type_id) return characters()[type_id] end
 
 local function find_type(id)
@@ -806,6 +855,11 @@ local function math_of(c, n, what)
     for _, a in ipairs(n.armour) do l[#l + 1] = { a.name, (a.stats or {}).mod or 0, true } end
     l[#l + 1] = { "DEX mod" .. (n.ac_cap and (" (Dex Cap " .. n.ac_cap .. ")") or ""), n.ac_dex }
     add(l, bonus_parts(c, "AC"))
+    local ac_set, by = set_by(c, "AC")
+    if ac_set then
+      l[#l + 1] = { by .. " sets " .. ac_set .. (n.ac_worked and (" (higher than " .. n.ac_worked .. ")") or ""), nil }
+      return "AC " .. n.ac, l, "an item that sets AC: the higher of the two counts"
+    end
     return "AC " .. n.ac, l
   elseif what == "melee" or what == "ranged" then
     local l = { what == "melee" and { "STR mod", n.mods.str } or { "DEX mod", n.mods.dex } }
@@ -826,7 +880,14 @@ local function math_of(c, n, what)
   elseif STAT_LABEL[what] then
     local l = { { "typed", base_stat(c, what), true } }
     add(l, bonus_parts(c, STAT_LABEL[what]))
-    return STAT_LABEL[what] .. " " .. stat(c, what) .. " (" .. signed(mod(stat(c, what))) .. ")", l
+    local title = STAT_LABEL[what] .. " " .. stat(c, what) .. " (" .. signed(mod(stat(c, what))) .. ")"
+    local set, by = set_by(c, STAT_LABEL[what])
+    if set then
+      local worked = base_stat(c, what) + bonus(c, STAT_LABEL[what])
+      l[#l + 1] = { by .. " sets " .. set .. (set > worked and (" (higher than " .. worked .. ")") or ""), nil }
+      return title, l, "an item that sets it: the higher of the two counts"
+    end
+    return title, l
   end
 end
 
@@ -2638,15 +2699,29 @@ end
 -- ---- a magic item (the workbook's Boon): a new catalog item from a weapon
 -- or armour, with a bonus and properties, maybe given to someone ----
 
-local boon = { kind = "weapon", base = "", name = "", bonus = 1, props = "", give = "" }
+local draw_magic
+local function new_boon(kind) return { kind = kind or "weapon", base = "", name = "", bonus = 1, props = "", give = "", effects = {}, it = "adds", to = "AC", value = 1 } end
+local boon = new_boon()
+-- what a magic item does while equipped (user, Dec 14): it sets a stat or AC
+-- (gloves of DEX 18: the higher of that and the score with every other
+-- bonus counts) or adds to anything a talent can. a weapon keeps its own
+-- atk bonus too; armour's +1 AC is "adds 1 to AC"
+local SET_TARGETS = { "STR", "DEX", "CON", "INT", "WIS", "CHA", "AC" }
+local BOON_KINDS = { "weapon", "armour", "item" }
 
-local function draw_magic()
+local function effect_line(kind, e)
+  if kind == "sets" then return "sets " .. e.to .. " to " .. fmt(e.value) end
+  return signed(e.add) .. " " .. e.to
+end
+
+draw_magic = function()
   local p = panels.magic
   if not p then return end
   if not dm.is_dm() then p.set { { kind = "text", text = "the DM makes magic items", style = "muted" } }; return end
   local bases, by = {}, {}
   for _, e in ipairs(inv.catalog_items()) do
-    if e.kind == boon.kind then bases[#bases + 1] = e.name; by[e.name] = e end
+    local fits = boon.kind == "item" and (e.kind ~= "weapon" and e.kind ~= "armour") or e.kind == boon.kind
+    if fits then bases[#bases + 1] = e.name; by[e.name] = e end
   end
   local heroes = { "(nobody)" }
   local hero_id = {}
@@ -2655,41 +2730,83 @@ local function draw_magic()
   end
   local exists = boon.name ~= "" and inv.lookup(boon.name) ~= nil
   local base = by[boon.base]
+  local placeholder = ({ weapon = "Longsword +1", armour = "Chainmail +1", item = "Gloves of Dexterity" })[boon.kind]
   local items = {
-    { kind = "choice", label = "a magic", options = { "weapon", "armour" }, value = boon.kind,
-      on_change = function(v) boon.kind = v; boon.base = ""; draw_magic() end },
+    { kind = "choice", label = "a magic", options = BOON_KINDS, value = boon.kind,
+      on_change = function(v) boon = new_boon(v); draw_magic() end },
     { kind = "choice", style = "dropdown", label = "made from", options = bases, value = boon.base,
       tip = #bases == 0 and ("no " .. boon.kind .. " in the item catalog") or nil, on_change = function(v) boon.base = v; draw_magic() end },
-    { kind = "textbox", label = "name", value = boon.name, placeholder = boon.kind == "weapon" and "Longsword +1" or "Chainmail +1",
+    { kind = "textbox", label = "name", value = boon.name, placeholder = placeholder,
       on_change = function(v) boon.name = v:match("^%s*(.-)%s*$"); draw_magic() end },
-    { kind = "row",
-      { kind = "number", label = boon.kind == "weapon" and "atk bonus" or "AC bonus", value = boon.bonus, min = -10, max = 10, on_change = function(v) boon.bonus = v end },
-      { kind = "textbox", label = "more properties", value = boon.props, placeholder = "sheds light", on_change = function(v) boon.props = v end } },
-    { kind = "choice", style = "dropdown", label = "give to", options = heroes, value = boon.give ~= "" and boon.give or "(nobody)",
-      on_change = function(v) boon.give = v == "(nobody)" and "" or v end },
   }
+  local props = { kind = "textbox", label = "more properties", value = boon.props, placeholder = "sheds light", on_change = function(v) boon.props = v end }
+  if boon.kind == "weapon" then
+    items[#items + 1] = { kind = "row",
+      { kind = "number", label = "atk bonus", value = boon.bonus, min = -10, max = 10, tip = "the weapon's own: to hit and damage", on_change = function(v) boon.bonus = v end },
+      props }
+  else
+    items[#items + 1] = props
+  end
+  -- its effects while equipped: listed, then a row to add one
+  local rows = {}
+  for i, x in ipairs(boon.effects) do
+    rows[#rows + 1] = { text = effect_line(x.kind, x), right = { { kind = "button", label = "remove", style = "quiet", on_click = function()
+      table.remove(boon.effects, i)
+      draw_magic()
+    end } } }
+  end
+  items[#items + 1] = { kind = "text", text = "while equipped", style = "label" }
+  items[#items + 1] = { kind = "list", items = rows, empty = boon.kind == "weapon" and "no more than its atk bonus" or "nothing yet: add what it sets or adds" }
+  local targets = boon.it == "sets" and SET_TARGETS or SKILL_TARGETS
+  local known = false
+  for _, t in ipairs(targets) do if t == boon.to then known = true end end
+  if not known then boon.to = targets[1] end
+  items[#items + 1] = { kind = "row",
+    { kind = "choice", options = { "sets", "adds" }, value = boon.it, on_change = function(v)
+      boon.it = v
+      boon.value = v == "sets" and 18 or 1
+      draw_magic()
+    end },
+    { kind = "choice", style = "dropdown", label = boon.it == "sets" and "sets" or "adds to", options = targets, value = boon.to,
+      on_change = function(v) boon.to = v; draw_magic() end },
+    { kind = "number", label = boon.it == "sets" and "to" or "adds", value = boon.value, min = boon.it == "sets" and 1 or -10, max = boon.it == "sets" and 30 or 10,
+      on_change = function(v) boon.value = v end },
+    { kind = "button", label = "add effect", on_click = function()
+      boon.effects[#boon.effects + 1] = boon.it == "sets" and { kind = "sets", to = boon.to, value = boon.value } or { kind = "adds", to = boon.to, add = boon.value }
+      draw_magic()
+    end } }
+  items[#items + 1] = { kind = "choice", style = "dropdown", label = "give to", options = heroes, value = boon.give ~= "" and boon.give or "(nobody)",
+    on_change = function(v) boon.give = v == "(nobody)" and "" or v end }
   if exists then items[#items + 1] = { kind = "text", text = "An item with this name already exists", style = "warning" } end
-  items[#items + 1] = { kind = "button", label = "add it", style = "primary", enabled = base ~= nil and boon.name ~= "" and not exists,
-    tip = base == nil and "pick what it is made from" or (boon.name == "" and "give it a name" or nil),
+  local magic = boon.kind == "weapon" and boon.bonus ~= 0 or #boon.effects > 0
+  items[#items + 1] = { kind = "button", label = "add it", style = "primary", enabled = base ~= nil and boon.name ~= "" and not exists and magic,
+    tip = base == nil and "pick what it is made from" or (boon.name == "" and "give it a name" or ((not magic) and "add what it sets or adds" or nil)),
     on_click = function()
       local st = {}
       for k, v in pairs(base.stats or {}) do st[k] = v end
-      local extra = boon.props ~= "" and boon.props or nil
-      if boon.kind == "weapon" then
-        st.atk = (tonumber(st.atk) or 0) + boon.bonus
-      else
-        st.mod = (tonumber(st.mod) or 0) + boon.bonus
-        if boon.bonus ~= 0 then extra = "AC + " .. boon.bonus .. (extra and (", " .. extra) or "") end
+      local extra = {}
+      if boon.kind == "weapon" then st.atk = (tonumber(st.atk) or 0) + boon.bonus end
+      for _, kind in ipairs({ "sets", "adds" }) do
+        local list = {}
+        for _, y in ipairs(type(st[kind]) == "table" and st[kind] or {}) do list[#list + 1] = y end
+        for _, x in ipairs(boon.effects) do
+          if x.kind == kind then
+            list[#list + 1] = kind == "sets" and { to = x.to, value = x.value } or { to = x.to, add = x.add }
+            extra[#extra + 1] = effect_line(kind, x)
+          end
+        end
+        st[kind] = #list > 0 and list or nil
       end
-      if extra then st.properties = ((st.properties or "") ~= "" and (st.properties .. ", ") or "") .. extra end
-      local id, why = inv.add_catalog_item({ name = boon.name, weight = base.weight, cost = base.cost, kind = boon.kind, stats = st },
+      if boon.props ~= "" then extra[#extra + 1] = boon.props end
+      if #extra > 0 then st.properties = ((st.properties or "") ~= "" and (st.properties .. ", ") or "") .. table.concat(extra, ", ") end
+      local id, why = inv.add_catalog_item({ name = boon.name, weight = base.weight, cost = base.cost, kind = base.kind, stats = st },
         "magic item: " .. boon.name)
       if not id then report(false, why); return end
       if boon.give ~= "" and hero_id[boon.give] then
         report(inv.add(inv.key_of_type(hero_id[boon.give]), { item = id, group = "gear" }))
       end
       dm.status("added " .. boon.name .. (boon.give ~= "" and (" to " .. boon.give .. "'s gear") or " to the item catalog"), "success")
-      boon = { kind = boon.kind, base = "", name = "", bonus = 1, props = "", give = "" }
+      boon = new_boon(boon.kind)
       draw_magic()
     end }
   p.set(items)

@@ -12021,6 +12021,64 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             Check(flame.Value is not null && flame.Value["kind"]!.ToString() == "weapon" && Dn(flame.Value["stats"]!["atk"]) == 2 && flame.Value["stats"]!["damage"]!.ToString() == "1d8"
                 && flame.Value["stats"]!["properties"]!.ToString().EndsWith("sheds light") && flameHeld?["item"]?.ToString() == flame.Key && flameHeld["group"]!.ToString() == "gear",
                 $"magic item: a new weapon from the Longsword, +2 to hit and damage, in Mira's gear ({flame.Value?.ToJsonString()} / {flameHeld?.ToJsonString()})");
+            {
+                // magic made from anything: weapons keep their atk bonus; armour and items have only what they set or add while equipped
+                Mag().First(n => n.Kind == "choice" && n.Label == "a magic").OnChange!("armour");
+                Check(!Mag().Any(n => n.Kind == "number" && (n.Label ?? "").Contains("bonus")) && Mag().Any(n => n.Label == "add effect"),
+                    "magic: armour has no AC bonus box, only what it sets or adds");
+                Mag().First(n => n.Kind == "choice" && n.Label == "a magic").OnChange!("item");
+                var itemBases = Mag().First(n => n.Label == "made from").Options;
+                Check(itemBases.Count > 0 && !itemBases.Contains("Longsword") && !itemBases.Contains("Chainmail"), $"magic: an item is made from anything not a weapon or armour ({string.Join(", ", itemBases.Take(4))})");
+                Mag().First(n => n.Label == "made from").OnChange!(itemBases[0]);
+                Mag().First(n => n.Kind == "textbox" && n.Label == "name").OnChange!("Gloves of Dexterity");
+                Check(!Mag().First(n => n.Label == "add it").Enabled, "magic: an item with no magic yet can not be added");
+                void Effect(string it, string to, double v)
+                {
+                    Mag().First(n => n.Kind == "choice" && n.Options.Contains("adds") && n.Options.Contains("sets")).OnChange!(it);
+                    Mag().First(n => n.Kind == "choice" && n.Label == (it == "sets" ? "sets" : "adds to")).OnChange!(to);
+                    Mag().First(n => n.Kind == "number" && n.Label == (it == "sets" ? "to" : "adds")).OnChange!(v);
+                    Mag().First(n => n.Label == "add effect").OnClick!();
+                }
+                Effect("sets", "DEX", 18);
+                Effect("adds", "AC", 1);
+                Effect("adds", "Melee", 2);
+                Effect("sets", "CON", 3);
+                List<string> Fx() => Mag().First(n => n.Kind == "list" && (n.Empty ?? "").StartsWith("nothing yet")).Items.Select(x => x.Text ?? "").ToList();
+                Mag().First(n => n.Kind == "list" && (n.Empty ?? "").StartsWith("nothing yet")).Items.First(x => x.Text == "+2 Melee").Right[0].OnClick!();
+                Check(Fx().SequenceEqual(new[] { "sets DEX to 18", "+1 AC", "sets CON to 3" }) && Mag().First(n => n.Label == "add it").Enabled,
+                    $"magic: several effects, listed, each removable ({string.Join(", ", Fx())})");
+                Mag().First(n => n.Label == "give to").OnChange!("Mira");
+                Mag().First(n => n.Label == "add it").OnClick!();
+                RaiseAll();
+                var gloves = hi.Campaign["catalog"]!.AsObject().First(kv => kv.Value!["name"]!.ToString() == "Gloves of Dexterity");
+                var gst = gloves.Value!["stats"]!;
+                var glovesHeld = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().First(x => x!["item"]?.ToString() == gloves.Key)!;
+                Check(gst["sets"]!.ToJsonString() == "[{\"to\":\"DEX\",\"value\":18},{\"to\":\"CON\",\"value\":3}]" && gst["adds"]!.ToJsonString() == "[{\"to\":\"AC\",\"add\":1}]"
+                    && gloves.Value["kind"]!.ToString() != "weapon" && gst["properties"]!.ToString().Contains("sets DEX to 18") && glovesHeld["group"]!.ToString() == "gear"
+                    && Fx().Count == 0,
+                    $"magic: the item keeps its effects in the catalog and goes to Mira's gear ({gloves.Value.ToJsonString()})");
+                All(hb.PawnSection!.Build(mira)).First(n => n.Label == "open sheet").OnClick!();
+                string dex0 = SheetCell("DEX").Sub!, ac0 = SheetCell("AC").Text!, con0 = SheetCell("CON").Sub!;
+                glovesHeld["group"] = "equipped";
+                RaiseAll();
+                string dex1 = SheetCell("DEX").Sub!, ac1 = SheetCell("AC").Text!;
+                SheetCell("DEX").OnClick!();
+                var dexMath = Texts(hb.Panels["sheet"].Footer!);
+                SheetCell("AC").OnClick!();
+                var acMath = Texts(hb.Panels["sheet"].Footer!);
+                SheetCell("AC").OnClick!();
+                Check(dex0 == "14" && dex1 == "18" && int.Parse(ac1) > int.Parse(ac0) && dexMath.Any(x => x.StartsWith("Gloves of Dexterity sets 18 (higher than 14)"))
+                    && acMath.Contains("Gloves of Dexterity (equipped)"),
+                    $"magic: equipped, it sets DEX to 18 and adds 1 AC, named in the math (DEX {dex0} -> {dex1}, AC {ac0} -> {ac1}; {string.Join(" / ", dexMath)} || {string.Join(" / ", acMath)})");
+                Check(SheetCell("CON").Sub == con0, $"magic: a set lower than the score leaves the score ({SheetCell("CON").Sub})");
+                glovesHeld["group"] = "gear";
+                RaiseAll();
+                Check(SheetCell("AC").Text == ac0 && SheetCell("DEX").Sub == dex0, "magic: not equipped, it does nothing");
+                var miraItems = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray();
+                miraItems.Remove(miraItems.First(x => x!["item"]?.ToString() == gloves.Key));
+                hi.Campaign["catalog"]!.AsObject().Remove(gloves.Key);
+                RaiseAll();
+            }
             // an older campaign's catalog (by name) gets ids
             var keepCat = hi.Campaign["catalog"]!.DeepClone();
             hi.Campaign["catalog"] = JsonNode.Parse("{\"Old Thing\":{\"weight\":3}}");
