@@ -894,20 +894,121 @@ local function skills_part(type_id, c, n)
 end
 
 -- spells as cells: the name, the DC under it; a color and icon of the
--- player's own; a lost one is gray (user)
+-- player's own (the icon in the bottom right); a lost one is gray (user).
+-- a sort and filters are only a view, kept while the app runs, one per
+-- character, cleared by the x; the grey "edit" shows the saved order and
+-- lets the cells drag into a new one, saved (user, Dec 14)
+local spell_view = {} -- type id -> { sort = "name" | "DC" | "color", color, icon }
+local spell_editing = nil -- the type id whose spells are being reordered
+local SORTS = { "name", "DC", "color" }
+
 local function spells_part(type_id, c, n)
   local can = editable(type_id)
+  local editing = can and spell_editing == type_id
+  if not editing and spell_editing == type_id then spell_editing = nil end
+  local view = spell_view[type_id] or {}
   local items = { sheet_section("spells", "spells", "casting mod " .. signed(n.casting)) }
-  local cells = {}
+  local function redraw() draw_sheet(type_id) end
+  local function set_view(k, v)
+    view[k] = v
+    spell_view[type_id] = view
+    redraw()
+  end
+  -- the colors and icons these spells have: the filters offer only those
+  local has_color, has_icon = {}, {}
   for _, sp in ipairs(n.spells) do
+    local raw = (c.spells or {})[sp.index] or {}
+    if raw.color and spell_hex(raw.color) then has_color[raw.color] = true end
+    if raw.icon then has_icon[raw.icon] = true end
+  end
+  if #n.spells > 1 and not editing then
+    local filtered = view.sort or view.color or view.icon
+    local row = { kind = "row",
+      { kind = "choice", label = "sort", options = SORTS, value = view.sort or "", tip = "only how they show here; edit changes the order for good",
+        on_change = function(v) set_view("sort", view.sort ~= v and v or nil) end } }
+    if filtered then
+      row[#row + 1] = { kind = "button", label = "✕", style = "quiet", tip = "clear the sort and filters",
+        on_click = function() spell_view[type_id] = nil; redraw() end }
+    end
+    if can then
+      row[#row + 1] = { kind = "button", label = "edit", style = "quiet", tip = "drag the spells into a new order (saved)",
+        on_click = function() spell_editing = type_id; spell_view[type_id] = nil; redraw() end }
+    end
+    items[#items + 1] = row
+    local colors = {}
+    for _, x in ipairs(SPELL_COLORS) do if has_color[x[1]] then colors[#colors + 1] = x[1] end end
+    if #colors > 0 then
+      table.insert(colors, 1, "all")
+      items[#items + 1] = { kind = "choice", label = "color filter", options = colors, value = view.color or "all",
+        on_change = function(v) set_view("color", v ~= "all" and v or nil) end }
+    end
+    local icons = {}
+    for _, x in ipairs(SPELL_ICONS) do if has_icon[x] then icons[#icons + 1] = x end end
+    if #icons > 0 then
+      table.insert(icons, 1, "all")
+      items[#items + 1] = { kind = "choice", label = "icon filter", options = icons, value = view.icon or "all",
+        on_change = function(v) set_view("icon", v ~= "all" and v or nil) end }
+    end
+  elseif editing then
+    items[#items + 1] = { kind = "row",
+      { kind = "text", text = "drag a spell onto another to move it there", style = "muted" },
+      { kind = "button", label = "done", style = "quiet", on_click = function() spell_editing = nil; redraw() end } }
+  end
+  -- the cells: the saved order, or the view's
+  local shown = {}
+  for _, sp in ipairs(n.spells) do
+    local raw = (c.spells or {})[sp.index] or {}
+    if editing or ((not view.color or raw.color == view.color) and (not view.icon or raw.icon == view.icon)) then
+      shown[#shown + 1] = { sp = sp, color = raw.color, icon = raw.icon }
+    end
+  end
+  if not editing and view.sort then
+    local rank = {}
+    for k, x in ipairs(SPELL_COLORS) do rank[x[1]] = k end
+    table.sort(shown, function(a, b)
+      local ka, kb
+      if view.sort == "DC" then ka, kb = a.sp.dc or math.huge, b.sp.dc or math.huge
+      elseif view.sort == "color" then ka, kb = rank[a.color] or 99, rank[b.color] or 99
+      else ka, kb = 0, 0 end
+      if ka ~= kb then return ka < kb end
+      if a.sp.name:lower() ~= b.sp.name:lower() then return a.sp.name:lower() < b.sp.name:lower() end
+      return a.sp.index < b.sp.index
+    end)
+  end
+  local cells = {}
+  for _, x in ipairs(shown) do
+    local sp = x.sp
     local i = sp.index
+    local icon = (not sp.lost) and x.icon or nil
     cells[#cells + 1] = { text = sp.name, sub = (sp.dc and ("DC " .. sp.dc) or "no DC") .. (sp.lost and " · lost" or ""), dim = sp.lost,
-      fill = (not sp.lost) and spell_hex(sp.color) or nil, icon = (not sp.lost) and sp.icon or nil, tip = sp.name,
+      fill = (not sp.lost) and spell_hex(x.color) or nil, tip = sp.name,
+      style = icon and { icons = { { icon = icon, x = 0.86, y = 0.74, size = 12 } } } or nil,
       active = look and look.kind == "spell" and look.what == i, on_click = function() pick("spell", i); draw_sheet(type_id) end }
   end
-  if #cells > 0 then items[#items + 1] = { kind = "grid", columns = 3, items = cells }
+  local move = nil
+  if editing then
+    move = function(from, to)
+      if from == to then return end
+      local l = {}
+      for k, x in ipairs(c.spells or {}) do l[k] = { name = x.name, lost = x.lost, color = x.color, icon = x.icon } end
+      local moved = table.remove(l, from)
+      if not moved then return end
+      table.insert(l, to, moved)
+      -- the picked spell stays picked where it went
+      if look and look.kind == "spell" then
+        local w = look.what
+        if w == from then w = to
+        elseif from < w and w <= to then w = w - 1
+        elseif to <= w and w < from then w = w + 1 end
+        look.what = w
+      end
+      report(set(type_id, "spells", l))
+    end
+  end
+  if #cells > 0 then items[#items + 1] = { kind = "grid", columns = 3, items = cells, on_move = move }
+  elseif #n.spells > 0 then items[#items + 1] = { kind = "text", text = "no spell has that", style = "muted" }
   else items[#items + 1] = { kind = "text", text = "no spells", style = "muted" } end
-  if can then
+  if can and not editing then
     local spells = c.spells or {}
     items[#items + 1] = { kind = "textbox", placeholder = "add a spell", suggestions = SPELL_NAMES, value = "", on_change = function(v)
       v = v:match("^%s*(.-)%s*$")

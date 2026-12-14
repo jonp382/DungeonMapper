@@ -11406,14 +11406,72 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         RaiseAll();
         SheetAll().First(n => n.Kind == "choice" && n.Label == "icon").OnChange!("flame");
         RaiseAll();
-        Check(Spell().Fill == "#e05a50" && Spell().Icon == "flame" && Spell().Sub == "DC 11" && Texts(hb.Panels["sheet"].Footer!).Any(x => x.StartsWith("Light (from a ring) | DC 11")),
-            $"sheet: a spell is a cell with its DC, in its color and icon ({Spell().Fill} {Spell().Icon})");
+        Check(Spell().Fill == "#e05a50" && Spell().CellStyle?.Icons?[0].Icon == "flame" && Spell().CellStyle!.Icons![0].X > 0.8 && Spell().CellStyle!.Icons![0].Y > 0.6 && Spell().Sub == "DC 11" && Texts(hb.Panels["sheet"].Footer!).Any(x => x.StartsWith("Light (from a ring) | DC 11")),
+            $"sheet: a spell is a cell with its DC, in its color, its icon in the bottom right ({Spell().Fill} {Spell().CellStyle?.Icons?[0].Icon})");
         SheetAll().First(n => n.Kind == "toggle" && n.Label == "lost").OnChange!(true);
         RaiseAll();
-        Check(Spell().Fill is null && Spell().Icon is null && Spell().Dim && Spell().Sub == "DC 11 · lost" && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "red",
+        Check(Spell().Fill is null && Spell().CellStyle is null && Spell().Dim && Spell().Sub == "DC 11 · lost" && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "red",
             "sheet: a lost spell is gray, its color kept for later");
         SheetAll().First(n => n.Kind == "toggle" && n.Label == "lost").OnChange!(false);
         RaiseAll();
+        {
+            // spells: a sort and filters only change the view; edit reorders them for good
+            var keepSpells = hb.Campaign["characters"]!["mira"]!["spells"]!.DeepClone();
+            Check(!SheetAll().Any(n => n.Kind == "choice" && n.Label == "sort"), "spells: one spell has no sort");
+            foreach (var name in new[] { "Sleep", "Charm Person" })
+            {
+                SheetAll().First(n => n.Kind == "textbox" && n.Placeholder == "add a spell").OnChange!(name);
+                RaiseAll();
+            }
+            DungeonMapper.PluginSupport.UiNode SpellGrid() => All(hb.Panels["sheet"].Content).First(n => n.Kind == "grid" && n.Items.Any(c => c.Text == "Sleep"));
+            List<string> Names() => SpellGrid().Items.Select(c => c.Text ?? "").ToList();
+            SpellGrid().Items.First(c => c.Text == "Sleep").OnClick!();
+            SheetAll().First(n => n.Kind == "choice" && n.Label == "color" && n.Options.Contains("blue")).OnChange!("blue");
+            RaiseAll();
+            SpellGrid().Items.First(c => c.Text == "Sleep").OnClick!(); // closed again
+            var saved = new[] { "Light (from a ring)", "Sleep", "Charm Person" };
+            Check(Names().SequenceEqual(saved) && !SheetAll().Any(n => n.Label == "✕"), $"spells: the saved order ({string.Join(", ", Names())})");
+            DungeonMapper.PluginSupport.UiNode Choice(string label) => SheetAll().First(n => n.Kind == "choice" && n.Label == label);
+            int steps = hb.Steps.Count;
+            Choice("sort").OnChange!("name");
+            Check(Names().SequenceEqual(new[] { "Charm Person", "Light (from a ring)", "Sleep" }) && Choice("sort").StringValue == "name" && SheetAll().Any(n => n.Label == "✕")
+                && hb.Steps.Count == steps && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["name"]!.ToString() == "Light (from a ring)",
+                $"spells: sorted by name, only on the sheet ({string.Join(", ", Names())})");
+            Choice("sort").OnChange!("color");
+            Check(Names().SequenceEqual(new[] { "Light (from a ring)", "Sleep", "Charm Person" }), $"spells: sorted by color, the chips' order, none last ({string.Join(", ", Names())})");
+            Choice("sort").OnChange!("DC");
+            var dcs = SpellGrid().Items.Select(c => c.Sub!.StartsWith("DC ") ? int.Parse(c.Sub.Substring(3).Split(' ')[0]) : 999).ToList();
+            Check(dcs.Zip(dcs.Skip(1)).All(z => z.First <= z.Second), $"spells: sorted by DC ({string.Join(", ", SpellGrid().Items.Select(c => c.Sub))})");
+            Check(Choice("color filter").Options.SequenceEqual(new[] { "all", "red", "blue" }) && Choice("icon filter").Options.SequenceEqual(new[] { "all", "flame" }),
+                $"spells: the filters offer the colors and icons the spells have ({string.Join(",", Choice("color filter").Options)})");
+            Choice("color filter").OnChange!("blue");
+            Check(Names().SequenceEqual(new[] { "Sleep" }), $"spells: filtered by color ({string.Join(", ", Names())})");
+            Choice("icon filter").OnChange!("flame");
+            Check(!All(hb.Panels["sheet"].Content).Any(n => n.Kind == "grid" && n.Items.Any(c => c.Text == "Sleep" || c.Text == "Light (from a ring)"))
+                && All(hb.Panels["sheet"].Content).Any(n => n.Text == "no spell has that"), "spells: filters together; none left says so");
+            SheetAll().First(n => n.Label == "✕").OnClick!();
+            Check(Names().SequenceEqual(saved) && Choice("sort").StringValue == "" && !SheetAll().Any(n => n.Label == "✕"), "spells: the x clears the sort and the filters");
+            // the view is kept (for the session) when the sheet is drawn again
+            Choice("sort").OnChange!("name");
+            RaiseAll();
+            Check(Names()[0] == "Charm Person", "spells: the view stays while the app runs");
+            // edit: the saved order, no sort, cells drag
+            Check(SpellGrid().OnMove is null, "spells: cells do not drag outside edit");
+            SheetAll().First(n => n.Label == "edit").OnClick!();
+            Check(Names().SequenceEqual(saved) && SpellGrid().OnMove is not null && !SheetAll().Any(n => n.Kind == "choice" && n.Label == "sort")
+                && !SheetAll().Any(n => n.Placeholder == "add a spell") && SheetAll().Any(n => n.Label == "done"),
+                "spells: edit shows the saved order, with no sort or filters, and the cells drag");
+            SpellGrid().OnMove!(1, 3);
+            RaiseAll();
+            var nowSaved = hb.Campaign["characters"]!["mira"]!["spells"]!.AsArray().Select(x => x!["name"]!.ToString()).ToList();
+            Check(nowSaved.SequenceEqual(new[] { "Sleep", "Charm Person", "Light (from a ring)" }) && Names().SequenceEqual(nowSaved) && hb.Steps.Last() == "Mira's spells"
+                && hb.Campaign["characters"]!["mira"]!["spells"]![1]!["color"] is null && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "blue",
+                $"spells: a drag saves the new order, as one step ({string.Join(", ", nowSaved)})");
+            SheetAll().First(n => n.Label == "done").OnClick!();
+            Check(SpellGrid().OnMove is null && Choice("sort").StringValue == "" && SheetAll().Any(n => n.Placeholder == "add a spell"), "spells: done leaves edit; the sort stays cleared");
+            hb.Campaign["characters"]!["mira"]!["spells"] = keepSpells;
+            RaiseAll();
+        }
 
         // equipment: the shield taken off
         var he = hosts["equipment"];
