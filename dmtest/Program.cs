@@ -12439,6 +12439,25 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         end
         draw()
         dm.bar.button { id = "b", label = "redraw", on_click = function() draw(); p.show() end }
+        -- a footer that comes and goes with a pick (a spell on the sheet)
+        local q = dm.panel { id = "q", title = "picks", width = 300 }
+        local qpick = nil
+        local function drawq()
+          local list = {}
+          for i = 1, 40 do
+            list[i] = { text = "pick " .. i, sub = "line two", active = qpick == i,
+              on_click = function() qpick = qpick ~= i and i or nil; drawq() end }
+          end
+          q.set { { kind = "list", items = list } }
+          if qpick then
+            local f = { { kind = "section", title = "picked " .. qpick } }
+            for k = 1, 8 do f[#f + 1] = { kind = "text", text = "detail " .. k } end
+            q.footer(f)
+          else q.footer(nil) end
+        end
+        dm.bar.button { id = "q", label = "picks", on_click = function()
+          if q.shown() then q.hide(); p.show() else p.hide(); drawq(); q.show() end
+        end }
         local toasts = 0
         dm.bar.button { id = "t", label = "toast", on_click = function() toasts = toasts + 1; dm.toast { text = "toast " .. toasts, color = "#f2c94c" } end }
         """);
@@ -12485,6 +12504,53 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             var footSv2 = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.ScrollViewer>().First(x => x.Tag as string == "addon-panel-footer");
             Check(footSv2 != footSv && footSv2.Extent.Height > footSv2.Viewport.Height && Math.Abs(footSv2.Offset.Y - 60) < 1,
                 $"addon panels: redrawn, the footer stays where it was scrolled to ({footSv2.Offset.Y:0})");
+        }
+        {
+            // a footer that comes with a pick takes its room from the content: the panel keeps its height,
+            // the picked row is scrolled above the footer, and un-picking leaves the scroll where it was
+            var picksBtn = bar.Children.OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "picks");
+            picksBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Pump();
+            Avalonia.Controls.Border QFrame() => panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pnl-q");
+            Avalonia.Controls.ScrollViewer QSv() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(QFrame()).OfType<Avalonia.Controls.ScrollViewer>().First(x => x.Tag as string == "addon-panel-scroll");
+            Avalonia.Controls.Border QRow(int i) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(QFrame()).OfType<Avalonia.Controls.Border>()
+                .First(b => b.Classes.Contains("row") && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(b).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "pick " + i));
+            double RowBottom(int i) => QRow(i).TranslatePoint(new Avalonia.Point(0, QRow(i).Bounds.Height), w)!.Value.Y;
+            double SvBottom() => QSv().TranslatePoint(new Avalonia.Point(0, QSv().Bounds.Height), w)!.Value.Y;
+            Pump();
+            double h0 = QFrame().Bounds.Height;
+            // scrolled so row 20 is the last one showing
+            QSv().Offset = new Avalonia.Vector(0, QSv().Offset.Y + RowBottom(20) - SvBottom());
+            Pump();
+            double off0 = QSv().Offset.Y;
+            void ClickRow(int i)
+            {
+                var at = QRow(i).TranslatePoint(new Avalonia.Point(20, QRow(i).Bounds.Height / 2), w)!.Value;
+                Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, at, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+                Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, at, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.None);
+                Pump();
+                Pump();
+            }
+            ClickRow(20);
+            var qfoot = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(QFrame()).OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault(x => x.Tag as string == "addon-panel-footer");
+            double h1 = QFrame().Bounds.Height, rb = RowBottom(20), sb = SvBottom();
+            Check(qfoot is not null && Math.Abs(h1 - h0) < 1 && rb <= sb + 0.5 && QRow(20).Classes.Contains("picked"),
+                $"addon panels: a footer that comes with a pick keeps the panel's height, the pick scrolled above it (height {h0:0} -> {h1:0}, row bottom {rb:0}, content bottom {sb:0})");
+            double off1 = QSv().Offset.Y;
+            ClickRow(20);
+            bool footGone = !Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(QFrame()).OfType<Avalonia.Controls.ScrollViewer>().Any(x => x.Tag as string == "addon-panel-footer");
+            Check(footGone && Math.Abs(QFrame().Bounds.Height - h0) < 1 && Math.Abs(QSv().Offset.Y - off1) < 1 && off1 > off0,
+                $"addon panels: un-picked, the footer goes, the height and scroll stay (height {QFrame().Bounds.Height:0}, scroll {off0:0} -> {off1:0} -> {QSv().Offset.Y:0})");
+            // scrolling away from a pick, then a redraw, does not jump back to it
+            ClickRow(20);
+            QSv().Offset = new Avalonia.Vector(0, 0);
+            Pump();
+            ClickRow(2);
+            ClickRow(2);
+            ClickRow(2);
+            Check(QSv().Offset.Y < 1, $"addon panels: an old pick is not scrolled back to ({QSv().Offset.Y:0})");
+            picksBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Click();
         }
         {
             // the header: under the title, over the scrolling content, still there however far it is scrolled
@@ -12596,8 +12662,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         t.GetMethod("ResizeAddonPanel", flags)!.Invoke(w, new object[] { panelObj, 500.0, 250.0 });
         Click();
         Pump();
-        Check(grip is not null && Math.Abs(Frame().Bounds.Width - 500) < 1 && Math.Abs(Sv().Bounds.Height - 250) < 1,
-            $"addon panels: a corner resizes it, and it keeps that size when redrawn ({Frame().Bounds.Width:0} x {Sv().Bounds.Height:0})");
+        var bodyBox = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.DockPanel>().First(x => x.Tag as string == "addon-panel-body");
+        Check(grip is not null && Math.Abs(Frame().Bounds.Width - 500) < 1 && Math.Abs(bodyBox.Bounds.Height - 250) < 1 && Sv().Bounds.Height >= 124,
+            $"addon panels: a corner resizes it (the content and footer together), and it keeps that size when redrawn; the footer takes half at most ({Frame().Bounds.Width:0} x {bodyBox.Bounds.Height:0}, content {Sv().Bounds.Height:0})");
         {
             // toasts (dm.toast): stacked, newest nearest the edge, at most 8, an ✕ each, where settings > plugins says
             var toastBtn = bar.Children.OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "toast");

@@ -55,6 +55,9 @@ public partial class MainWindow
         /// footer does not send it back to the top (user)
         public double FooterScrollY;
         public string? FooterKey;
+        /// what was picked (active) in the content when last drawn: a newly
+        /// picked one is scrolled into view, above the footer (user)
+        public string? PickedKey;
         public double? UserWidth, UserHeight;
     }
 
@@ -392,6 +395,13 @@ public partial class MainWindow
             DockPanel.SetDock(hwrap, Dock.Top);
             dock.Children.Add(hwrap);
         }
+        // the content and the footer share one height (user, Dec 14): a footer
+        // takes its room from the content, so the panel does not grow or
+        // shrink as one comes and goes. a short panel still fits what it has
+        var bodyDock = new DockPanel { Tag = "addon-panel-body" };
+        if (panel.UserHeight is { } uh) bodyDock.Height = uh;
+        else bodyDock.MaxHeight = Math.Max(160, Canvas.Bounds.Height * 0.7);
+        if (!panel.Folded) dock.Children.Add(bodyDock);
         if (!panel.Folded)
         {
             var body = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 14, 10) };
@@ -399,16 +409,20 @@ public partial class MainWindow
             var sv = new ScrollViewer
             {
                 Content = body,
-                MaxHeight = Math.Max(160, Canvas.Bounds.Height * (panel.Spec.Footer is { Count: > 0 } ? 0.4 : 0.7)),
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 AllowAutoHide = false, // a scroll bar that stays (user)
                 Tag = "addon-panel-scroll",
             };
-            if (panel.UserHeight is { } uh) { sv.Height = uh; sv.MaxHeight = double.PositiveInfinity; }
-            // back to where it was once laid out, then follow the user's scrolling
+            // back to where it was once laid out, then follow the user's scrolling;
+            // a newly picked row or cell is brought into view (not one picked
+            // before: scrolling away from it stays where it is)
+            var picked = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(body).OfType<Control>().FirstOrDefault(c => c.Classes.Contains("picked"));
+            string? pickedKey = picked is null ? null : string.Join("|", Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(picked).OfType<TextBlock>().Select(t => t.Text));
+            bool newPick = picked is not null && pickedKey != panel.PickedKey;
+            panel.PickedKey = pickedKey;
             double keep = panel.ScrollY;
-            bool restoring = keep > 0;
+            bool restoring = keep > 0 || newPick;
             sv.ScrollChanged += (_, _) => { if (!restoring) panel.ScrollY = sv.Offset.Y; };
             if (restoring)
             {
@@ -416,13 +430,21 @@ public partial class MainWindow
                 {
                     if (sv.Extent.Height <= 0) return;
                     sv.LayoutUpdated -= Restore;
-                    sv.Offset = new Vector(0, Math.Min(keep, Math.Max(0, sv.Extent.Height - sv.Viewport.Height)));
+                    double max = Math.Max(0, sv.Extent.Height - sv.Viewport.Height);
+                    double y = Math.Min(keep, max);
+                    if (newPick && picked!.TranslatePoint(new Point(0, 0), body) is { } at)
+                    {
+                        double top = at.Y - 4, bottom = at.Y + picked.Bounds.Height + 4;
+                        if (bottom > y + sv.Viewport.Height) y = Math.Min(max, bottom - sv.Viewport.Height);
+                        if (top < y) y = Math.Max(0, top);
+                    }
+                    sv.Offset = new Vector(0, y);
                     restoring = false;
                     panel.ScrollY = sv.Offset.Y;
                 }
                 sv.LayoutUpdated += Restore;
             }
-            dock.Children.Add(sv);
+            bodyDock.Children.Add(sv);
         }
         // the footer: pinned under the content, scrolling on its own when long
         if (!panel.Folded && panel.Spec.Footer is { Count: > 0 } foot)
@@ -431,7 +453,8 @@ public partial class MainWindow
             RenderAddonNodes(p, foot, fbody);
             var fsv = new ScrollViewer
             {
-                Content = fbody, MaxHeight = Math.Max(120, Canvas.Bounds.Height * 0.4), Tag = "addon-panel-footer",
+                // at most half the shared height: the content always keeps some
+                Content = fbody, MaxHeight = Math.Max(60, (panel.UserHeight ?? Math.Max(160, Canvas.Bounds.Height * 0.7)) * 0.5), Tag = "addon-panel-footer",
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, AllowAutoHide = false,
             };
@@ -459,8 +482,7 @@ public partial class MainWindow
             fwrap.Children.Add(fsv);
             DockPanel.SetDock(fwrap, Dock.Bottom);
             // docked before the content, so the content takes what is left
-            int at = dock.Children.OfType<ScrollViewer>().FirstOrDefault() is { } content ? dock.Children.IndexOf(content) : dock.Children.Count;
-            dock.Children.Insert(at, fwrap);
+            bodyDock.Children.Insert(0, fwrap);
         }
         // a corner to drag the panel bigger or smaller
         var grip = new Border
@@ -475,8 +497,7 @@ public partial class MainWindow
         grip.PointerPressed += (_, e) =>
         {
             gripFrom = e.GetPosition(this);
-            var sv = dock.Children.OfType<ScrollViewer>().FirstOrDefault();
-            gripStart = new Size(panel.Frame.Bounds.Width, sv?.Bounds.Height ?? 200);
+            gripStart = new Size(panel.Frame.Bounds.Width, bodyDock.Bounds.Height > 0 ? bodyDock.Bounds.Height : 200);
             e.Pointer.Capture(grip);
             e.Handled = true;
         };
@@ -485,7 +506,8 @@ public partial class MainWindow
             if (gripFrom is not { } f) return;
             var now = e.GetPosition(this);
             ResizeAddonPanel(panel, gripStart.Width + now.X - f.X, gripStart.Height + now.Y - f.Y);
-            if (dock.Children.OfType<ScrollViewer>().FirstOrDefault() is { } sv) { sv.Height = panel.UserHeight!.Value; sv.MaxHeight = double.PositiveInfinity; }
+            bodyDock.Height = panel.UserHeight!.Value;
+            bodyDock.MaxHeight = double.PositiveInfinity;
             panel.Frame.Width = panel.UserWidth!.Value;
         };
         grip.PointerReleased += (_, e) => { gripFrom = null; e.Pointer.Capture(null); };
@@ -863,7 +885,7 @@ public partial class MainWindow
         // a second line or controls need more than the compact row's height
         // (user: the lines ran into the next item's)
         if (!string.IsNullOrEmpty(it.Sub) || it.Parts.Count > 0 || right is not null) { row.Height = double.NaN; row.MinHeight = 26; row.Padding = new Thickness(4, 3); }
-        if (it.Active) row.Classes.Add("selected");
+        if (it.Active) { row.Classes.Add("selected"); row.Classes.Add("picked"); }
         if (it.Dim) row.Opacity = 0.55;
         if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(row, it.Tip);
         else if (pawn is not null && it.OnClick is null) ToolTip.SetTip(row, "click to find it on the map");
@@ -1133,7 +1155,7 @@ public partial class MainWindow
         sp.Children.Add(new TextBlock { Text = it.Text, Classes = { "body" }, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center });
         if (!string.IsNullOrEmpty(it.Sub)) sp.Children.Add(new TextBlock { Text = it.Sub, Classes = { "muted" }, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center });
         var card = new Border { Child = sp, Classes = { "row" }, Padding = new Thickness(4), Background = Brushes.Transparent, Tag = "portrait" };
-        if (it.Active) card.Classes.Add("selected");
+        if (it.Active) { card.Classes.Add("selected"); card.Classes.Add("picked"); }
         if (it.Dim) card.Opacity = 0.5;
         ToolTip.SetTip(card, !string.IsNullOrWhiteSpace(it.Tip) ? it.Tip : pawn is not null ? $"{it.Text}: click to find it on the map" : it.Text);
         if (it.OnClick is not null || pawn is not null)

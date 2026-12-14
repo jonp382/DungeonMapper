@@ -98,6 +98,7 @@ public partial class MainWindow
         }
         if (it.Dim) box.Opacity = 0.5;
         if (!string.IsNullOrWhiteSpace(it.Tip)) ToolTip.SetTip(box, it.Tip);
+        if (it.Active) box.Classes.Add("picked"); // a newly picked cell is scrolled into view
         return box;
     }
 
