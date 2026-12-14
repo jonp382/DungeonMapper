@@ -11476,6 +11476,16 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"sell loot: clicking loot pins who holds it, its worth and weight ({string.Join(" / ", bankFoot)})");
         Grids()[0].Items[0].OnClick!();
         Check(hb.Panels["bank"].Footer is null && !Grids()[0].Items[0].Active, "sell loot: clicking it again takes the details away");
+        {
+            // several of one loot: the total big, "each x how many" under it (user: 250x4, not x4 under 1000)
+            var idol = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().First(x => x!["name"]!.ToString() == "Silver idol")!;
+            idol["qty"] = 4;
+            RaiseAll();
+            var four = Grids()[0].Items[0];
+            Check(four.Text == "480 gp" && four.Sub == "120x4", $"sell loot: 4 idols of 120 gp show 480 gp with 120x4 under it ({four.Text} / {four.Sub})");
+            idol["qty"] = 1;
+            RaiseAll();
+        }
         void BankNum(string label, double v) { All(hb.Panels["bank"].Content).First(n => n.Kind == "number" && n.Label == label).OnChange!(v); RaiseAll(); }
         BankNum("player shares", 1);
         Check(Grids()[1].Items.Single().Tip == "share 0.5 · +40 xp", "sell loot: the player shares are the DM's setting (1 player: the follower takes a third)");

@@ -1215,7 +1215,8 @@ local function draw_bank()
   table.sort(found, function(x, y) if x.cost ~= y.cost then return x.cost > y.cost end return x.name < y.name end)
   local cells = {}
   for _, f in ipairs(found) do
-    cells[#cells + 1] = { text = fmt(f.cost) .. " gp", sub = f.qty ~= 1 and ("x" .. fmt(f.qty)) or nil, tip = f.name .. " (" .. f.who .. ")",
+    -- the total big, what one is worth times how many under it (user: "250x4", not "x4" under 1000)
+    cells[#cells + 1] = { text = fmt(f.cost) .. " gp", sub = f.qty ~= 1 and (fmt(f.each_cost) .. "x" .. fmt(f.qty)) or nil, tip = f.name .. " (" .. f.who .. ")",
       active = bank_pick and bank_pick.kind == "loot" and bank_pick.key == f.key,
       on_click = function() bank_pick = pick_toggle(bank_pick, "loot", f.key); draw_bank() end }
   end
