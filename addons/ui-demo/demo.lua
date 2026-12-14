@@ -35,6 +35,17 @@ dm.on("player_action", function(player, action, data)
   return true
 end)
 
+-- styled grid cells (CellStyle in addons/README.md): each cell says its own
+-- look; drag one onto another to reorder them (on_move)
+local styled = {
+  { text = "corner", sub = "pay day", style = { corners = { bottom_right = "#f2c94c" } } },
+  { text = "icons", sub = "anywhere", style = { icons = { { icon = "star", x = 0.85, y = 0.8, color = "#f2c94c" }, { icon = "skull", x = 0.15, y = 0.8, size = 10 } } } },
+  { text = "lost", sub = "struck out", style = { fill = "#80808040", shapes = { { kind = "line", x1 = 0.08, y1 = 0.35, x2 = 0.92, y2 = 0.35, color = "#e05a50", width = 2, over = true } } } },
+  { text = "dashed", sub = "hover me", style = { border = { color = "#8fd3ff", width = 2, dash = "dashed" }, hover = { fill = "#5ca9f2a0", corners = { top_left = "#ffffff" } } } },
+  { text = "shapes", sub = "a bar", style = { shapes = { { kind = "rect", x = 0, y = 0.9, w = 0.6, h = 0.1, color = "#62c66e" }, { kind = "circle", x = 0.78, y = 0.12, w = 0.14, h = 0.3, color = "#e8934a", filled = false, width = 2 } } } },
+  { text = "center", sub = "aligned", style = { text_align = "center", fill = "#a98af2" } },
+}
+
 function draw()
   local items = {}
   for i, p in ipairs(dm.map.pawns()) do
@@ -60,6 +71,13 @@ function draw()
       on_change = function(v) choice = v; draw() end },
     { kind = "textbox", label = "a text", placeholder = "type, then enter",
       on_change = function(t) dm.status("typed: " .. t) end },
+    { kind = "section", title = "styled cells", description = "each cell's look is its own; drag one onto another to reorder" },
+    { kind = "grid", columns = 3, cell_style = { selected_border = { color = "#f2c94c", width = 2 } }, items = styled,
+      on_move = function(from, to)
+        local cell = table.remove(styled, from)
+        table.insert(styled, to, cell)
+        draw()
+      end },
     { kind = "divider" },
     { kind = "section", title = "players to the DM", description = "a player's wave goes to the DM's copy of this addon, which keeps it in the map" },
     { kind = "row",
