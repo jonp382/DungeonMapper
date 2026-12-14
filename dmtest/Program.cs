@@ -11248,7 +11248,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var o = new List<string>();
         foreach (var n in All(ns))
         {
-            if (n.Kind == "item" && n.Sub is "AC" or "melee" or "ranged" or "speed" or "damage") o.Add(n.Sub + " " + n.Text);
+            if (n.Kind == "item" && n.Sub is "AC" or "melee" or "ranged" or "speed" or "melee dmg" or "ranged dmg") o.Add(n.Sub + " " + n.Text);
             else if (n.Kind == "item" && n.Parts.Count == 2) o.Add($"{n.Text} | {n.Parts[0].Text} · {n.Parts[1].Text}" + (string.IsNullOrEmpty(n.Tip) ? "" : " · " + n.Tip));
             else if ((n.Text ?? "").StartsWith("carrying ")) o.Add("load " + n.Text![9..]);
             else if (System.Text.RegularExpressions.Regex.Match(n.Text ?? "", @"^level \d+ at (\d+) xp") is { Success: true } lm) o.Add($"next level at {lm.Groups[1].Value} xp");
@@ -11394,8 +11394,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         sheet = SheetLines(hb.Panels["sheet"].Content);
         Check(sheet.Any(x => x.StartsWith("Longsword | ") && x.Contains(" · 1d8+3 · Melee")) && sheet.Any(x => x.StartsWith("Shortbow | ") && x.Contains(" · 1d4+1 · 90'")),
             $"sheet: DMG adds to every weapon's damage ({string.Join(" / ", sheet.Where(x => x.StartsWith("Long") || x.StartsWith("Short")))})");
-        SheetCell("damage").OnClick!();
-        Check(Texts(hb.Panels["sheet"].Footer!).Contains("Blessed (all)"), $"sheet: damage's math names the bonus ({string.Join(" / ", Texts(hb.Panels["sheet"].Footer!))})");
+        SheetCell("melee dmg").OnClick!();
+        var melFoot = Texts(hb.Panels["sheet"].Footer!);
+        SheetCell("ranged dmg").OnClick!();
+        var rngFoot = Texts(hb.Panels["sheet"].Footer!);
+        Check(melFoot.Contains("Blessed (all)") && melFoot.Any(x => x.StartsWith("melee dmg +")) && rngFoot.Contains("Blessed (all)") && rngFoot.Any(x => x.StartsWith("ranged dmg +")),
+            $"sheet: melee and ranged damage are cells of their own, each with its math ({string.Join(" / ", melFoot)} || {string.Join(" / ", rngFoot)})");
+        SheetCell("ranged dmg").OnClick!();
         All(hb.Panels["sheet"].Content).Where(n => n.Kind == "list").SelectMany(n => n.Items).First(it => it.Text == "Blessed").OnClick!();
         SheetAll().First(n => n.Label == "remove it").OnClick!();
         RaiseAll();

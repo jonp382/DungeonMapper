@@ -746,12 +746,13 @@ local function math_of(c, n, what)
     add(l, bonus_parts(c, what == "melee" and "Melee" or "Ranged"))
     add(l, bonus_parts(c, "Attack"))
     return what .. " " .. signed(what == "melee" and n.melee or n.ranged), l, "a weapon's own attack bonus adds to it"
-  elseif what == "damage" then
+  elseif what == "melee dmg" or what == "ranged dmg" then
+    local melee = what == "melee dmg"
     local l = {}
     for _, x in ipairs(bonus_parts(c, "DMG")) do l[#l + 1] = { x[1] .. " (all)", x[2] } end
-    for _, x in ipairs(bonus_parts(c, "MEL DMG")) do l[#l + 1] = { x[1] .. " (melee)", x[2] } end
-    for _, x in ipairs(bonus_parts(c, "RNG DMG")) do l[#l + 1] = { x[1] .. " (ranged)", x[2] } end
-    return "damage: melee " .. signed(n.mel_dmg) .. ", ranged " .. signed(n.rng_dmg), l, "on top of the weapon's dice and its own bonus"
+    for _, x in ipairs(bonus_parts(c, melee and "MEL DMG" or "RNG DMG")) do l[#l + 1] = { x[1], x[2] } end
+    if #l == 0 then l[1] = { "no bonus", 0 } end
+    return what .. " " .. signed(melee and n.mel_dmg or n.rng_dmg), l, "on top of the weapon's dice and its own bonus"
   elseif what == "speed" then
     local l = { { "carrying " .. fmt(n.weight) .. " of " .. fmt(n.capacity) .. " lb", nil } }
     for _, st in ipairs(n.load_steps) do l[#l + 1] = { st[1] .. "' under " .. fmt(st[2]) .. " lb", nil } end
@@ -833,13 +834,14 @@ local function overview(type_id, c, n)
     return { text = text, sub = label, icon = icon, tip = tip or "click: how it adds up", active = look and look.kind == "math" and look.what == what,
       on_click = function() pick("math", what); draw_sheet(type_id) end }
   end
-  local dmg = n.mel_dmg == n.rng_dmg and signed(n.mel_dmg) or (signed(n.mel_dmg) .. "/" .. signed(n.rng_dmg))
-  items[#items + 1] = { kind = "grid", columns = 5, items = {
+  -- melee and ranged, each with its damage beside it (user: damage split)
+  items[#items + 1] = { kind = "grid", columns = 3, items = {
     cell("ac", tostring(n.ac), "AC", "shield"),
     cell("melee", signed(n.melee), "melee", "crosshair"),
-    cell("ranged", signed(n.ranged), "ranged", "crosshair"),
-    cell("damage", dmg, "damage", "sword", n.mel_dmg ~= n.rng_dmg and "melee/ranged damage bonus; click: how it adds up" or nil),
+    cell("melee dmg", signed(n.mel_dmg), "melee dmg", "sword"),
     cell("speed", n.speed .. "'", "speed"),
+    cell("ranged", signed(n.ranged), "ranged", "crosshair"),
+    cell("ranged dmg", signed(n.rng_dmg), "ranged dmg", "sword"),
   } }
   items[#items + 1] = { kind = "text", text = "carrying " .. fmt(n.weight) .. " / " .. fmt(n.capacity) .. " lb", style = "body" }
   local steps = {}
