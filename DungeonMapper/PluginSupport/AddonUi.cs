@@ -75,6 +75,11 @@ public sealed class UiNode
     /// a grid cell's look (its `style`), or a grid's look for all its cells
     /// (`cell_style`, under each cell's own)
     public CellStyle? CellStyle { get; init; }
+    /// a grid cell that is a checkbox: ticked or not (its click is on_click)
+    public bool? Check { get; init; }
+    /// a grid's column widths in pixels (the rest share what is left); a
+    /// grid with widths keeps to them instead of filling the panel
+    public List<double>? Widths { get; init; }
     /// a grid whose cells drag to reorder: (from, to), 1-based
     public Action<int, int>? OnMove { get; init; }
     public Action? OnClick { get; init; }

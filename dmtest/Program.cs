@@ -12460,6 +12460,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                   shapes = { { kind = "line", x1 = 0, y1 = 0.5, x2 = 1, y2 = 0.5, color = "#0000ff", width = 3, over = true } },
                   border = { color = "#00ff00", width = 2, dash = "dashed" }, hover = { fill = "#2050e0ff" } } },
               { text = "st2" }, { text = "st3" } } },
+            { kind = "grid", columns = 2, widths = { 60, 30 }, items = { { text = "STR" }, { check = false, tip = "tick", on_click = function() dm.status("ticked") end } } },
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           local foot = { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
             { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
@@ -12671,6 +12672,18 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             Pump();
             Check(clicked == "clicked st1" && faded && ring && StatusNow() == "moved 1 to 3" && sc1.Opacity == 1,
                 $"grid cell styles: a press is a click; a drag fades the cell, rings where it lands, and hands on_move from and to ({clicked} / {faded} {ring} / {StatusNow()})");
+        }
+        {
+            // a grid with widths keeps to them; a check cell is a checkbox whose click is the addon's
+            var gridCb = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.CheckBox>().First(x => x.Tag as string == "grid-check");
+            var gridCg = (Avalonia.Controls.Grid)gridCb.Parent!;
+            var strCellBox = gridCg.Children.OfType<Avalonia.Controls.Border>().First(b => b.Classes.Contains("grid-cell"));
+            bool widths = Math.Abs(strCellBox.Bounds.Width - 60) < 0.5 && Math.Abs(gridCg.Bounds.Width - 93) < 0.5;
+            gridCb.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Pump();
+            string st = ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text ?? "";
+            Check(widths && gridCb.IsChecked == false && st == "ticked",
+                $"addon panels: a grid's widths fix its columns; a check cell is a checkbox that calls the addon ({strCellBox.Bounds.Width:0} first, {gridCg.Bounds.Width:0} wide, {st})");
         }
         // floating text over a button, one at a time
         DungeonMapper.Views.MainWindow.AddonFloatMs = 120;

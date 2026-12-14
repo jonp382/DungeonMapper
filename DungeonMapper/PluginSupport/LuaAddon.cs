@@ -814,6 +814,7 @@ public sealed class LuaAddon
                     CellStyle = t["cell_style"].Type == LuaValueType.Nil ? null
                         : t["cell_style"].TryRead<LuaTable>(out var gs) ? CellStyleOf(gs, "cell_style") : throw new DataError("cell_style must be a table"),
                     OnMove = OptFunc(t, "on_move") is { } mv ? (a, b) => Call(mv, a, b) : null,
+                    Widths = GridWidths(t),
                 },
                 "list" => new UiNode
                 {
@@ -932,6 +933,20 @@ public sealed class LuaAddon
 
     private static string? Hex(string? c) => c is not null && System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$") ? c : null;
 
+    /// a grid's `widths`: a pixel width for each column from the first (8 to 400)
+    private static List<double>? GridWidths(LuaTable t)
+    {
+        if (t["widths"].Type == LuaValueType.Nil) return null;
+        if (!t["widths"].TryRead<LuaTable>(out var w)) throw new DataError("a grid's widths is a list of numbers");
+        var o = new List<double>();
+        for (int i = 1; i <= Math.Min(w.ArrayLength, 12); i++)
+        {
+            if (!w[i].TryRead<double>(out var d)) throw new DataError($"a grid's widths: {i} is not a number");
+            o.Add(Math.Clamp(d, 8, 400));
+        }
+        return o;
+    }
+
     private List<UiNode> Items(LuaTable list, string where, int depth)
     {
         var items = new List<UiNode>();
@@ -948,6 +963,8 @@ public sealed class LuaAddon
                 Right = t["right"].TryRead<LuaTable>(out var r) ? Nodes(r, $"{where}: list item {i}", depth + 1) : new List<UiNode>(),
                 // a grid cell's look (a list item ignores it)
                 CellStyle = t["style"].TryRead<LuaTable>(out var cs) ? CellStyleOf(cs, $"{where}: item {i}'s style") : null,
+                Check = t["check"].Type == LuaValueType.Nil ? null
+                    : t["check"].TryRead<bool>(out var ck) ? ck : throw new DataError($"{where}: item {i}'s check is true or false"),
             });
         }
         return items;

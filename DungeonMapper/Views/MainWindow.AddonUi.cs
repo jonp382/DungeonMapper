@@ -677,7 +677,10 @@ public partial class MainWindow
                 // equal columns; a cell is a box with its text, a line under, and
                 // a click. a cell with no text is an empty space (before the 1st)
                 var g = new Grid { ColumnSpacing = 3, RowSpacing = 3 };
-                for (int ci = 0; ci < n.Columns; ci++) g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                // widths: those columns fixed, the grid as wide as they make it
+                for (int ci = 0; ci < n.Columns; ci++)
+                    g.ColumnDefinitions.Add(new ColumnDefinition(n.Widths is { } ws && ci < ws.Count ? new GridLength(ws[ci]) : GridLength.Star));
+                if (n.Widths is { } wl && wl.Count >= n.Columns) g.HorizontalAlignment = HorizontalAlignment.Left;
                 int row = 0;
                 if (n.Options.Count > 0)
                 {
@@ -698,7 +701,16 @@ public partial class MainWindow
                     if (i % n.Columns == 0) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
                     var it = n.Items[i];
                     Control cell;
-                    if (string.IsNullOrEmpty(it.Text)) cell = new Border();
+                    if (it.Check is { } ticked)
+                    {
+                        // a checkbox: its click is the cell's
+                        var cb = new CheckBox { IsChecked = ticked, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Tag = "grid-check", MinWidth = 0 };
+                        if (!string.IsNullOrEmpty(it.Tip)) ToolTip.SetTip(cb, it.Tip);
+                        if (it.OnClick is { } tick) cb.Click += (_, _) => { AddonCall(p, tick); FocusCanvas(); };
+                        else cb.IsEnabled = false;
+                        cell = cb;
+                    }
+                    else if (string.IsNullOrEmpty(it.Text)) cell = new Border();
                     else
                     {
                         var box = BuildGridCell(p, n, it, () => dragging);
