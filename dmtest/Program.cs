@@ -6227,6 +6227,10 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(order[1].active && order[2].active && !order[0].active && dmCanvas.PawnMarks.Count == 2, "combat: same initiative and side share a turn (both goblins)");
         Click(StripButton(dmStrips, "next turn"));
         Check(dmCanvas.Document.Pawns[gob1.Cell].Statuses.Count == 0 && dmCanvas.FloatingTexts.Contains("fear wore off!"), "combat: the goblins' turn ends: fear wears off");
+        {
+            var toastTexts = dm.AddonToastStack.Children.Select(c => All<Avalonia.Controls.TextBlock>((Avalonia.Controls.Control)c).First(x => x.Tag as string == "toast-text").Text).ToList();
+            Check(toastTexts.SequenceEqual(new[] { "Gob: fear wore off" }), $"combat: a toast for the status that wore off, the floating text too ({string.Join(", ", toastTexts)})");
+        }
         Click(StripButton(dmStrips, "next turn"));
         var round = All<Avalonia.Controls.TextBlock>(dmStrips).First().Text;
         Check(round == "round 2" && Order(dmStrips)[0].active, $"combat: after the last turn a new round starts at the top ({round})");

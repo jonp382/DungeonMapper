@@ -206,6 +206,18 @@ local function start()
   dm.status("combat started: round 1")
 end
 
+-- a toast per status that wore off (user: one each; the floating text over
+-- the pawn stays). they stay until their ✕ unless the setting hides them
+local function worn_toasts(gone)
+  if #gone == 0 then return end
+  local names = {}
+  for _, p in ipairs(dm.map.pawns()) do names[p.id] = p.name end
+  local hide = dm.settings.get("worn_toast_hide") and 10 or nil
+  for _, g in ipairs(gone) do
+    dm.toast { text = (names[g.pawn] or "a pawn") .. ": " .. g.status .. " wore off", hide_after = hide }
+  end
+end
+
 -- the current turn ends: its pawns' statuses count down, the next group's
 -- turn begins (a new round after the last)
 local function next_turn(step)
@@ -218,12 +230,14 @@ local function next_turn(step)
   local nexti = i + 1
   local new_round = nexti > #groups
   if new_round then nexti = 1 end
-  local worn = 0
+  local worn, gone = 0, {}
   dm.map.edit(step or "next turn", function(e, map)
-    worn = #map.tick(ids(ending))
+    gone = map.tick(ids(ending))
+    worn = #gone
     if new_round then e.round = (e.round or 1) + 1 end
     e.current = groups[nexti].key
   end)
+  worn_toasts(gone)
   local who = groups[nexti].pawns[1].name
   dm.status((new_round and ("round " .. (d.round + 1) .. ": ") or "") .. who .. "'s turn"
     .. (worn > 0 and (" (" .. worn .. (worn == 1 and " status" or " statuses") .. " wore off)") or ""))
@@ -234,14 +248,16 @@ local function end_combat()
   if not d.active then return end
   local all = {}
   for _, p in ipairs(dm.map.pawns()) do all[#all + 1] = p.id end
-  local worn = 0
+  local worn, gone = 0, {}
   dm.map.edit("end combat", function(e, map)
-    worn = #map.clear_timed(all)
+    gone = map.clear_timed(all)
+    worn = #gone
     e.active = nil
     e.round = nil
     e.current = nil
     e.pawns = nil -- a new fight, new initiative
   end)
+  worn_toasts(gone)
   dm.status("combat ended" .. (worn > 0 and (": " .. worn .. (worn == 1 and " status" or " statuses") .. " wore off") or ""))
 end
 
@@ -464,6 +480,8 @@ dm.settings.category {
   { kind = "text", key = "next_key", label = "next turn key", hint = "a key name like N, Space or F5. empty for none", default = "" },
   { kind = "toggle", key = "glow", label = "current turn glow", hint = "a glow behind the pawns whose turn it is", default = true },
   { kind = "color", key = "glow_color", label = "glow color", default = "#ffb020" },
+  { kind = "section", label = "statuses" },
+  { kind = "toggle", key = "worn_toast_hide", label = "hide wore off toasts after 10 s", hint = "off: a toast for a status wearing off stays until its ✕", default = false },
   { kind = "section", label = "health" },
   { kind = "toggle", key = "health", label = "health on pawns", hint = "each pawn's hp on it during combat, green to red", default = true },
 }
