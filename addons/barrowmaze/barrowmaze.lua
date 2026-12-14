@@ -607,6 +607,62 @@ local function skill_line(s)
   return (add ~= "" and add or "a note") .. ((s.to or "") ~= "" and (" on " .. s.to) or "")
 end
 
+-- "+2 distributable stats": how many points, or nil
+local function distributable(text)
+  local k = tostring(text or ""):match("^%+(%d+) distributable stats?$")
+  return k and tonumber(k) or nil
+end
+
+-- the distributable stats picker (user, a drawing like Baldur's Gate's):
+-- a row per stat, a column per point, one tick in each column (both in one
+-- row: +2 to it); the score after them shown as they change. cols[k] is the
+-- stat key column k went to. score(key) is the score before them
+local function stat_picker(points, cols, score, on_change)
+  local headers = { "stat" }
+  for k = 1, points do headers[#headers + 1] = "+1" end
+  local cells = {}
+  for _, key in ipairs(STATS) do
+    local add = 0
+    for k = 1, points do if cols[k] == key then add = add + 1 end end
+    local before = score(key)
+    cells[#cells + 1] = { text = STAT_LABEL[key], sub = add > 0 and (before .. " → " .. (before + add)) or tostring(before),
+      color = add > 0 and "#f2c94c" or nil, tip = "before " .. before .. (add > 0 and (", after " .. (before + add)) or "") }
+    for k = 1, points do
+      local on = cols[k] == key
+      cells[#cells + 1] = { check = on, tip = on and "take this +1 off" or ("this +1 to " .. STAT_LABEL[key]),
+        on_click = function()
+          cols[k] = (cols[k] ~= key) and key or nil
+          on_change()
+        end }
+    end
+  end
+  local widths = { 90 }
+  for k = 1, points do widths[#widths + 1] = 40 end
+  local items = { { kind = "grid", columns = points + 1, headers = headers, items = cells, widths = widths } }
+  local left = 0
+  for k = 1, points do if not cols[k] then left = left + 1 end end
+  items[#items + 1] = { kind = "row",
+    { kind = "text", text = left == 0 and "all placed" or (left .. " left to place"), style = "muted" },
+    { kind = "button", label = "clear", style = "quiet", enabled = left < points, on_click = function()
+      for k = 1, points do cols[k] = nil end
+      on_change()
+    end } }
+  return items, left == 0
+end
+
+-- the points placed, as named bonuses: one per stat (+2 when both went there)
+local function picked_skills(name, points, cols)
+  local out, at = {}, {}
+  for k = 1, points do
+    local key = cols[k]
+    if key then
+      if at[key] then out[at[key]].add = out[at[key]].add + 1
+      else out[#out + 1] = { name = name, add = 1, to = STAT_LABEL[key] }; at[key] = #out end
+    end
+  end
+  return out
+end
+
 -- the picked skill's editor, pinned under the sheet: its name, then a bonus
 -- (a number to one of SKILL_TARGETS) or a note (what, and on what)
 -- adding a talent from the class's table: pick it, then which one if it is
@@ -618,7 +674,7 @@ local function talent_adder(type_id, c)
     items[#items + 1] = { kind = "text", text = "this class has no talent table: add a custom bonus", style = "muted" }
   else
     items[#items + 1] = { kind = "choice", style = "dropdown", label = "talent", options = list, value = adding.entry or "",
-      on_change = function(v) adding.entry = v; adding.option = nil; draw_sheet(type_id) end }
+      on_change = function(v) adding.entry = v; adding.option = nil; adding.cols = nil; draw_sheet(type_id) end }
   end
   local opts = adding.entry and or_options(adding.entry)
   if opts then
@@ -626,12 +682,22 @@ local function talent_adder(type_id, c)
       on_change = function(v) adding.option = v; draw_sheet(type_id) end }
   end
   local picked = opts and adding.option or (not opts and adding.entry) or nil
+  -- distributable stats: placed on the picker first
+  local points = distributable(picked)
+  local ready = picked ~= nil
+  if points then
+    adding.cols = adding.cols or {}
+    local picker
+    picker, ready = stat_picker(points, adding.cols, function(key) return stat(c, key) end, function() draw_sheet(type_id) end)
+    for _, x in ipairs(picker) do items[#items + 1] = x end
+  end
   items[#items + 1] = { kind = "row",
-    { kind = "button", label = "add it", style = "primary", enabled = picked ~= nil, tip = (not picked) and ("pick a talent" .. (opts and " and which one" or "")) or nil,
+    { kind = "button", label = "add it", style = "primary", enabled = ready,
+      tip = (not picked) and ("pick a talent" .. (opts and " and which one" or "")) or ((not ready) and "place every +1 first" or nil),
       on_click = function()
         local l = {}
         for _, x in ipairs(c.skills or {}) do l[#l + 1] = x end
-        for _, sk in ipairs(talent_skills(picked)) do l[#l + 1] = sk end
+        for _, sk in ipairs(points and picked_skills(picked, points, adding.cols) or talent_skills(picked)) do l[#l + 1] = sk end
         adding = nil
         report(set(type_id, "skills", l))
       end },

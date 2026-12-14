@@ -11357,6 +11357,53 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(lastSkill["to"]!.ToString() == "STR" && lastSkill["add"]!.ToString() == "2" && strBox.NumberValue == 10
             && SheetLines(hb.Panels["sheet"].Content).Contains("melee +2") && hb.Panels["sheet"].Footer is null,
             $"sheet: +2 STR adds to the score (typed 8, shown 10) and so to melee ({strBox.NumberValue} {lastSkill.ToJsonString()})");
+        {
+            // +2 distributable: a row per stat, a column per +1, one tick in each column; the score after them shown live
+            var keepSkills = hb.Campaign["characters"]!["mira"]!["skills"]!.DeepClone();
+            SheetAll().First(n => n.Label == "add a talent").OnClick!();
+            SheetAll().First(n => n.Kind == "choice" && n.Label == "talent").OnChange!("+2 distributable stat");
+            DungeonMapper.PluginSupport.UiNode Picker() => All(hb.Panels["sheet"].Footer!).First(n => n.Kind == "grid");
+            DungeonMapper.PluginSupport.UiNode Cell(int row, int col) => Picker().Items[row * 3 + col];
+            bool AddOn() => SheetAll().First(n => n.Label == "add it").Enabled;
+            string dex0 = Cell(1, 0).Sub!;
+            int dex = int.Parse(dex0);
+            Check(Picker().Columns == 3 && Picker().Options.SequenceEqual(new[] { "stat", "+1", "+1" }) && Picker().Items.Count == 18
+                && Cell(1, 0).Text == "DEX" && !AddOn() && SheetAll().Any(n => n.Text == "2 left to place") && !SheetAll().First(n => n.Label == "clear").Enabled,
+                $"distributable: six stats, two +1 columns, nothing placed yet ({string.Join(",", Picker().Options)}; {Picker().Items.Count} cells)");
+            Cell(1, 1).OnClick!();
+            Cell(1, 2).OnClick!();
+            Check(Cell(1, 0).Sub == $"{dex} → {dex + 2}" && Cell(1, 1).Check == true && Cell(1, 2).Check == true && AddOn() && SheetAll().Any(n => n.Text == "all placed"),
+                $"distributable: both columns on one stat is +2, shown live ({Cell(1, 0).Sub})");
+            Cell(2, 1).OnClick!();
+            Check(Cell(1, 0).Sub == $"{dex} → {dex + 1}" && Cell(2, 1).Check == true && Cell(1, 1).Check == false && Cell(2, 0).Sub!.Contains(" → "),
+                $"distributable: a column has one tick: ticking another row moves it ({Cell(1, 0).Sub} / {Cell(2, 0).Sub})");
+            Cell(2, 1).OnClick!();
+            Check(!AddOn() && SheetAll().Any(n => n.Text == "1 left to place"), "distributable: ticked again, it comes off; add waits for every +1");
+            SheetAll().First(n => n.Label == "clear").OnClick!();
+            Check(Picker().Items.Where(c => c.Check is not null).All(c => c.Check == false) && Picker().Items.Count(c => c.Check is not null) == 12 && Picker().Widths!.SequenceEqual(new[] { 90.0, 40, 40 }) && Cell(1, 0).Sub == dex0, "distributable: clear takes every tick off");
+            Cell(0, 1).OnClick!();
+            Cell(1, 2).OnClick!();
+            SheetAll().First(n => n.Label == "add it").OnClick!();
+            RaiseAll();
+            var distAdded = hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray().TakeLast(2).Select(x => x!.ToJsonString().Replace("\\u002B", "+")).ToList();
+            Check(distAdded.SequenceEqual(new[] { "{\"name\":\"+2 distributable stat\",\"add\":1,\"to\":\"STR\"}", "{\"name\":\"+2 distributable stat\",\"add\":1,\"to\":\"DEX\"}" })
+                && hb.Panels["sheet"].Footer is null,
+                $"distributable: saved as named bonuses, one per stat ({string.Join(" ", distAdded)})");
+            hb.Campaign["characters"]!["mira"]!["skills"] = keepSkills.DeepClone();
+            RaiseAll();
+            SheetAll().First(n => n.Label == "add a talent").OnClick!();
+            SheetAll().First(n => n.Kind == "choice" && n.Label == "talent").OnChange!("+2 distributable stat");
+            Cell(4, 1).OnClick!();
+            Cell(4, 2).OnClick!();
+            SheetAll().First(n => n.Label == "add it").OnClick!();
+            RaiseAll();
+            var last = hb.Campaign["characters"]!["mira"]!["skills"]!.AsArray();
+            Check(last.Count == keepSkills.AsArray().Count + 1 && last.Last()!.ToJsonString().Replace("\\u002B", "+") == "{\"name\":\"+2 distributable stat\",\"add\":2,\"to\":\"WIS\"}",
+                $"distributable: both on one stat is one bonus of +2 ({last.Last()!.ToJsonString()})");
+            hb.Campaign["characters"]!["mira"]!["skills"] = keepSkills;
+            RaiseAll();
+            strBox = All(hb.Panels["sheet"].Content).First(n => n.Kind == "number" && n.Label == "STR");
+        }
         // overriding with a bonus: the final score typed, the bonus taken off for the stored one
         strBox.OnChange!(12.0);
         RaiseAll();
