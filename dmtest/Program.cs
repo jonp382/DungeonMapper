@@ -10270,6 +10270,9 @@ try { Directory.Delete(imgDir, true); } catch { }
         Addon("dupkey", "local dm = ...\ndm.settings.category { title = 't', { key = 'a', label = 'a' }, { key = 'a', label = 'b' } }");
         Addon("badfield", "local dm = ...\nlocal p = dm.panel { title = 't' }\np.set { { kind = 'button', label = 'x', on_click = 'not a function' } }");
         Addon("badbuild", "local dm = ...\ndm.pawn_menu.section { title = 't', build = function() return { { kind = 'zzz' } } end }");
+        Addon("toaster", "local dm = ...\ndm.toast { text = 'Ana: level 3!', color = '#f2c94c' }\ndm.toast { text = 'Orc: Poisoned wore off', hide_after = 10 }\ndm.toast { text = 'zero', hide_after = 0 }");
+        Addon("badtoast", "local dm = ...\ndm.toast { text = 'x', color = 'gold' }");
+        Addon("textless", "local dm = ...\ndm.toast { color = '#ffffff' }");
         var said = new List<(string id, string text)>();
         var hosts = new Dictionary<string, TestHost>();
         var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said));
@@ -10300,6 +10303,10 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(h.PawnSection.Title == "init" && built.Single().Text == "Goblin at 4", "addon ui: a pawn menu section, built for the pawn");
         Check(!m.Enable(E("badkind")) && E("badkind").Error!.StartsWith("a.lua:3:") && E("badkind").Error!.Contains("no kind \"nope\"") && E("badkind").Error!.Contains("button"),
             $"addon ui: an unknown kind is an error at its line, listing the kinds ({E("badkind").Error})");
+        Check(m.Enable(E("toaster")) && hosts["toaster"].Toasts.SequenceEqual(new (string, string?, double?)[] { ("Ana: level 3!", "#f2c94c", null), ("Orc: Poisoned wore off", null, 10.0), ("zero", null, null) }),
+            $"addon toasts: dm.toast gives the app its text, color and seconds (none: stays until closed) ({string.Join(", ", hosts.GetValueOrDefault("toaster")?.Toasts ?? new())})");
+        Check(!m.Enable(E("badtoast")) && E("badtoast").Error!.Contains("\"#rrggbb\"") && !m.Enable(E("textless")) && E("textless").Error!.Contains("a toast needs text"),
+            $"addon toasts: a color that is not #rrggbb or no text is the addon's error ({E("badtoast").Error} / {E("textless").Error})");
         Check(!m.Enable(E("nolabel")) && E("nolabel").Error!.Contains("label"), $"addon ui: a bar button needs a label ({E("nolabel").Error})");
         Check(!m.Enable(E("dupkey")) && E("dupkey").Error!.Contains("\"a\""), $"addon ui: two settings with one key are refused ({E("dupkey").Error})");
         Check(!m.Enable(E("badfield")) && E("badfield").Error!.Contains("on_click must be a function"), $"addon ui: a field of the wrong type says which ({E("badfield").Error})");
@@ -10308,7 +10315,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         try { hosts["badbuild"].PawnSection!.Build(new DungeonMapper.PluginSupport.PawnInfo("a", 0, 0, "", "", "", false, false, [])); }
         catch (DungeonMapper.PluginSupport.AddonException ex) { threw = ex.Message.Contains("zzz"); }
         Check(threw, "addon ui: a pawn section that builds wrong is the addon's error");
-        foreach (var id in new[] { "schema", "badkind", "nolabel", "dupkey", "badfield", "badbuild" }) Directory.Delete(Path.Combine(root, id), true);
+        foreach (var id in new[] { "schema", "badkind", "nolabel", "dupkey", "badfield", "badbuild", "toaster", "badtoast", "textless" }) Directory.Delete(Path.Combine(root, id), true);
 
         // in the app: the demo addon and one whose button fails
         foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "ui-demo")))
@@ -12216,6 +12223,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         end
         draw()
         dm.bar.button { id = "b", label = "redraw", on_click = function() draw(); p.show() end }
+        local toasts = 0
+        dm.bar.button { id = "t", label = "toast", on_click = function() toasts = toasts + 1; dm.toast { text = "toast " .. toasts, color = "#f2c94c" } end }
         """);
     DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
     var w = new DungeonMapper.Views.MainWindow { Width = 1200, Height = 800 };
@@ -12305,6 +12314,43 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Pump();
         Check(grip is not null && Math.Abs(Frame().Bounds.Width - 500) < 1 && Math.Abs(Sv().Bounds.Height - 250) < 1,
             $"addon panels: a corner resizes it, and it keeps that size when redrawn ({Frame().Bounds.Width:0} x {Sv().Bounds.Height:0})");
+        {
+            // toasts (dm.toast): stacked, newest nearest the edge, at most 8, an ✕ each, where settings > plugins says
+            var toastBtn = bar.Children.OfType<Avalonia.Controls.Button>().First(b => b.Content as string == "toast");
+            for (int i = 0; i < 10; i++) toastBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Pump();
+            var stack = w.AddonToastStack;
+            string ToastText(Avalonia.Controls.Control c) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(c).OfType<Avalonia.Controls.TextBlock>().First(x => x.Tag as string == "toast-text").Text ?? "";
+            List<string> Stack() => stack.Children.Select(ToastText).ToList();
+            var host = (Avalonia.Controls.Control)stack.Parent!;
+            var gold = ((Avalonia.Controls.Border)stack.Children[0]).BorderBrush as Avalonia.Media.ISolidColorBrush;
+            Check(Stack().SequenceEqual(Enumerable.Range(3, 8).Reverse().Select(i => "toast " + i)) && gold?.Color == Avalonia.Media.Color.Parse("#f2c94c")
+                && host.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Left && host.VerticalAlignment == Avalonia.Layout.VerticalAlignment.Top,
+                $"addon toasts: stacked top left, newest on top, at most 8, in the addon's color ({string.Join(", ", Stack())})");
+            Check(stack.Children[0].Bounds.Height is > 0 and < 40, $"addon toasts: one short line each ({stack.Children[0].Bounds.Height:0.#} tall)");
+            var close = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(stack.Children[0]).OfType<Avalonia.Controls.Button>().First(b => b.Tag as string == "toast-close");
+            close.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Pump();
+            Check(Stack().Count == 7 && Stack()[0] == "toast 9", "addon toasts: the ✕ closes one");
+            var settings = (DungeonMapper.Models.AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+            var keepPos = settings.AddonToastPosition;
+            var posBox = (Avalonia.Controls.ComboBox?)t.GetField("_toastPositionBox", flags)!.GetValue(w);
+            settings.AddonToastPosition = "bottom right";
+            t.GetMethod("RefreshToastPosition", flags)!.Invoke(w, null);
+            Pump();
+            toastBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Pump();
+            Check(host.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Right && host.VerticalAlignment == Avalonia.Layout.VerticalAlignment.Bottom
+                && Stack().SequenceEqual(Enumerable.Range(3, 7).Where(i => i != 10).Append(11).Select(i => "toast " + i)) && posBox?.SelectedItem as string == "bottom right"
+                && posBox.Items.Cast<string>().SequenceEqual(DungeonMapper.Models.AppSettings.ToastPositions),
+                $"addon toasts: moved to the bottom right, the newest is at the bottom ({string.Join(", ", Stack())})");
+            settings.AddonToastPosition = keepPos;
+            t.GetMethod("RefreshToastPosition", flags)!.Invoke(w, null);
+            Check(DungeonMapper.Models.AppSettings.ParseImport("{\"addon_toast_position\": \"middle\"}")!.AddonToastPosition == "top left"
+                && DungeonMapper.Models.AppSettings.ParseImport("{\"addon_toast_position\": \"bottom center\"}")!.AddonToastPosition == "bottom center"
+                && new DungeonMapper.Models.AppSettings().AddonToastPosition == "top left",
+                "addon toasts: the position setting is top left by default; an unknown one goes back to it");
+        }
     }
     catch (Exception ex) { Check(false, $"addon panels: test failed: {(ex.InnerException ?? ex)}"); }
     finally
@@ -12690,6 +12736,8 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public void ChangeSetting(string key, System.Text.Json.Nodes.JsonNode v) { SettingValues[key] = v; SettingChanged?.Invoke(key, v); }
     public void SetPawnSection(DungeonMapper.PluginSupport.PawnSectionSpec? spec) => PawnSection = spec;
     public List<(string Panel, string Text, string? Color, string? Anchor)> Floats = new();
+    public List<(string Text, string? Color, double? HideAfter)> Toasts = new();
+    public void Toast(string text, string? color, double? hideAfter) => Toasts.Add((text, color, hideAfter));
     public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => Floats.Add((panelKey, text, color, anchor));
     public TestPawnEdits Ticks = new();
     public Dictionary<string, List<DungeonMapper.PluginSupport.UiNode>> Strips = new();

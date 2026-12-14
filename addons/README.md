@@ -46,6 +46,7 @@ local dm = ...
 |---|---|
 | `dm.api_version`, `dm.app_version` | strings |
 | `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
+| `dm.toast{ text, color, hide_after }` | a one line notice stacked over the map with an ✕ (where settings > plugins > toast position says, top left by default; newest nearest the edge, at most 8). `color` is `#rrggbb` (its border); `hide_after` is seconds, left out it stays until closed. Give your addon a setting for hiding, if it wants one |
 | `dm.is_dm()` | false while joined as a player |
 | `dm.today()` | the date on this computer, like `"2026-12-12"` |
 | `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `stop()` |

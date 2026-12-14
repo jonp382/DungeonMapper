@@ -192,6 +192,10 @@
             <!-- ping toasts (sessions), top right of the map left of the tool panel -->
             <StackPanel x:Name="PingToasts" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Margin="0,48,236,0" Spacing="6" Width="250" />
+            <!-- addons' toasts (MainWindow.Toasts.cs): stacked like phone notifications, where settings > plugins says -->
+            <ThemeVariantScope x:Name="AddonToastsHost" RequestedThemeVariant="Dark" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8">
+                <StackPanel x:Name="AddonToasts" Spacing="4" Width="300" />
+            </ThemeVariantScope>
             <!-- pawn management and the import pickers. the frame, header and
                  tabs are fixed here, MainWindow.Pawns.cs and PresetImport.cs
                  build the body. the tabs and close only show for management. -->

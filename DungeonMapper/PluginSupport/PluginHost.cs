@@ -86,6 +86,10 @@ public interface IPluginHost
     string? AddPawnType(string name, string side, bool hero) => null;
     /// floating text over a panel's piece with that key (or its title), queued
     void FloatPanelText(string panelKey, string text, string? color, string? anchor) { }
+    /// a toast in the stack over the map (settings > plugins says where): text
+    /// in a box of that color with an ✕; it goes by itself after hideAfter
+    /// seconds, or stays until closed when null
+    void Toast(string text, string? color, double? hideAfter) { }
 
     /// asks the user for a text file (an open dialog with title and
     /// extensions like "json"); done gets its text and file name, or nulls

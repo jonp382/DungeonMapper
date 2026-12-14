@@ -115,6 +115,7 @@ public partial class MainWindow
             w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero)).ToList();
 
         public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => w.FloatAddonPanelText(p, panelKey, text, color, anchor);
+        public void Toast(string text, string? color, double? hideAfter) => w.ShowAddonToast(text, color, hideAfter);
 
         public string? AddPawnType(string name, string side, bool hero)
         {
@@ -346,6 +347,8 @@ public partial class MainWindow
                 new TextBlock { Classes = { "title" }, Text = "plugins", Tag = "cat-title", Margin = new Avalonia.Thickness(0, 8, 0, 0) },
                 new TextBlock { Classes = { "section" }, Text = "installed" },
                 new Border { Classes = { "group" }, Child = _pluginRows },
+                new TextBlock { Classes = { "section" }, Text = "toasts" },
+                new Border { Classes = { "group" }, Child = new StackPanel { Spacing = 8, Children = { BuildToastPositionRow() } } },
                 new TextBlock { Classes = { "section" }, Text = "plugins folder" },
                 // every line in a group is a setting row (a Grid): the settings
                 // view shows and searches rows, and hides a group without any

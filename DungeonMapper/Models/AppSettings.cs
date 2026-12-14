@@ -299,6 +299,10 @@ public sealed class AppSettings
     // read the addon list on startup and mention updates for installed addons
     // (Views/MainWindow.AddonBrowser.cs); nothing is installed without a click
     [JsonPropertyName("check_addon_updates_on_start")] public bool CheckAddonUpdatesOnStart { get; set; } = true;
+    // where addons' toasts stack over the map (settings > plugins; user: top
+    // left, top center has the initiative strip). one of ToastPositions
+    [JsonPropertyName("addon_toast_position")] public string AddonToastPosition { get; set; } = "top left";
+    public static readonly string[] ToastPositions = { "top left", "top center", "top right", "bottom left", "bottom center", "bottom right" };
     [JsonPropertyName("join_name")] public string JoinName { get; set; } = "";
     [JsonPropertyName("join_address")] public string JoinAddress { get; set; } = "";
     [JsonPropertyName("join_port")] public int JoinPort { get; set; } = 0;
@@ -534,6 +538,7 @@ public sealed class AppSettings
         s.SightDim = Math.Clamp(s.SightDim, 0, MaxSightDim);
         s.SightDoorPadding = Math.Clamp(s.SightDoorPadding, 0, MaxSightDoorPadding);
         if (string.IsNullOrWhiteSpace(s.DefaultLabelText)) s.DefaultLabelText = defaults.DefaultLabelText;
+        if (!ToastPositions.Contains(s.AddonToastPosition)) s.AddonToastPosition = defaults.AddonToastPosition;
         // hotkeys: only known tools, each a letter a to z or one of the
         // ExtraHotkeys (what the hotkeys menu allows); anything else falls
         // back to the default

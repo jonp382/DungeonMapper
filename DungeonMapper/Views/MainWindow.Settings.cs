@@ -263,6 +263,7 @@ public partial class MainWindow
     // puts every value from _settings into the controls and clears refusals
     private void RefreshSettings()
     {
+        RefreshToastPosition();
         RefreshUndoMemoryHint();
         // picture map tool switches (an import or reset changes them) and the toolbar
         RefreshPictureToolRows();
@@ -440,6 +441,7 @@ public partial class MainWindow
         if (on(SetShowMinor)) _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
+        if (_toastPositionBox is not null && on(_toastPositionBox)) _settings.AddonToastPosition = SettingDefaults.AddonToastPosition;
         ResetAddonSettings(on);
         SettingChanged();
         RefreshSettings();

@@ -238,6 +238,20 @@ public sealed class LuaAddon
             return 0;
         });
         dm["is_dm"] = Fn("is_dm", ctx => ctx.Return(_host.IsDm));
+        // a toast over the map: dm.toast { text = "Ana: level 3!", color = "#f2c94c", hide_after = 10 }.
+        // stays until its ✕ unless hide_after (seconds) says otherwise
+        dm["toast"] = Fn("toast", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.toast's description");
+            string text = OptText(spec, "text") ?? throw new DataError("a toast needs text");
+            if (text.Length > 200) text = text[..200];
+            string? color = OptText(spec, "color");
+            if (color is not null && Hex(color) is null) throw new DataError($"a toast's color is \"#rrggbb\", not \"{color}\"");
+            double? hide = OptNumber(spec, "hide_after");
+            if (hide is { } hs && !(hs > 0)) hide = null;
+            _host.Toast(text, color, hide is { } h2 ? Math.Min(h2, 600) : null);
+            return 0;
+        });
         // the date here, "2026-12-12" (addons have no clock of their own)
         dm["today"] = Fn("today", ctx => ctx.Return(Today().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         dm["player_name"] = Fn("player_name", ctx => ctx.Return(_host.PlayerName));
