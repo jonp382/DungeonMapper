@@ -517,8 +517,8 @@ public sealed class LuaAddon
             string title = OptText(spec, "title") ?? throw new DataError("a panel needs a title");
             double width = Math.Clamp(OptNumber(spec, "width") ?? 260, 160, 600);
             var content = new List<UiNode>();
-            List<UiNode>? footer = null;
-            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content, footer));
+            List<UiNode>? footer = null, header = null;
+            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content, footer, header));
             Push();
             var h = new LuaTable();
             h["set"] = Fn("set", c => { content = Nodes(TableArg(c, Self(c, h), "panel.set's content"), "panel.set"); Push(); return 0; });
@@ -529,6 +529,15 @@ public sealed class LuaAddon
                 int at = Self(c, h);
                 footer = c.ArgumentCount > at && c.GetArgument(at).TryRead<LuaTable>(out var ft) ? Nodes(ft, "panel.footer") : null;
                 if (footer is { Count: 0 }) footer = null;
+                Push();
+                return 0;
+            });
+            // pieces pinned at the top, under the title, out of the scrolling; nil or {} takes them away
+            h["header"] = Fn("header", c =>
+            {
+                int at = Self(c, h);
+                header = c.ArgumentCount > at && c.GetArgument(at).TryRead<LuaTable>(out var ht) ? Nodes(ht, "panel.header") : null;
+                if (header is { Count: 0 }) header = null;
                 Push();
                 return 0;
             });

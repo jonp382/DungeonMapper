@@ -12191,6 +12191,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           p.footer { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
             { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
+          p.header { { kind = "textbox", label = "search", value = "" }, { kind = "text", text = "pinned on top" } }
         end
         draw()
         dm.bar.button { id = "b", label = "redraw", on_click = function() draw(); p.show() end }
@@ -12229,6 +12230,22 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var tagText = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(tb => tb.Text == "Wizard");
         Check(footOutside && tagText?.Foreground is Avalonia.Media.ISolidColorBrush tb2 && tb2.Color == Avalonia.Media.Color.Parse("#5ca9f2"),
             "addon panels: the footer is pinned under the scrolling content; a tag is a pill in its color");
+        {
+            // the header: under the title, over the scrolling content, still there however far it is scrolled
+            var headBox = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame()).OfType<Avalonia.Controls.DockPanel>().FirstOrDefault(x => x.Tag as string == "addon-panel-header");
+            double headY() => headBox!.TranslatePoint(new Avalonia.Point(0, 0), Frame())!.Value.Y;
+            double y0 = headBox is null ? -1 : headY();
+            Sv().Offset = new Avalonia.Vector(0, 500);
+            Pump();
+            bool headOk = headBox is not null && !Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Sv()).Contains(headBox)
+                && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(headBox).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "pinned on top")
+                && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(headBox).OfType<Avalonia.Controls.TextBox>().Any()
+                && y0 + headBox.Bounds.Height <= Sv().TranslatePoint(new Avalonia.Point(0, 0), Frame())!.Value.Y + 0.5
+                && Math.Abs(headY() - y0) < 0.5 && y0 > 0;
+            Check(headOk, $"addon panels: the header is pinned under the title, over the scrolling content (at {y0:0.#})");
+            Sv().Offset = new Avalonia.Vector(0, 300);
+            Pump();
+        }
         var combo = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.ComboBox>().FirstOrDefault();
         if (combo is not null) { combo.SelectedItem = "DEX"; Pump(); }
         Check(combo is not null && combo.Items.Count == 2 && combo.SelectedItem as string == "DEX",

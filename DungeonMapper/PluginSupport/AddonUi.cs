@@ -82,8 +82,9 @@ public sealed record BarButtonSpec(string Label, string? Tip, bool Active, Actio
 
 /// a floating panel over the map (like the tool side panel's look)
 /// Footer: pieces pinned under the content, out of its scrolling (the details
-/// of what was clicked), or null
-public sealed record PanelSpec(string Title, double Width, List<UiNode> Content, List<UiNode>? Footer = null);
+/// of what was clicked), or null. Header: pieces pinned over the content, under
+/// the title, out of its scrolling (search boxes, the panel's own controls), or null
+public sealed record PanelSpec(string Title, double Width, List<UiNode> Content, List<UiNode>? Footer = null, List<UiNode>? Header = null);
 
 /// a setting in an addon's settings category. Kind: section, toggle,
 /// number, text, choice, color

@@ -169,6 +169,7 @@ b.set { label = "round 2", active = true }   b.remove()
 local p = dm.panel { id = "turns", title = "turns", width = 260 }
 p.set { ...pieces... }   p.show()   p.hide()   p.toggle()   p.shown()   p.title("t")   p.remove()
 p.footer { ...pieces... }   -- pinned under the content, out of its scrolling (what was clicked); p.footer(nil) clears it
+p.header { ...pieces... }   -- pinned under the title, over the content, out of its scrolling (search, the panel's own controls); p.header(nil) clears it
 p.float("LEVEL 7!", "#f2c94c", "sell")  -- text that rises and fades over the piece with that key (or the title); queued, one at a time
 
 local s = dm.strip { id = "order" }      -- a row under the toolbar, centered, not movable

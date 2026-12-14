@@ -373,6 +373,20 @@ public partial class MainWindow
         head.PointerReleased += (_, e) => { from = null; e.Pointer.Capture(null); };
         DockPanel.SetDock(head, Dock.Top);
         dock.Children.Add(head);
+        // the header: pinned under the title, over the content, never scrolled away
+        if (!panel.Folded && panel.Spec.Header is { Count: > 0 } top)
+        {
+            var hwrap = new DockPanel { Tag = "addon-panel-header" };
+            var hbody = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 14, 8) };
+            RenderAddonNodes(p, top, hbody);
+            var hline = new Border { Classes = { "divider" }, Width = double.NaN, Height = 1, Margin = new Thickness(10, 0, 10, 6) };
+            DockPanel.SetDock(hbody, Dock.Top);
+            DockPanel.SetDock(hline, Dock.Bottom);
+            hwrap.Children.Add(hline);
+            hwrap.Children.Add(hbody);
+            DockPanel.SetDock(hwrap, Dock.Top);
+            dock.Children.Add(hwrap);
+        }
         if (!panel.Folded)
         {
             var body = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 14, 10) };
