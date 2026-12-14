@@ -11743,7 +11743,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         // --- dice: rolls, real dice typed in, the log ---
         var hd = hosts["dice"];
         hd.Bar["dice"].OnClick!();
-        List<DungeonMapper.PluginSupport.UiNode> DiceP() => All(hd.Panels["dice"].Content).ToList();
+        List<DungeonMapper.PluginSupport.UiNode> DiceP() => All(hd.Panels["dice"].Header ?? new()).Concat(All(hd.Panels["dice"].Content)).ToList();
         DiceP().First(n => n.Kind == "textbox" && n.Label == "roll").OnChange!("3d6+2");
         DiceP().First(n => n.Kind == "textbox" && n.Label == "for").OnChange!("a save");
         DiceP().First(n => n.Kind == "button" && n.Label == "roll").OnClick!();
@@ -11811,6 +11811,27 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             var old = hd.Panels["dice"].Content.Where(n => n.Kind == "list").SelectMany(n => n.Items).First();
             Check(old.Sub == "[2, 5]", $"dice: an older roll without terms stays one bracket ({old.Sub})");
             DiceP().First(n => n.Kind == "toggle" && n.Label == "show each die").OnChange!(false);
+        }
+        // the DM clears the log, asked once more first; ctrl+z brings it back
+        {
+            var keep = hd.Campaign["log"]!.DeepClone();
+            int n0 = hd.Campaign["log"]!.AsArray().Count;
+            // on the line of "show each die", pinned on top (user)
+            bool onTop = hd.Panels["dice"].Header!.Any(n => n.Kind == "row" && n.Items.Any(x => x.Label == "show each die") && n.Items.Any(x => x.Label == "clear the log"));
+            DiceP().First(n => n.Kind == "button" && n.Label == "clear the log").OnClick!();
+            bool asked = DiceP().Any(n => n.Kind == "button" && n.Label == "clear all " + n0 + "?") && hd.Campaign["log"]!.AsArray().Count == n0;
+            DiceP().First(n => n.Kind == "button" && n.Label == "cancel").OnClick!();
+            bool cancelled = DiceP().Any(n => n.Label == "clear the log") && hd.Campaign["log"]!.AsArray().Count == n0;
+            DiceP().First(n => n.Kind == "button" && n.Label == "clear the log").OnClick!();
+            DiceP().First(n => n.Kind == "button" && n.Label == "clear all " + n0 + "?").OnClick!();
+            RaiseAll();
+            var emptied = hd.Campaign["log"];
+            bool empty = emptied is System.Text.Json.Nodes.JsonArray ea ? ea.Count == 0 : emptied is System.Text.Json.Nodes.JsonObject eo && eo.Count == 0;
+            Check(onTop && asked && cancelled && empty && hd.Steps.Last() == $"roll: clear the log ({n0} entries)" && !DiceP().Any(n => n.Label == "clear the log")
+                && hd.Panels["dice"].Content.Any(n => n.Kind == "list" && n.Items.Count == 0 && n.Empty == "no rolls yet"),
+                $"dice: the DM clears the log after a second click, one undo step ({onTop} {asked} {cancelled} {empty} {hd.Steps.LastOrDefault()})");
+            hd.Campaign["log"] = keep;
+            RaiseAll();
         }
 
         // --- the guild hall (the workbook's Hirelings macro) ---

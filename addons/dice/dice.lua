@@ -130,6 +130,14 @@ local function log(entry)
   return false, "not joined"
 end
 
+-- the log emptied (the DM's; undo brings it back)
+local function clear_log()
+  local n = #(dm.campaign.data().log or {})
+  if n == 0 then return false, "the log is empty" end
+  dm.campaign.edit("roll: clear the log (" .. n .. (n == 1 and " entry)" or " entries)"), function(d) d.log = {} end)
+  return true
+end
+
 dm.on("player_action", function(player, action, a)
   if action ~= "log" then return false, "it has no action " .. action end
   return append(a, player)
@@ -163,6 +171,7 @@ local panel
 local form = { expr = "1d20", what = "", typed = 0 }
 local picked = nil
 local show_dice = false
+local clearing = false -- the DM pressed "clear the log": asking first
 
 local function fmt_n(n)
   if type(n) ~= "number" then return tostring(n) end
@@ -186,7 +195,27 @@ end
 
 local function draw()
   if not panel then return end
-  local items = {
+  local log_list = dm.campaign.data().log or {}
+  if #log_list == 0 then clearing = false end
+  -- the DM empties the log (user: DM only), asked once more first; on the
+  -- line of "show each die", at the top
+  local show_row = { kind = "row", { kind = "toggle", label = "show each die", value = show_dice, on_change = function(v) show_dice = v; draw() end } }
+  if dm.is_dm() and #log_list > 0 then
+    if clearing then
+      show_row[#show_row + 1] = { kind = "button", label = "clear all " .. #log_list .. "?", style = "danger", tip = "the whole log goes; ctrl+z brings it back", on_click = function()
+        clearing = false
+        picked = nil
+        local ok, why = clear_log()
+        if not ok then dm.status("dice: " .. tostring(why), "warning") end
+        draw()
+      end }
+      show_row[#show_row + 1] = { kind = "button", label = "cancel", style = "quiet", on_click = function() clearing = false; draw() end }
+    else
+      show_row[#show_row + 1] = { kind = "button", label = "clear the log", style = "quiet", on_click = function() clearing = true; draw() end }
+    end
+  end
+  -- the roll and its controls, pinned on top (user: they do not scroll away)
+  panel.header {
     { kind = "row",
       { kind = "textbox", label = "roll", value = form.expr, placeholder = "1d20+2", on_change = function(v) form.expr = v end },
       { kind = "textbox", label = "for", value = form.what, placeholder = "an attack, a save", on_change = function(v) form.what = v end } },
@@ -203,9 +232,9 @@ local function draw()
         local ok, why = log { what = form.what, expr = form.expr, total = form.typed, typed = true }
         if not ok then dm.status("dice: " .. tostring(why), "warning") end
       end } },
-    { kind = "toggle", label = "show each die", value = show_dice, on_change = function(v) show_dice = v; draw() end },
+    show_row,
   }
-  local log_list = dm.campaign.data().log or {}
+  local items = {}
   local list = {}
   for i = #log_list, math.max(1, #log_list - 99), -1 do
     local e = log_list[i]
