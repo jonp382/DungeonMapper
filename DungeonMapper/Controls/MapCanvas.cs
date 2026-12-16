@@ -1374,6 +1374,9 @@ public sealed partial class MapCanvas : Control
             }
         }
 
+        // the route to where a dragged pawn would land, under its ghost
+        DrawRoute(ctx);
+
         // per-pawn drag ghost: the dragged pawn follows the cursor as a
         // semi-transparent glyph at the cell it will land on.
         if (_pawnDragging && _pawnDragPawn is not null && _pawnDragEnd != _pawnDragStart)

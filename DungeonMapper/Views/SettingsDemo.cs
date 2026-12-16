@@ -47,6 +47,7 @@ public static class SettingsDemo
         ["pawns/status ring"] = new Rect(3, 7, 1, 1), // the fighter alone, close: the gaps must be easy to see
         ["pawns/turn timers"] = new Rect(2.8, 7.1, 1.4, 0.8),
         ["sight"] = Whole,
+        ["route"] = Whole,
         ["reveal"] = Whole,
         ["measure"] = new Rect(0.5, 5, 13.5, 6), // the south hall and the void below it, for the radius readout
         [GridSection] = PictureWhole, // the painted picture below the rooms
@@ -142,6 +143,11 @@ public static class SettingsDemo
     /// two pawns in the way) and north through the see-through door
     public const int SightFeet = 60;
 
+    /// route: the fighter dragged into the east room. the locked door is
+    /// avoided, so the route goes up through the closed see-through door
+    /// (orange) and round through the hall
+    public static readonly CellKey RouteFrom = HoverCell, RouteTo = new(11, 2);
+
     /// what the demo shows on top of the map for a category: measurements
     /// only on measure, sight only on sight, the reveal tool's dim only on
     /// reveal, so the others stay clean
@@ -149,6 +155,8 @@ public static class SettingsDemo
     {
         if (category == "measure") AddMeasures(canvas);
         else { canvas.ClearKept(); canvas.ClearMeasure(); }
+        if (category == "route") canvas.ShowRoute(RouteFrom, RouteTo);
+        else canvas.ClearRoute();
         if (category == "sight")
         {
             canvas.Mode = ToolMode.Sight;

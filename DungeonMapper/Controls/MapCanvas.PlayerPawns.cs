@@ -164,7 +164,8 @@ public sealed partial class MapCanvas
         var a = WorldToScreen(from.X + 0.5, from.Y + 0.5);
         var c = WorldToScreen(over.X + 0.5, over.Y + 0.5);
         var pen = new Pen(new SolidColorBrush(PlayerPawnColor), 2);
-        ctx.DrawLine(new Pen(new SolidColorBrush(PlayerPawnColor, 0.85), 2, new DashStyle(new double[] { 3, 2 }, 0)), a, c);
+        // the route preview draws its own line (MapCanvas.Route)
+        if (RouteEnds() is null) ctx.DrawLine(new Pen(new SolidColorBrush(PlayerPawnColor, 0.85), 2, new DashStyle(new double[] { 3, 2 }, 0)), a, c);
         ctx.DrawEllipse(new SolidColorBrush(PlayerPawnColor, 0.25), pen, c, _scale * 0.45, _scale * 0.45);
     }
 }

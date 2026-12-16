@@ -63,6 +63,12 @@ public partial class MainWindow
                 (s, c) => (s.SightOneR, s.SightOneG, s.SightOneB) = c),
             new(SetSightTwoColor, ResetSightTwoColor, s => (s.SightTwoR, s.SightTwoG, s.SightTwoB),
                 (s, c) => (s.SightTwoR, s.SightTwoG, s.SightTwoB) = c),
+            new(SetRouteClearColor, ResetRouteClearColor, s => (s.RouteClearR, s.RouteClearG, s.RouteClearB),
+                (s, c) => (s.RouteClearR, s.RouteClearG, s.RouteClearB) = c),
+            new(SetRouteClosedColor, ResetRouteClosedColor, s => (s.RouteClosedR, s.RouteClosedG, s.RouteClosedB),
+                (s, c) => (s.RouteClosedR, s.RouteClosedG, s.RouteClosedB) = c),
+            new(SetRouteLockedColor, ResetRouteLockedColor, s => (s.RouteLockedR, s.RouteLockedG, s.RouteLockedB),
+                (s, c) => (s.RouteLockedR, s.RouteLockedG, s.RouteLockedB) = c),
             new(SetGridToolColor, ResetGridToolColor, s => (s.GridToolR, s.GridToolG, s.GridToolB),
                 (s, c) => (s.GridToolR, s.GridToolG, s.GridToolB) = c),
             new(SetGridBoxColor, ResetGridBoxColor, s => (s.GridBoxR, s.GridBoxG, s.GridBoxB),
@@ -210,6 +216,16 @@ public partial class MainWindow
             SettingChanged();
             RefreshSettings();
         };
+        void RouteToggle(CheckBox box, Action<bool> set) => box.IsCheckedChanged += (_, _) =>
+        {
+            if (_settingsLoading) return;
+            set(box.IsChecked == true);
+            SettingChanged();
+            RefreshSettings();
+        };
+        RouteToggle(SetRouteOn, v => _settings.RouteOn = v);
+        RouteToggle(SetRoutePawns, v => _settings.RoutePawns = v);
+        RouteToggle(SetRoutePathfinder, v => _settings.RoutePathfinderDiagonals = v);
         SetShowPermanentTimers.IsCheckedChanged += (_, _) =>
         {
             if (_settingsLoading) return;
@@ -298,6 +314,9 @@ public partial class MainWindow
         SetCpuRendererNow.Text = (Program.CpuRendering ? "currently using CPU rendering" : "currently using GPU rendering")
             + (_settings.CpuRenderer != Program.CpuRendering ? ". changes after a restart" : "");
         SetShowPermanentTimers.IsChecked = _settings.ShowPermanentTimers;
+        SetRouteOn.IsChecked = _settings.RouteOn;
+        SetRoutePawns.IsChecked = _settings.RoutePawns;
+        SetRoutePathfinder.IsChecked = _settings.RoutePathfinderDiagonals;
         foreach (var (slider, number) in SliderSettings()) slider.Value = number.Get(_settings);
         SetLabelText.Text = _settings.DefaultLabelText;
         SetLabelText.Classes.Remove("invalid");
@@ -439,6 +458,9 @@ public partial class MainWindow
         foreach (var c in _colorSettings) if (on(c.Host)) c.Set(_settings, c.Get(SettingDefaults));
         foreach (var n in _numberSettings) if (on(n.Box)) n.Set(_settings, n.Get(SettingDefaults));
         if (on(SetShowMinor)) _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
+        if (on(SetRouteOn)) _settings.RouteOn = SettingDefaults.RouteOn;
+        if (on(SetRoutePawns)) _settings.RoutePawns = SettingDefaults.RoutePawns;
+        if (on(SetRoutePathfinder)) _settings.RoutePathfinderDiagonals = SettingDefaults.RoutePathfinderDiagonals;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
         if (_toastPositionBox is not null && on(_toastPositionBox)) _settings.AddonToastPosition = SettingDefaults.AddonToastPosition;

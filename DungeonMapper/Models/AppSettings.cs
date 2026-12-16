@@ -267,6 +267,22 @@ public sealed class AppSettings
     // so pawns can peek around corners. stops at the wall's end
     [JsonPropertyName("sight_door_padding_in")] public int SightDoorPadding { get; set; } = 0;
     public const int MaxSightDoorPadding = 100;
+    // route preview while dragging a pawn (Agent.md "Route Design"): on or
+    // off, whether pawns passed turn it orange, Pathfinder's 5 / 10
+    // diagonals (off: every diagonal 5 ft), and its colors (clear, past a
+    // closed door or pawn, past a locked door; the sight tool's colors)
+    [JsonPropertyName("route_on")] public bool RouteOn { get; set; } = true;
+    [JsonPropertyName("route_pawns")] public bool RoutePawns { get; set; } = true;
+    [JsonPropertyName("route_pathfinder_diagonals")] public bool RoutePathfinderDiagonals { get; set; }
+    [JsonPropertyName("route_clear_r")] public int RouteClearR { get; set; } = 60;
+    [JsonPropertyName("route_clear_g")] public int RouteClearG { get; set; } = 200;
+    [JsonPropertyName("route_clear_b")] public int RouteClearB { get; set; } = 90;
+    [JsonPropertyName("route_closed_r")] public int RouteClosedR { get; set; } = 255;
+    [JsonPropertyName("route_closed_g")] public int RouteClosedG { get; set; } = 150;
+    [JsonPropertyName("route_closed_b")] public int RouteClosedB { get; set; } = 40;
+    [JsonPropertyName("route_locked_r")] public int RouteLockedR { get; set; } = 230;
+    [JsonPropertyName("route_locked_g")] public int RouteLockedG { get; set; } = 50;
+    [JsonPropertyName("route_locked_b")] public int RouteLockedB { get; set; } = 50;
 
     // Autosave interval in minutes; 0 = autosave off. Writes to
     // maps/autosaves/ with a standardized name (index + datetime stamp).

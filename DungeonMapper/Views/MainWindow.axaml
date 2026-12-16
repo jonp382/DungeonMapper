@@ -569,6 +569,52 @@
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
+                                    <StackPanel Tag="route" Spacing="6">
+                                        <TextBlock Classes="title" Text="route" Tag="cat-title" Margin="0,8,0,0" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="while you drag a pawn, a dotted line shows the shortest way to where it would land and how many feet that is. only a guide: it never stops a move.">
+                                                        <TextBlock Classes="body" Text="route preview" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetRouteOn" Grid.Column="1" Classes="toggle" Content="show" Margin="0,0,10,0" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the route turns orange past another pawn and says how many it passes.">
+                                                        <TextBlock Classes="body" Text="pawns in the way" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetRoutePawns" Grid.Column="1" Classes="toggle" Content="count" Margin="0,0,10,0" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="diagonal steps cost 5 ft, then 10 ft, then 5 ft and so on, as in Pathfinder. off: every diagonal step is 5 ft.">
+                                                        <TextBlock Classes="body" Text="Pathfinder Diagonal Movement" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetRoutePathfinder" Grid.Column="1" Classes="toggle" Content="5 / 10 ft" Margin="0,0,10,0" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the route where nothing is in the way.">
+                                                        <TextBlock Classes="body" Text="route: clear" />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetRouteClearColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetRouteClearColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the route past a closed door, or a pawn when pawns in the way is on.">
+                                                        <TextBlock Classes="body" Text="route: closed door or pawn" />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetRouteClosedColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetRouteClosedColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the route past a locked door, and the line when there is no way through.">
+                                                        <TextBlock Classes="body" Text="route: locked door" />
+                                                    </StackPanel>
+                                                    <ContentControl x:Name="SetRouteLockedColor" Grid.Column="1" />
+                                                    <Button x:Name="ResetRouteLockedColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
                                     <StackPanel Tag="reveal" Spacing="6">
                                         <TextBlock Classes="title" Text="reveal" Tag="cat-title" Margin="0,8,0,0" />
                                         <Border Classes="group">

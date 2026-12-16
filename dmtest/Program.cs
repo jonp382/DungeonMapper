@@ -8382,8 +8382,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         var catList = F<Avalonia.Controls.StackPanel>("SettingsCategories");
         Avalonia.Controls.StackPanel Page(string key) => pages.First(p => (string)p.Tag! == key);
         bool RowShown(string control) { var c = F<Avalonia.Controls.Control>(control); return Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(c).Prepend(c).OfType<Avalonia.Controls.Control>().TakeWhile(x => x != panel).All(x => x.IsVisible); }
-        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "picture", "pawns", "measure", "sight", "reveal", "hotkeys", "saving", "app", "plugins" }) && catList.Children.Count == 10,
-            "settings categories: map, picture map, pawns, measure, sight, reveal, hotkeys, saving & undo, app, plugins, each in the list");
+        Check(pages.Select(p => (string)p.Tag!).SequenceEqual(new[] { "map", "picture", "pawns", "measure", "sight", "route", "reveal", "hotkeys", "saving", "app", "plugins" }) && catList.Children.Count == 11,
+            "settings categories: map, picture map, pawns, measure, sight, route, reveal, hotkeys, saving & undo, app, plugins, each in the list");
         Pump();
         Check(Page("map").IsVisible && pages.Count(p => p.IsVisible) == 1, "settings categories: opens on map, one category at a time");
         Check(RowShown("SetDoorWallGap") && RowShown("SetStairColor") && RowShown("SetLabelText") && RowShown("SetGridSpacing"),
@@ -13515,6 +13515,181 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     }
     finally { try { Directory.Delete(root, true); } catch { } }
     Check(AppSettings.Default().CheckAddonUpdatesOnStart, "addon browser: the startup addon check is on by default");
+}
+
+// --- route preview (Models/Route.cs) ---
+{
+    Route.Map Dm(MapDocument d) => new Route.Map(d, c => PlayerPawns.Ground(d, c));
+    Route.Map Player(MapDocument v) => new Route.Map(v, c => PlayerPawns.Ground(v, c) && PlayerPawns.Shown(v, c));
+    var C = (int x, int y) => new CellKey(x, y);
+
+    // an open room: 5 ft a step, diagonals 5 ft, or 5 / 10 with Pathfinder
+    var d = new MapDocument();
+    AddRoom(d, 0, 0, 9, 9);
+    var m = Dm(d);
+    var r = m.Find(C(0, 0), C(4, 0), null, false);
+    Check(r is not null && r.Feet == 20 && r.Cells.Count == 5 && r.Level == 0, "route: a straight walk is 5 ft a cell");
+    Check(m.Find(C(0, 0), C(3, 3), null, false)?.Feet == 15, "route: diagonals cost 5 ft by default");
+    Check(m.Find(C(0, 0), C(3, 3), null, true)?.Feet == 20, "route: Pathfinder diagonals cost 5, 10, 5");
+    Check(m.Find(C(0, 0), C(4, 4), null, true)?.Feet == 30, "route: Pathfinder diagonals alternate 5 and 10");
+    Check(m.Find(C(0, 0), C(5, 2), null, true)?.Feet == 30, "route: Pathfinder mixed walk (2 diagonals, 3 straight) is 30 ft");
+    Check(m.Find(C(0, 0), C(0, 0), null, false) is null, "route: no route to the cell it starts on");
+    Check(m.Find(C(0, 0), C(20, 0), null, false) is null, "route: no route into the void");
+    var straight = m.Find(C(0, 0), C(6, 0), null, false)!;
+    Check(straight.Cells.All(c => c.Y == 0), "route: an open walk keeps to the straight line");
+
+    // corners: a wall stub east of (2, 2) can not be cut past diagonally
+    d.SetWall(new EdgeKey(C(2, 2), Side.East), true);
+    m = Dm(d);
+    Check(m.Try(C(2, 2), 1, 0) is null, "route: a wall blocks the step across it");
+    Check(m.Try(C(2, 2), 1, 1) is null && m.Try(C(2, 2), 1, -1) is null, "route: no cutting diagonally past a wall's end");
+    Check(m.Try(C(2, 3), 1, 1) is not null, "route: a diagonal away from the wall is fine");
+    Check(m.Find(C(2, 2), C(3, 2), null, false)?.Feet == 15, "route: round a wall stub is three steps, no corner cut");
+
+    // doors between two rooms: open ignored, closed orange, locked red
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 4, 4);
+    AddRoom(d, 5, 0, 9, 4);
+    var door = new Door { State = DoorState.Open, DmOnly = false };
+    d.Doors[EdgeKey.Normalize(C(4, 2), Side.East)] = door;
+    r = Dm(d).Find(C(2, 2), C(7, 2), null, false);
+    Check(r is not null && r.Feet == 25 && r.ClosedDoors == 0 && r.Level == 0, "route: an open door is passed as if not there");
+    Check(Dm(d).Try(C(4, 2), 1, 1) is null && Dm(d).Try(C(4, 1), 1, 1) is null, "route: no cutting diagonally through a door frame");
+    door.State = DoorState.Closed;
+    r = Dm(d).Find(C(2, 2), C(7, 2), null, false);
+    Check(r is not null && r.ClosedDoors == 1 && r.LockedDoors == 0 && r.Level == 1, "route: a closed door is counted and turns it orange");
+    Check(r!.Pieces.First().Level == 0 && r.Pieces.Last().Level == 1, "route: green up to the closed door, orange after it");
+    Check(MapCanvas.RouteText(r) == "25 ft · 1 closed door", "route: the label gives the feet and the closed door");
+    door.State = DoorState.Locked;
+    r = Dm(d).Find(C(2, 2), C(7, 2), null, false);
+    Check(r is not null && r.LockedDoors == 1 && r.Level == 2 && r.Pieces.Last().Level == 2, "route: a locked door is counted and turns it red");
+    Check(MapCanvas.RouteText(r!) == "25 ft · 1 locked door", "route: the label names the locked door");
+    // a longer way round through an open door wins over the locked one
+    AddRoom(d, 0, 5, 9, 5);
+    d.Doors[EdgeKey.Normalize(C(1, 4), Side.South)] = new Door { State = DoorState.Open, DmOnly = false };
+    d.Doors[EdgeKey.Normalize(C(8, 4), Side.South)] = new Door { State = DoorState.Open, DmOnly = false };
+    r = Dm(d).Find(C(2, 2), C(7, 2), null, false);
+    Check(r is not null && r.LockedDoors == 0 && r.Feet > 25 && r.Level == 0, "route: goes round a locked door when there is another way");
+    // no way at all
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 4, 4);
+    AddRoom(d, 5, 0, 9, 4);
+    Check(Dm(d).Find(C(2, 2), C(7, 2), null, false) is null, "route: no route between rooms with no door");
+
+    // pawns: avoided when there is room, counted in a corridor
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 9, 0);
+    var pawns = new HashSet<CellKey> { C(4, 0) };
+    r = Dm(d).Find(C(0, 0), C(8, 0), pawns, false);
+    Check(r is not null && r.Pawns == 1 && r.Level == 1 && r.Feet == 40, "route: a pawn in a corridor is counted and turns it orange");
+    Check(MapCanvas.RouteText(r!) == "40 ft · 1 pawn in the way", "route: the label gives the pawns in the way");
+    Check(Dm(d).Find(C(0, 0), C(8, 0), null, false)!.Pawns == 0, "route: pawns not counted with the setting off");
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 9, 9);
+    r = Dm(d).Find(C(0, 4), C(8, 4), new HashSet<CellKey> { C(4, 4) }, false);
+    Check(r is not null && r.Pawns == 0 && r.Feet == 40, "route: steps round a pawn when it costs nothing");
+
+    // players: only what they have seen, nothing hidden counted or used
+    // rooms west (0..4) and east (10..14) on row 0..4, a short unseen room
+    // between them (5..9), and a long seen corridor below
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 4, 4);
+    AddRoom(d, 5, 0, 9, 4);
+    AddRoom(d, 10, 0, 14, 4);
+    AddRoom(d, 0, 5, 14, 5);
+    d.Doors[EdgeKey.Normalize(C(4, 2), Side.East)] = new Door { State = DoorState.Open, DmOnly = false };
+    d.Doors[EdgeKey.Normalize(C(9, 2), Side.East)] = new Door { State = DoorState.Open, DmOnly = false };
+    d.Doors[EdgeKey.Normalize(C(0, 4), Side.South)] = new Door { State = DoorState.Open, DmOnly = false };
+    d.Doors[EdgeKey.Normalize(C(14, 4), Side.South)] = new Door { State = DoorState.Open, DmOnly = false };
+    d.Pawns[C(2, 5)] = new Pawn { Cell = C(2, 5), TemplateId = "x", DmOnly = true }; // hidden, in the corridor
+    foreach (var c in d.Cells.Where(c => c.X <= 4 || c.X >= 10 || c.Y == 5)) d.Revealed.Add(c);
+    var dmRoute = Dm(d).Find(C(2, 2), C(12, 2), new HashSet<CellKey>(d.Pawns.Keys), false)!;
+    Check(dmRoute.Feet == 50 && dmRoute.Cells.Any(c => c.X >= 5 && c.X <= 9 && c.Y <= 4), "route: the DM's route goes through the unrevealed room");
+    var v = PlayerView.Build(d);
+    var pr = Player(v).Find(C(2, 2), C(12, 2), new HashSet<CellKey>(v.Pawns.Keys), false);
+    Check(pr is not null && pr.Cells.All(c => d.Revealed.Contains(c)), "route: a player's route keeps to cells they have seen");
+    Check(pr!.Feet > 50 && pr.Pawns == 0 && pr.Level == 0, "route: a hidden pawn is neither counted nor avoided for players");
+    Check(Player(v).Find(C(2, 2), C(7, 2), null, false) is null, "route: no route for a player into a room they have not seen");
+    // a DM only door between two seen rooms is only a wall to players
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 4, 4);
+    AddRoom(d, 5, 0, 9, 4);
+    d.Doors[EdgeKey.Normalize(C(4, 2), Side.East)] = new Door { State = DoorState.Closed, DmOnly = true };
+    foreach (var c in d.Cells) d.Revealed.Add(c);
+    Check(Dm(d).Find(C(2, 2), C(7, 2), null, false)?.ClosedDoors == 1, "route: the DM sees a hidden door on the route");
+    Check(Player(PlayerView.Build(d)).Find(C(2, 2), C(7, 2), null, false) is null, "route: a hidden door is a wall to players, never counted");
+
+    // angled walls block like any wall
+    d = new MapDocument();
+    AddRoom(d, 0, 0, 9, 9);
+    d.AngledWalls.Add(new AngledWall(5, 0, 6, 10));
+    m = Dm(d);
+    Check(m.Try(C(4, 3), 1, 0) is null, "route: an angled wall blocks a step across it");
+
+    // the settings demo's route: round the locked door, through the closed one
+    {
+        var (demo, _, _) = DungeonMapper.Views.SettingsDemo.Build(new CampaignPresets());
+        var dr = Dm(demo).Find(DungeonMapper.Views.SettingsDemo.RouteFrom, DungeonMapper.Views.SettingsDemo.RouteTo, new HashSet<CellKey>(demo.Pawns.Keys.Where(k => k != DungeonMapper.Views.SettingsDemo.RouteFrom)), false);
+        Check(dr is not null && dr.LockedDoors == 0 && dr.ClosedDoors >= 1 && dr.Level == 1, $"route: the settings demo shows an orange route ({(dr is null ? "none" : MapCanvas.RouteText(dr))})");
+    }
+
+    // the canvas: a pawn dragged with the select tool shows a route, and
+    // nothing changes but the move
+    using (var h = new CanvasHarness())
+    {
+        var cv = h.Canvas;
+        AddRoom(h.Doc, 0, 0, 9, 9);
+        h.Doc.Pawns[C(1, 1)] = new Pawn { Cell = C(1, 1), TemplateId = "x" };
+        cv.Mode = ToolMode.Select;
+        h.Press(1, 1);
+        h.MoveTo(5, 1);
+        var during = cv.RouteNow();
+        Check(during is not null && during.Feet == 20, "route canvas: dragging a pawn shows its route");
+        h.Release(5, 1);
+        Check(cv.RouteNow() is null && h.Doc.Pawns.ContainsKey(C(5, 1)), "route canvas: the drop moves the pawn and the route goes");
+        cv.Settings.RouteOn = false;
+        h.Press(5, 1);
+        h.MoveTo(7, 1);
+        Check(cv.RouteNow() is null, "route canvas: no route with the setting off");
+        h.Release(7, 1);
+        cv.Settings.RouteOn = true;
+        Check(h.Doc.Pawns.ContainsKey(C(7, 1)), "route canvas: the drop still moves the pawn with routes off");
+        cv.Mode = ToolMode.Sight;
+        h.Press(7, 1);
+        h.MoveTo(8, 1);
+        Check(cv.RouteNow() is null, "route canvas: the sight tool's drag shows no route");
+        h.Release(8, 1);
+        cv.Mode = ToolMode.Select;
+        h.Press(8, 1);
+        h.MoveTo(20, 1);
+        Check(cv.RouteNow() is null, "route canvas: no route past the floor (the red straight line)");
+        h.Release(20, 1);
+        cv.ShowRoute(C(0, 0), C(3, 0));
+        Check(cv.RouteNow()?.Feet == 15, "route canvas: a shown route (the settings demo)");
+        cv.ClearRoute();
+        Check(cv.RouteNow() is null, "route canvas: clearing it");
+    }
+
+    // a joined player's drag: their own copy, the pawn tool
+    using (var h = new CanvasHarness())
+    {
+        var cv = h.Canvas;
+        var lib = new PawnLibrary();
+        lib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Hero", Affiliation = "Player", Hero = true });
+        cv.Library = lib;
+        var rd = new MapDocument();
+        AddRoom(rd, 0, 0, 5, 5);
+        rd.SetRevealed(rd.RevealRoomCells(C(1, 1)), true);
+        rd.Pawns[C(1, 1)] = new Pawn { Cell = C(1, 1), TemplateId = "pc", DmOnly = false };
+        cv.RemoteDocument = rd;
+        cv.Mode = ToolMode.Pawn;
+        h.Press(1, 1);
+        h.MoveTo(4, 1);
+        Check(cv.RouteNow()?.Feet == 15, "route canvas: a player's drag shows the route");
+        h.Release(4, 1);
+        Check(cv.RouteNow() is null, "route canvas: gone after the player's drop");
+        cv.RemoteDocument = null;
+    }
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");
