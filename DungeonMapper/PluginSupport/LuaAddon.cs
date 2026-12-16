@@ -799,7 +799,7 @@ public sealed class LuaAddon
                 },
                 "textbox" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = OptText(t, "value") ?? "", Placeholder = OptText(t, "placeholder"), Tip = OptText(t, "tip"), OnChange = Change(t),
                     Suggestions = OptList(t, "suggestions") },
-                "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), StringValue = OptText(t, "value"), OnChange = Change(t),
+                "choice" => new UiNode { Kind = kind, Label = OptText(t, "label"), Options = OptList(t, "options"), Disabled = OptList(t, "disabled"), StringValue = OptText(t, "value"), OnChange = Change(t),
                     Style = OptText(t, "style"), Tip = OptText(t, "tip") },
                 "portrait" => new UiNode
                 {

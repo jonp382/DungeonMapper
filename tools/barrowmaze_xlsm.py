@@ -166,7 +166,9 @@ def rules(book):
     spells = []
     for sheet, table in (("Wizard", "SpellsWiza"), ("Priest", "SpellsPrie"), ("Necromancer", "SpellsNecr"), ("Other", "SpellsNecr11")):
         for row in book.table(table):
-            if not text(row.get("Spell")):
+            # the workbook's "Salve*" and the like (a ranger's remedies again,
+            # three tiers lower) are not spells of their own (user): skipped
+            if not text(row.get("Spell")) or text(row["Spell"]).endswith("*"):
                 continue
             spells.append({"list": text(row.get("Class")) or sheet, "tier": num(row.get("Tier")), "name": text(row["Spell"]),
                            "range": text(row.get("Range")), "duration": text(row.get("Duration")),

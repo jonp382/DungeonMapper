@@ -44,6 +44,11 @@ The barrowmaze button opens the campaign's parts:
   as rolled: the background, the talents and a dwarf's +2 HP become named
   bonuses on the sheet (max hp there is the typed one plus HP bonuses). Every
   roll goes in the dice log.
+- **spell catalog**: every Barrowmaze spell (wizard, priest, necromancer,
+  ranger remedies, bard) in a grid, tinted by list, with DC 10 + tier. Search
+  names and descriptions; filter by list and tier. Click a spell for all of it
+  (range, duration, description) and add it to a character's spells. A
+  spell's description also shows when it is clicked on the sheet.
 - **magic item** (the DM): a new weapon or armour in the item catalog, made
   from one already there with a bonus and more properties, maybe straight into
   a character's gear.

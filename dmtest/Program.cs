@@ -11643,7 +11643,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         hb.Campaign["characters"]!["bo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"class\":\"Fighter\",\"xp\":0,\"hp\":5,\"max_hp\":5,\"follower\":true,\"share\":0.5}");
         RaiseAll();
         hb.Bar["barrowmaze"].OnClick!();
-        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(9).SequenceEqual(new[] { "sell loot", "loot manager", "spending", "calendar", "loot log", "grave", "guild hall", "magic item", "import from the workbook" }),
+        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(10).SequenceEqual(new[] { "sell loot", "loot manager", "spending", "calendar", "loot log", "grave", "guild hall", "spell catalog", "magic item", "import from the workbook" }),
             $"barrowmaze: the hub opens sell loot, spending, calendar, loot log, grave and the guild hall ({string.Join(", ", All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null))})");
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "sell loot").OnClick!();
         var lootNow = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().Where(x => x?["group"]?.ToString() == "loot").Select(x => x!["name"]!.ToString()).ToList();
@@ -11918,6 +11918,67 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 $"loot manager: each one's loot, and everyone's worth and weight ({rows[1].Sub} / {string.Join(" / ", Texts(hb.Panels["loot"].Content))})");
             LootF().First(n => n.Kind == "textbox" && n.Label == "loot").OnChange!("");
             hi.Campaign["holders"] = keepHolders;
+            RaiseAll();
+        }
+        {
+            // --- the spell catalog: every spell in a grid, search, list and tier filters, the whole spell on a click ---
+            var keepChars = hb.Campaign["characters"]!.DeepClone();
+            All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "spell catalog").OnClick!();
+            List<DungeonMapper.PluginSupport.UiNode> SpH() => All(hb.Panels["spells"].Header!).ToList();
+            List<DungeonMapper.PluginSupport.UiNode> SpCells() => All(hb.Panels["spells"].Content).Where(n => n.Kind == "grid").SelectMany(n => n.Items).ToList();
+            string SpCount() => SpH().Last(n => n.Kind == "text").Text!;
+            Check(SpCount() == "127 of 127 spells" && SpCells().Count == 127 && SpCells()[0].Text == "Alarm" && SpCells()[0].Sub == "Wizard · level 1 · DC 11"
+                && (SpCells()[0].Tip ?? "").Contains("magical bell"),
+                $"spell catalog: every spell, its list, tier and DC 10 + tier, the description as its tip ({SpCount()}; {SpCells().FirstOrDefault()?.Sub})");
+            DungeonMapper.PluginSupport.UiNode Sort() => SpH().First(n => n.Kind == "choice" && n.Label == "sort by");
+            Check(Sort().Options.SequenceEqual(new[] { "spell level", "name", "class" }) && Sort().StringValue == "class" && Sort().Disabled.Count == 0
+                && SpH().Where(n => n.Kind == "row").Any(r => r.Items.Count(x => x.Kind == "choice" && x.Style == "dropdown") == 3),
+                "spell catalog: class, spell level and sort by are dropdowns in one row; sorted by class first");
+            Sort().OnChange!("name");
+            Check(SpCells().Select(c => c.Text).Zip(SpCells().Select(c => c.Text).Skip(1)).All(p => string.Compare(p.First!.ToLowerInvariant(), p.Second!.ToLowerInvariant(), StringComparison.Ordinal) <= 0),
+                $"spell catalog: sorted by name ({string.Join(", ", SpCells().Select(c => c.Text).Take(4))})");
+            Sort().OnChange!("spell level");
+            var lv = SpCells().Select(c => int.Parse(System.Text.RegularExpressions.Regex.Match(c.Sub!, @"level (-?\d+)").Groups[1].Value)).ToList();
+            Check(lv.Zip(lv.Skip(1)).All(p => p.First <= p.Second) && lv[0] == 1, $"spell catalog: sorted by spell level ({string.Join(",", lv.Take(8))})");
+            Sort().OnChange!("class");
+            SpH().First(n => n.Kind == "choice" && n.Label == "class").OnChange!("Priest");
+            SpH().First(n => n.Kind == "choice" && n.Label == "spell level").OnChange!("1");
+            Check(SpCount() == "6 of 127 spells" && SpCells().All(c => c.Sub == "level 1 · DC 11"), $"spell catalog: filtered by list and tier ({SpCount()})");
+            Check(Sort().Disabled.SequenceEqual(new[] { "class", "spell level" }) && Sort().StringValue == "name",
+                $"spell catalog: with a class and a level picked, both sorts are greyed out and it sorts by name ({string.Join(",", Sort().Disabled)} / {Sort().StringValue})");
+            SpH().First(n => n.Kind == "choice" && n.Label == "spell level").OnChange!("all");
+            Check(Sort().Disabled.SequenceEqual(new[] { "class" }) && Sort().StringValue == "spell level", $"spell catalog: one class picked: class greyed out, by spell level ({Sort().StringValue})");
+            SpH().First(n => n.Kind == "choice" && n.Label == "spell level").OnChange!("1");
+            SpH().First(n => n.Kind == "choice" && n.Label == "class").OnChange!("Ranger");
+            Check(SpH().First(n => n.Kind == "choice" && n.Label == "spell level").Options.SequenceEqual(new[] { "all", "2", "3", "4", "5", "6" })
+                && SpH().First(n => n.Kind == "choice" && n.Label == "spell level").StringValue == "all",
+                $"spell catalog: the tier chips are the list's own, a tier it lacks goes back to all ({string.Join(",", SpH().First(n => n.Kind == "choice" && n.Label == "spell level").Options)})");
+            SpH().First(n => n.Kind == "textbox").OnChange!("magic missile");
+            Check(SpCount() == "0 of 127 spells" && Texts(hb.Panels["spells"].Content).Contains("no spell matches"), "spell catalog: nothing found says so");
+            SpH().First(n => n.Kind == "choice" && n.Label == "class").OnChange!("all");
+            Check(SpCells().Select(c => c.Text).SequenceEqual(new[] { "Magic Missile" }), "spell catalog: search by name");
+            SpH().First(n => n.Kind == "textbox").OnChange!("BELL");
+            Check(SpCells().Select(c => c.Text).SequenceEqual(new[] { "Alarm" }), "spell catalog: search the descriptions too, any case");
+            SpCells()[0].OnClick!();
+            var spF = All(hb.Panels["spells"].Footer!).ToList();
+            var addTo = spF.First(n => n.Kind == "choice" && n.Label == "add to");
+            Check(SpCells()[0].Active && spF.Any(n => n.Kind == "section" && n.Text == "Alarm" && n.Sub == "Wizard · level 1 · DC 11")
+                && spF.Any(n => n.Text == "range Touch · 1 day") && spF.Any(n => (n.Text ?? "").StartsWith("You touch one object")) && addTo.Options.SequenceEqual(new[] { "Bo", "Mira" })
+                && !spF.First(n => n.Label == "add").Enabled,
+                $"spell catalog: a click shows the whole spell and who can learn it ({string.Join(" / ", addTo.Options)})");
+            addTo.OnChange!("Mira");
+            All(hb.Panels["spells"].Footer!).First(n => n.Label == "add").OnClick!();
+            RaiseAll();
+            Check(hb.Campaign["characters"]!["mira"]!["spells"]!.AsArray().Any(x => x!["name"]!.ToString() == "Alarm") && said.Any(x => x.text == "Mira learns Alarm"),
+                "spell catalog: added to Mira's spells");
+            All(hb.Panels["spells"].Footer!).First(n => n.Label == "add").OnClick!();
+            RaiseAll();
+            Check(said.Last().text == "barrowmaze: Mira has Alarm already" && hb.Campaign["characters"]!["mira"]!["spells"]!.AsArray().Count(x => x!["name"]!.ToString() == "Alarm") == 1,
+                $"spell catalog: a spell they know is not added twice ({said.Last().text})");
+            SpH().First(n => n.Kind == "textbox").OnChange!("");
+            Check(!SpCells().Any(c => c.Text!.EndsWith("*")), "spell catalog: no starred copies of the ranger's remedies");
+            SpCells().First(c => c.Text == "Alarm").OnClick!();
+            hb.Campaign["characters"] = keepChars;
             RaiseAll();
         }
         // --- the calendar: in-game days (the workbook's date numbers: 883 is Sun Jun 1), a month at a time ---
@@ -12836,7 +12897,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             { kind = "grid", columns = 2, widths = { 60, 30 }, items = { { text = "STR" }, { check = false, tip = "tick", on_click = function() dm.status("ticked") end } } },
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           local foot = { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
-            { kind = "choice", style = "dropdown", options = { "STR", "DEX" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
+            { kind = "choice", style = "dropdown", options = { "STR", "DEX", "CON" }, disabled = { "CON" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
           for k = 1, 30 do foot[#foot + 1] = { kind = "text", text = "foot line " .. k } end
           p.footer(foot)
           p.header { { kind = "textbox", label = "search", value = "" }, { kind = "text", text = "pinned on top" } }
@@ -12973,9 +13034,11 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             Pump();
         }
         var combo = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.ComboBox>().FirstOrDefault();
-        if (combo is not null) { combo.SelectedItem = "DEX"; Pump(); }
-        Check(combo is not null && combo.Items.Count == 2 && combo.SelectedItem as string == "DEX",
+        Avalonia.Controls.ComboBoxItem? ComboOpt(string o) => combo?.Items.OfType<Avalonia.Controls.ComboBoxItem>().FirstOrDefault(x => x.Tag as string == o);
+        if (combo is not null) { combo.SelectedItem = ComboOpt("DEX"); Pump(); }
+        Check(combo is not null && combo.Items.Count == 3 && (combo.SelectedItem as Avalonia.Controls.ComboBoxItem)?.Tag as string == "DEX",
             "addon panels: a choice with style dropdown is a dropdown");
+        Check(ComboOpt("CON") is { IsEnabled: false } && ComboOpt("STR") is { IsEnabled: true }, "addon panels: a dropdown's disabled options are greyed out");
         // a collapsible section starts folded; unfolded, it stays so when redrawn
         IEnumerable<Avalonia.Visual> Desc() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame());
         var hiddenTb = Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "hidden thing");

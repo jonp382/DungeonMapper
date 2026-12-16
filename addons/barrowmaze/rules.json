@@ -4292,46 +4292,6 @@
    "name": "Curative",
    "range": "Touch",
    "tier": 6
-  },
-  {
-   "description": "Heals 1 HP",
-   "duration": "Instant",
-   "list": "Ranger",
-   "name": "Salve*",
-   "range": "Touch",
-   "tier": -1
-  },
-  {
-   "description": "You can't be surprised for 6 turns",
-   "duration": "Instant",
-   "list": "Ranger",
-   "name": "Stimulant*",
-   "range": "Touch",
-   "tier": 0
-  },
-  {
-   "description": "Advantage on attacks and damage for 1d6 rounds",
-   "duration": "Instant",
-   "list": "Ranger",
-   "name": "Berserk*",
-   "range": "Touch",
-   "tier": 2
-  },
-  {
-   "description": "Ends one poison or disease",
-   "duration": "Instant",
-   "list": "Ranger",
-   "name": "Restorative*",
-   "range": "Touch",
-   "tier": 3
-  },
-  {
-   "description": "Equivalent to a Potion of Healing",
-   "duration": "Instant",
-   "list": "Ranger",
-   "name": "Curative*",
-   "range": "Touch",
-   "tier": 4
   }
  ],
  "talents": {

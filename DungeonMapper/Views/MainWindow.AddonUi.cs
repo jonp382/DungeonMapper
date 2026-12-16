@@ -733,9 +733,16 @@ public partial class MainWindow
             case "choice" when n.Style == "dropdown":
             {
                 var combo = new ComboBox { MinWidth = 90, VerticalAlignment = VerticalAlignment.Center, PlaceholderText = "pick" };
-                foreach (var o in n.Options) combo.Items.Add(o);
-                combo.SelectedItem = n.Options.Contains(n.StringValue ?? "") ? n.StringValue : null;
-                combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string o && o != n.StringValue) AddonCall(p, () => n.OnChange?.Invoke(o)); };
+                ComboBoxItem? current = null;
+                foreach (var o in n.Options)
+                {
+                    // a disabled option shows greyed out and can not be picked
+                    var item = new ComboBoxItem { Content = o, Tag = o, IsEnabled = !n.Disabled.Contains(o) };
+                    combo.Items.Add(item);
+                    if (o == n.StringValue) current = item;
+                }
+                combo.SelectedItem = current;
+                combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is ComboBoxItem { Tag: string o } && o != n.StringValue) AddonCall(p, () => n.OnChange?.Invoke(o)); };
                 if (!string.IsNullOrWhiteSpace(n.Tip)) ToolTip.SetTip(combo, n.Tip);
                 c = Labeled(n.Label, combo);
                 break;
@@ -746,7 +753,9 @@ public partial class MainWindow
                 foreach (var o in n.Options)
                 {
                     var opt = o;
-                    chips.Children.Add(Chip(o, o == n.StringValue, null, () => AddonCall(p, () => n.OnChange?.Invoke(opt))));
+                    var chip = Chip(o, o == n.StringValue, null, () => AddonCall(p, () => n.OnChange?.Invoke(opt)));
+                    chip.IsEnabled = !n.Disabled.Contains(o);
+                    chips.Children.Add(chip);
                 }
                 c = Labeled(n.Label, chips);
                 break;

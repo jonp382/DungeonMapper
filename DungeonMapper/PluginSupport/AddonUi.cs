@@ -47,6 +47,8 @@ public sealed class UiNode
     public List<string> Suggestions { get; init; } = new();
     public string? StringValue { get; init; }
     public List<string> Options { get; init; } = new();
+    /// a choice's options shown greyed out, not pickable
+    public List<string> Disabled { get; init; } = new();
     /// row: its pieces. list: its items (kind "item")
     public List<UiNode> Items { get; init; } = new();
     /// a column's width (null = as wide as its pieces)

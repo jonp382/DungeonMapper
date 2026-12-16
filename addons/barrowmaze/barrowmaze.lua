@@ -55,6 +55,13 @@ local DC_OF = {}
 for _, s in ipairs(rules.spell_dcs) do
   if DC_OF[s.spell] == nil then DC_OF[s.spell] = s.dc end
 end
+-- the spell list (Barrowmaze's spells, with descriptions): by name, the
+-- first list's. a spell the table has no DC for: 10 + its tier (user)
+local SPELL_INFO = {}
+for _, s in ipairs(rules.spells) do
+  if SPELL_INFO[s.name] == nil then SPELL_INFO[s.name] = s end
+  if DC_OF[s.name] == nil then DC_OF[s.name] = 10 + s.tier end
+end
 local SPELL_NAMES = {}
 for name in pairs(DC_OF) do SPELL_NAMES[#SPELL_NAMES + 1] = name end
 table.sort(SPELL_NAMES)
@@ -933,6 +940,11 @@ local function spell_footer(type_id, c, n, i)
     report(set(type_id, "spells", l))
   end
   local items = { { kind = "section", title = sp.name, description = sp.dc and ("DC " .. sp.dc .. " (the table's " .. sp.base_dc .. " - casting mod " .. n.casting .. ")") or "no DC in the spell table" } }
+  local info = SPELL_INFO[(sp.name or ""):match("^(.-) %(") or sp.name or ""]
+  if info then
+    items[#items + 1] = { kind = "text", text = info.list .. " spell level " .. info.tier .. " · range " .. info.range .. " · " .. info.duration, style = "muted" }
+    items[#items + 1] = { kind = "text", text = info.description }
+  end
   if not can then return items end
   local colors, icons = { "none" }, { "none" }
   for _, x in ipairs(SPELL_COLORS) do colors[#colors + 1] = x[1] end
@@ -1395,7 +1407,8 @@ local function draw_import()
     { kind = "button", label = "calendar", on_click = function() open_part("calendar") end },
     { kind = "button", label = "loot log", on_click = function() open_part("log") end },
     { kind = "button", label = "grave", on_click = function() open_part("grave") end },
-    { kind = "button", label = "guild hall", on_click = function() open_part("guild") end } }
+    { kind = "button", label = "guild hall", on_click = function() open_part("guild") end },
+    { kind = "button", label = "spell catalog", on_click = function() open_part("spells") end } }
   if dm.is_dm() then hub[#hub + 1] = { kind = "button", label = "magic item", on_click = function() open_part("magic") end } end
   if not dm.is_dm() then import_panel.set { hub }; return end
   local items = {
@@ -3151,6 +3164,126 @@ guild_action = function(player, a)
 end
 end
 
+-- ---- the spell catalog: every Barrowmaze spell (rules.spells, the
+-- workbook's lists with their descriptions) in a grid; search, filters by
+-- list and tier, a click shows the whole spell and adds it to a character.
+-- DC 10 + the tier (user) ----
+
+local draw_spells
+do
+local LIST_COLORS = { Wizard = "#5ca9f2", Priest = "#f2c94c", Necromancer = "#a98af2", Ranger = "#62c66e", Bard = "#e57cc8" }
+local sp_search, sp_list, sp_tier, sp_pick, sp_to = "", "all", "all", nil, nil
+-- sort: class (then spell level, then name), spell level (then name), name.
+-- one that sorts nothing here (class with one class picked, spell level
+-- with one tier) is greyed out and the next one sorts (user)
+local SPELL_SORTS = { "spell level", "name", "class" }
+local sp_sort = "class"
+
+local function lists()
+  local out, seen = {}, {}
+  for _, x in ipairs(rules.spells) do if not seen[x.list] then seen[x.list] = true; out[#out + 1] = x.list end end
+  return out
+end
+
+-- the characters a spell can go to: those this screen may edit
+local function casters()
+  local out = {}
+  for _, t in ipairs(dm.campaign.pawn_types()) do
+    if t.hero and t.side == "Player" and character(t.id) and editable(t.id) then out[#out + 1] = { id = t.id, name = t.name } end
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
+local function add_spell(type_id, name)
+  local c = character(type_id)
+  if not c then return false, "who?" end
+  for _, x in ipairs(c.spells or {}) do
+    if x.name == name then return false, name_of(type_id) .. " has " .. name .. " already" end
+  end
+  local l = {}
+  for _, x in ipairs(c.spells or {}) do l[#l + 1] = { name = x.name, lost = x.lost, color = x.color, icon = x.icon } end
+  l[#l + 1] = { name = name, lost = false }
+  local ok, why = set(type_id, "spells", l)
+  if ok then dm.status(name_of(type_id) .. " learns " .. name, "success") end
+  return ok, why
+end
+
+draw_spells = function()
+  local p = panels.spells
+  if not p then return end
+  local want = (sp_search or ""):lower():match("^%s*(.-)%s*$")
+  -- tiers of the list picked (a ranger's remedies go from -1)
+  local tiers, seen_t = {}, {}
+  for _, x in ipairs(rules.spells) do
+    if (sp_list == "all" or x.list == sp_list) and not seen_t[x.tier] then seen_t[x.tier] = true; tiers[#tiers + 1] = x.tier end
+  end
+  table.sort(tiers)
+  if sp_tier ~= "all" and not seen_t[tonumber(sp_tier)] then sp_tier = "all" end
+  local tier_opts = { "all" }
+  for _, t in ipairs(tiers) do tier_opts[#tier_opts + 1] = tostring(t) end
+  local off = {}
+  if sp_list ~= "all" then off[#off + 1] = "class" end
+  if sp_tier ~= "all" then off[#off + 1] = "spell level" end
+  local function is_off(k) for _, o in ipairs(off) do if o == k then return true end end return false end
+  local sort = sp_sort
+  if is_off(sort) then sort = is_off("spell level") and "name" or "spell level" end
+  local order = {}
+  for i, x in ipairs(rules.spells) do order[#order + 1] = i end
+  local list_rank = {}
+  for k, l in ipairs(lists()) do list_rank[l] = k end
+  table.sort(order, function(i, j)
+    local a, b = rules.spells[i], rules.spells[j]
+    if sort == "class" and a.list ~= b.list then return list_rank[a.list] < list_rank[b.list] end
+    if sort ~= "name" and a.tier ~= b.tier then return a.tier < b.tier end
+    if a.name:lower() ~= b.name:lower() then return a.name:lower() < b.name:lower() end
+    return i < j
+  end)
+  local cells, shown, picked = {}, 0, nil
+  for _, i in ipairs(order) do
+    local x = rules.spells[i]
+    local hit = want == "" or x.name:lower():find(want, 1, true) or x.description:lower():find(want, 1, true)
+    if hit and (sp_list == "all" or x.list == sp_list) and (sp_tier == "all" or tostring(x.tier) == sp_tier) then
+      shown = shown + 1
+      if sp_pick == i then picked = x end
+      cells[#cells + 1] = { text = x.name, sub = (sp_list == "all" and (x.list .. " · ") or "") .. "level " .. x.tier .. " · DC " .. (10 + x.tier),
+        tip = x.description, active = sp_pick == i, style = { fill = LIST_COLORS[x.list] or "#b4b4b4" },
+        on_click = function() sp_pick = (sp_pick ~= i) and i or nil; draw_spells() end }
+    end
+  end
+  local list_opts = { "all" }
+  for _, l in ipairs(lists()) do list_opts[#list_opts + 1] = l end
+  p.header {
+    { kind = "textbox", label = "search", value = sp_search, placeholder = "a name or words in the description", on_change = function(v) sp_search = v; draw_spells() end },
+    { kind = "row",
+      { kind = "choice", style = "dropdown", label = "class", options = list_opts, value = sp_list, on_change = function(v) sp_list = v; draw_spells() end },
+      { kind = "choice", style = "dropdown", label = "spell level", options = tier_opts, value = sp_tier, on_change = function(v) sp_tier = v; draw_spells() end },
+      { kind = "choice", style = "dropdown", label = "sort by", options = SPELL_SORTS, disabled = off, value = sort,
+        tip = #off > 0 and ("greyed out: " .. table.concat(off, " and ") .. " sorts nothing with one picked") or nil,
+        on_change = function(v) sp_sort = v; draw_spells() end } },
+    { kind = "text", text = shown .. " of " .. #rules.spells .. " spells", style = "muted" },
+  }
+  if #cells > 0 then p.set { { kind = "grid", columns = 3, items = cells } }
+  else p.set { { kind = "text", text = "no spell matches", style = "muted" } } end
+  -- the picked spell, whole, pinned at the bottom
+  if not picked then p.footer(nil); return end
+  local foot = { { kind = "section", title = picked.name, description = picked.list .. " · level " .. picked.tier .. " · DC " .. (10 + picked.tier) },
+    { kind = "text", text = "range " .. picked.range .. " · " .. picked.duration, style = "muted" },
+    { kind = "text", text = picked.description } }
+  local who = casters()
+  if #who > 0 then
+    local names, by = {}, {}
+    for _, w in ipairs(who) do names[#names + 1] = w.name; by[w.name] = w.id end
+    if not (sp_to and by[sp_to]) then sp_to = nil end
+    foot[#foot + 1] = { kind = "row",
+      { kind = "choice", style = "dropdown", label = "add to", options = names, value = sp_to or "", on_change = function(v) sp_to = v; draw_spells() end },
+      { kind = "button", label = "add", style = "primary", enabled = sp_to ~= nil, tip = sp_to and nil or "pick who learns it",
+        on_click = function() report(add_spell(by[sp_to], picked.name)) end } }
+  end
+  p.footer(foot)
+end
+end
+
 -- ---- a magic item (the workbook's Boon): a new catalog item from a weapon
 -- or armour, with a bonus and properties, maybe given to someone ----
 
@@ -3267,8 +3400,8 @@ draw_magic = function()
   p.set(items)
 end
 
-local DRAW = { loot = draw_loot, magic = draw_magic, bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
-local TITLES = { loot = { "loot manager", 500 }, magic = { "magic item", 420 }, bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
+local DRAW = { spells = draw_spells, loot = draw_loot, magic = draw_magic, bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
+local TITLES = { spells = { "spell catalog", 560 }, loot = { "loot manager", 500 }, magic = { "magic item", 420 }, bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
 local function open(which)
   if not panels[which] then panels[which] = dm.panel { id = which, title = TITLES[which][1], width = TITLES[which][2] } end
   DRAW[which]()
