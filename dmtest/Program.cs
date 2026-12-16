@@ -13168,6 +13168,72 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 }
 
 
+// --- the old fixed frames float like addon panels (user, Dec 16): pawn
+// management (the shared dialog frame), door presets and maps move by the
+// title, fold to it and resize from the corner; each open starts afresh ---
+{
+    var w = new DungeonMapper.Views.MainWindow { Width = 1400, Height = 900 };
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        w.Show();
+        void Pump() { for (int i = 0; i < 4; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        Pump();
+        T F<T>(string name) => (T)t.GetField(name, flags)!.GetValue(w)!;
+        void Call(string name) { t.GetMethod(name, flags, Type.EmptyTypes)!.Invoke(w, null); Pump(); }
+        var modal = F<Avalonia.Controls.Border>("ModalOverlay");
+        var header = F<Avalonia.Controls.Border>("ModalHeader");
+        var body = F<Avalonia.Controls.Border>("ModalBody");
+        var area = ((Avalonia.Controls.Control)((Avalonia.Controls.Control)modal.Parent!).Parent!).Bounds;
+        Call("ShowPawnManagement");
+        Check(modal.IsVisible && Math.Abs(modal.Margin.Left - (area.Width - 880) / 2) < 1 && Math.Abs(modal.Margin.Top - (area.Height - 640) / 2) < 1,
+            $"floating frames: pawn management opens centered ({modal.Margin})");
+        Avalonia.Controls.Button FoldOf(Avalonia.Controls.Border frame) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(frame).OfType<Avalonia.Controls.Button>().First(b => b.Tag as string == "float-fold");
+        Avalonia.Controls.Border GripOf(Avalonia.Controls.Border frame) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(frame).OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "float-grip");
+        Check(FoldOf(modal) is not null && GripOf(modal) is not null && header.Cursor is not null, "floating frames: a fold button and a resize corner");
+        // drag the title, then the corner
+        void Drag(Avalonia.Controls.Control from, double dx, double dy)
+        {
+            var at = from.TranslatePoint(new Avalonia.Point(from.Bounds.Width / 2, from.Bounds.Height / 2), w)!.Value;
+            Avalonia.Headless.HeadlessWindowExtensions.MouseDown(w, at, Avalonia.Input.MouseButton.Left);
+            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, at + new Avalonia.Point(dx / 2, dy / 2));
+            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(w, at + new Avalonia.Point(dx, dy));
+            Avalonia.Headless.HeadlessWindowExtensions.MouseUp(w, at + new Avalonia.Point(dx, dy), Avalonia.Input.MouseButton.Left);
+            Pump();
+        }
+        var before = modal.Margin;
+        var title = F<Avalonia.Controls.TextBlock>("ModalTitle");
+        Drag(title, -100, -50);
+        Check(Math.Abs(modal.Margin.Left - (before.Left - 100)) < 1 && Math.Abs(modal.Margin.Top - (before.Top - 50)) < 1, $"floating frames: the title moves it ({before} -> {modal.Margin})");
+        Drag(GripOf(modal), 60, 40);
+        Check(Math.Abs(modal.Width - 940) < 1 && Math.Abs(modal.Height - 680) < 1, $"floating frames: the corner resizes it ({modal.Width}x{modal.Height})");
+        Call("ShowPawnManagement");
+        Check(Math.Abs(modal.Width - 940) < 1 && Math.Abs(modal.Margin.Left - (before.Left - 100)) < 1, "floating frames: redrawn (a tab, a refresh), it stays where and as big as it was");
+        FoldOf(modal).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Pump();
+        Check(!body.IsVisible && modal.Bounds.Height < 120 && FoldOf(modal).Content as string == "▸", $"floating frames: folded to its title ({modal.Bounds.Height:0})");
+        FoldOf(modal).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Pump();
+        Check(body.IsVisible && Math.Abs(modal.Height - 680) < 1, "floating frames: unfolded at its size");
+        t.GetMethod("CloseManage", flags)!.Invoke(w, null); Pump();
+        Call("ShowPawnManagement");
+        Check(Math.Abs(modal.Width - 880) < 1 && Math.Abs(modal.Margin.Left - (area.Width - 880) / 2) < 1, "floating frames: opened again, centered at its own size");
+        t.GetMethod("CloseManage", flags)!.Invoke(w, null); Pump();
+        // door presets and maps too
+        var doors = F<Avalonia.Controls.Border>("DoorPresetsOverlay");
+        Call("ShowDoorPresets");
+        Check(doors.IsVisible && Math.Abs(doors.Margin.Left - (area.Width - 660) / 2) < 1 && FoldOf(doors) is not null, $"floating frames: door presets opens centered, with a fold button ({doors.Margin})");
+        Drag(GripOf(doors), 40, 0);
+        Check(Math.Abs(doors.Width - 700) < 1, "floating frames: door presets resizes");
+        doors.IsVisible = false;
+        var maps = F<Avalonia.Controls.Border>("MapsOverlay");
+        Call("ShowMaps");
+        Check(maps.IsVisible && Math.Abs(maps.Margin.Left - 8) < 1 && maps.Margin.Top > area.Height / 3 && FoldOf(maps) is not null,
+            $"floating frames: the maps panel opens bottom left, with a fold button ({maps.Margin})");
+    }
+    finally { w.Close(); }
+}
 // --- addon panels: rows with two lines do not overlap, the scroll stays
 // where it was when the addon redraws, a scroll bar that stays, a resize corner ---
 {

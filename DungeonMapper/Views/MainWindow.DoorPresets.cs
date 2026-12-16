@@ -63,7 +63,10 @@ public partial class MainWindow
         FlushSettings();
         if (_doorSel is null || !ActivePresets.DoorTypes.Contains(_doorSel))
             _doorSel = ActivePresets.DoorTypes.FirstOrDefault();
+        MakeFloating(DoorPresetsOverlay, Centered);
+        bool opening = !DoorPresetsOverlay.IsVisible;
         DoorPresetsOverlay.IsVisible = true;
+        if (opening) OpenFloating(DoorPresetsOverlay);
         RefreshDoorPresets();
     }
 

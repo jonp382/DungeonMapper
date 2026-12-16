@@ -386,8 +386,15 @@ public partial class MainWindow
 
     private void ShowModal(double width, double height, string title, string? subtitle, Control body, bool tabbed = false)
     {
-        ModalOverlay.Width = width;
-        ModalOverlay.Height = height;
+        MakeFloating(ModalOverlay, Centered);
+        // the same dialog redrawn (a tab, a refresh) keeps where and how big
+        // the user made it; another dialog opens centered at its own size
+        bool again = ModalOverlay.IsVisible && ModalTitle.Text == title;
+        if (!again)
+        {
+            ModalOverlay.Width = width;
+            ModalOverlay.Height = height;
+        }
         ModalTitle.Text = title;
         ModalSubtitle.Text = subtitle ?? "";
         ModalSubtitle.IsVisible = subtitle is not null;
@@ -400,6 +407,7 @@ public partial class MainWindow
         ManageTabStatuses.Classes.Set("on", _manageTab == "statuses");
         ModalBody.Child = body;
         ModalOverlay.IsVisible = true;
+        if (!again) OpenFloating(ModalOverlay, keepSize: true);
     }
 
     // the affiliations and status styles tabs with their import / export footer

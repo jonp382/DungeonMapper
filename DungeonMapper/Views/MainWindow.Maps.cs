@@ -81,7 +81,11 @@ public partial class MainWindow
     private void ShowMaps()
     {
         if (_mapRenameBox is not null) FinishMapRename(true);
+        // bottom left of the map, where it always opened
+        MakeFloating(MapsOverlay, (area, s) => new Point(8, Math.Max(0, area.Height - s.Height - 8)));
+        bool opening = !MapsOverlay.IsVisible;
         MapsOverlay.IsVisible = true;
+        if (opening) OpenFloating(MapsOverlay);
         MapsRows.Children.Clear();
         for (int i = 0; i < _project.Maps.Count; i++)
             MapsRows.Children.Add(MapRow(i, _project.Maps[i]));
