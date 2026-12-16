@@ -11454,7 +11454,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         // spells: cells with the DC; a color and icon of the player's; lost is gray
         DungeonMapper.PluginSupport.UiNode Spell() => All(hb.Panels["sheet"].Content).First(n => n.Kind == "item" && n.Text == "Light (from a ring)");
         Spell().OnClick!();
-        SheetAll().First(n => n.Kind == "choice" && n.Label == "color").OnChange!("red");
+        var spColor = SheetAll().First(n => n.Kind == "color" && n.Label == "color");
+        Check(spColor.StringValue is null && spColor.Clearable && !SheetAll().Any(n => n.Kind == "choice" && n.Label == "color"), "sheet: a spell's color is a color picker, none yet");
+        spColor.OnChange!("#e05a50");
         RaiseAll();
         SheetAll().First(n => n.Kind == "choice" && n.Label == "icon").OnChange!("flame");
         RaiseAll();
@@ -11462,9 +11464,18 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"sheet: a spell is a cell with its DC, in its color, its icon in the bottom right ({Spell().Fill} {Spell().CellStyle?.Icons?[0].Icon})");
         SheetAll().First(n => n.Kind == "toggle" && n.Label == "lost").OnChange!(true);
         RaiseAll();
-        Check(Spell().Fill is null && Spell().CellStyle is null && Spell().Dim && Spell().Sub == "DC 11 · lost" && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "red",
+        Check(Spell().Fill is null && Spell().CellStyle is null && Spell().Dim && Spell().Sub == "DC 11 · lost" && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "#e05a50",
             "sheet: a lost spell is gray, its color kept for later");
         SheetAll().First(n => n.Kind == "toggle" && n.Label == "lost").OnChange!(false);
+        RaiseAll();
+        // a color named before the picker (red, green ...) still shows as it did; "none" takes it off
+        hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"] = "green";
+        RaiseAll();
+        Check(Spell().Fill == "#62c66e" && SheetAll().First(n => n.Kind == "color" && n.Label == "color").StringValue == "#62c66e", $"sheet: an old named color still shows ({Spell().Fill})");
+        SheetAll().First(n => n.Kind == "color" && n.Label == "color").OnChange!("");
+        RaiseAll();
+        Check(Spell().Fill is null && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"] is null, "sheet: none takes a spell's color off");
+        SheetAll().First(n => n.Kind == "color" && n.Label == "color").OnChange!("#e05a50");
         RaiseAll();
         {
             // spells: a sort and filters only change the view; edit reorders them for good
@@ -11478,7 +11489,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             DungeonMapper.PluginSupport.UiNode SpellGrid() => All(hb.Panels["sheet"].Content).First(n => n.Kind == "grid" && n.Items.Any(c => c.Text == "Sleep"));
             List<string> Names() => SpellGrid().Items.Select(c => c.Text ?? "").ToList();
             SpellGrid().Items.First(c => c.Text == "Sleep").OnClick!();
-            SheetAll().First(n => n.Kind == "choice" && n.Label == "color" && n.Options.Contains("blue")).OnChange!("blue");
+            SheetAll().First(n => n.Kind == "color" && n.Label == "color").OnChange!("#5ca9f2");
             RaiseAll();
             SpellGrid().Items.First(c => c.Text == "Sleep").OnClick!(); // closed again
             var saved = new[] { "Light (from a ring)", "Sleep", "Charm Person" };
@@ -11489,18 +11500,17 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             Check(Names().SequenceEqual(new[] { "Charm Person", "Light (from a ring)", "Sleep" }) && Choice("sort").StringValue == "name" && SheetAll().Any(n => n.Label == "✕")
                 && hb.Steps.Count == steps && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["name"]!.ToString() == "Light (from a ring)",
                 $"spells: sorted by name, only on the sheet ({string.Join(", ", Names())})");
-            Choice("sort").OnChange!("color");
-            Check(Names().SequenceEqual(new[] { "Light (from a ring)", "Sleep", "Charm Person" }), $"spells: sorted by color, the chips' order, none last ({string.Join(", ", Names())})");
+            Check(Choice("sort").Options.SequenceEqual(new[] { "name", "DC", "icon" }), $"spells: sorts by name, DC or icon, not color ({string.Join(", ", Choice("sort").Options)})");
+            Choice("sort").OnChange!("icon");
+            Check(Names().SequenceEqual(new[] { "Light (from a ring)", "Charm Person", "Sleep" }), $"spells: sorted by icon, those with none last by name ({string.Join(", ", Names())})");
             Choice("sort").OnChange!("DC");
             var dcs = SpellGrid().Items.Select(c => c.Sub!.StartsWith("DC ") ? int.Parse(c.Sub.Substring(3).Split(' ')[0]) : 999).ToList();
             Check(dcs.Zip(dcs.Skip(1)).All(z => z.First <= z.Second), $"spells: sorted by DC ({string.Join(", ", SpellGrid().Items.Select(c => c.Sub))})");
-            Check(Choice("color filter").Options.SequenceEqual(new[] { "all", "red", "blue" }) && Choice("icon filter").Options.SequenceEqual(new[] { "all", "flame" }),
-                $"spells: the filters offer the colors and icons the spells have ({string.Join(",", Choice("color filter").Options)})");
-            Choice("color filter").OnChange!("blue");
-            Check(Names().SequenceEqual(new[] { "Sleep" }), $"spells: filtered by color ({string.Join(", ", Names())})");
+            Check(!SheetAll().Any(n => n.Kind == "choice" && n.Label == "color filter") && Choice("icon filter").Options.SequenceEqual(new[] { "all", "flame" }),
+                "spells: no color filter (colors are picked freely); the icon filter offers the icons the spells have");
             Choice("icon filter").OnChange!("flame");
-            Check(!All(hb.Panels["sheet"].Content).Any(n => n.Kind == "grid" && n.Items.Any(c => c.Text == "Sleep" || c.Text == "Light (from a ring)"))
-                && All(hb.Panels["sheet"].Content).Any(n => n.Text == "no spell has that"), "spells: filters together; none left says so");
+            var iconShown = All(hb.Panels["sheet"].Content).Where(n => n.Kind == "grid" && n.Items.Any(c => c.Text == "Light (from a ring)")).SelectMany(n => n.Items).Select(c => c.Text).ToList();
+            Check(iconShown.SequenceEqual(new[] { "Light (from a ring)" }), $"spells: filtered by icon ({string.Join(", ", iconShown)})");
             SheetAll().First(n => n.Label == "✕").OnClick!();
             Check(Names().SequenceEqual(saved) && Choice("sort").StringValue == "" && !SheetAll().Any(n => n.Label == "✕"), "spells: the x clears the sort and the filters");
             // the view is kept (for the session) when the sheet is drawn again
@@ -11517,7 +11527,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             RaiseAll();
             var nowSaved = hb.Campaign["characters"]!["mira"]!["spells"]!.AsArray().Select(x => x!["name"]!.ToString()).ToList();
             Check(nowSaved.SequenceEqual(new[] { "Sleep", "Charm Person", "Light (from a ring)" }) && Names().SequenceEqual(nowSaved) && hb.Steps.Last() == "Mira's spells"
-                && hb.Campaign["characters"]!["mira"]!["spells"]![1]!["color"] is null && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "blue",
+                && hb.Campaign["characters"]!["mira"]!["spells"]![1]!["color"] is null && hb.Campaign["characters"]!["mira"]!["spells"]![0]!["color"]!.ToString() == "#5ca9f2",
                 $"spells: a drag saves the new order, as one step ({string.Join(", ", nowSaved)})");
             SheetAll().First(n => n.Label == "done").OnClick!();
             Check(SpellGrid().OnMove is null && Choice("sort").StringValue == "" && SheetAll().Any(n => n.Placeholder == "add a spell"), "spells: done leaves edit; the sort stays cleared");
@@ -12055,12 +12065,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"calendar: ending a day before planned ones gives the next everyone's entries ({cal.ToJsonString()})");
         // marks: a color tints the day, an icon goes in its corner
         CalP().First(n => n.Kind == "grid").Items[0].OnClick!();
-        CalP().First(n => n.Kind == "choice" && n.Label == "mark").OnChange!("red");
+        Check(CalP().First(n => n.Kind == "color" && n.Label == "mark") is { StringValue: null, Clearable: true }, "calendar: a day's mark is a color picker");
+        CalP().First(n => n.Kind == "color" && n.Label == "mark").OnChange!("#e05a50");
         RaiseAll();
         CalP().First(n => n.Kind == "choice" && n.Options.Contains("skull")).OnChange!("skull");
         RaiseAll();
         var marked = hb.Panels["calendar"].Content.First(n => n.Kind == "grid").Items[0];
-        Check(marked.Fill == "#e05a50" && marked.Icon == "skull" && hb.Campaign["calendar"]![0]!["color"]!.ToString() == "red" && hb.Steps.Last() == "Sun Jun 1: mark red, skull",
+        Check(marked.Fill == "#e05a50" && marked.Icon == "skull" && hb.Campaign["calendar"]![0]!["color"]!.ToString() == "#e05a50" && hb.Steps.Last() == "Sun Jun 1: mark #e05a50, skull",
             $"calendar: a mark tints the day and puts its icon in the corner ({marked.Fill} {marked.Icon})");
         // searching the notes: the days that have it, outlined; clicking one jumps there
         CalP().First(n => n.Kind == "textbox" && n.Label == "search the notes").OnChange!("FAIR");
@@ -12897,7 +12908,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             { kind = "grid", columns = 2, widths = { 60, 30 }, items = { { text = "STR" }, { check = false, tip = "tick", on_click = function() dm.status("ticked") end } } },
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           local foot = { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
-            { kind = "choice", style = "dropdown", options = { "STR", "DEX", "CON" }, disabled = { "CON" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end } }
+            { kind = "choice", style = "dropdown", options = { "STR", "DEX", "CON" }, disabled = { "CON" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end },
+            { kind = "color", label = "mark", value = "#5ca9f2", clearable = true, on_change = function(v) dm.status("color [" .. v .. "]") end },
+            { kind = "color", label = "unset", on_change = function(v) dm.status("color2 " .. v) end } }
           for k = 1, 30 do foot[#foot + 1] = { kind = "text", text = "foot line " .. k } end
           p.footer(foot)
           p.header { { kind = "textbox", label = "search", value = "" }, { kind = "text", text = "pinned on top" } }
@@ -13039,6 +13052,18 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(combo is not null && combo.Items.Count == 3 && (combo.SelectedItem as Avalonia.Controls.ComboBoxItem)?.Tag as string == "DEX",
             "addon panels: a choice with style dropdown is a dropdown");
         Check(ComboOpt("CON") is { IsEnabled: false } && ComboOpt("STR") is { IsEnabled: true }, "addon panels: a dropdown's disabled options are greyed out");
+        {
+            // the color piece: the app's color button (swatch + hex), "none" for one with no color, a none button when clearable
+            var footTexts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.TextBlock>().Select(x => x.Text).ToList();
+            var colorBtns = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.Button>().Where(b => b.Classes.Contains("color")).ToList();
+            var noneBtn = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(footSv!).OfType<Avalonia.Controls.Button>().FirstOrDefault(b => b.Content as string == "none");
+            Check(colorBtns.Count == 2 && footTexts.Contains("#5ca9f2") && footTexts.Contains("none") && colorBtns.All(b => b.Flyout is Avalonia.Controls.Flyout) && noneBtn is not null,
+                $"addon panels: a color piece is the app's color button, none when unset, a none button when clearable ({colorBtns.Count})");
+            noneBtn?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Pump();
+            var stNow = ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text;
+            Check(stNow == "color []", $"addon panels: the none button clears the color ({stNow})");
+        }
         // a collapsible section starts folded; unfolded, it stays so when redrawn
         IEnumerable<Avalonia.Visual> Desc() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Frame());
         var hiddenTb = Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "hidden thing");

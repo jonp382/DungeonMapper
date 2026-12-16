@@ -14,7 +14,7 @@ namespace DungeonMapper.PluginSupport;
 /// UiNode.Kinds; each kind reads only the fields it needs
 public sealed class UiNode
 {
-    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag", "grid", "icon"];
+    public static readonly string[] Kinds = ["text", "section", "button", "row", "toggle", "number", "textbox", "choice", "list", "divider", "portrait", "column", "tag", "grid", "icon", "color"];
 
     public string Kind { get; init; } = "text";
     /// text, section title, list item text
@@ -49,6 +49,8 @@ public sealed class UiNode
     public List<string> Options { get; init; } = new();
     /// a choice's options shown greyed out, not pickable
     public List<string> Disabled { get; init; } = new();
+    /// a color piece: a "none" button that clears it (on_change(""))
+    public bool Clearable { get; init; }
     /// row: its pieces. list: its items (kind "item")
     public List<UiNode> Items { get; init; } = new();
     /// a column's width (null = as wide as its pieces)

@@ -790,6 +790,8 @@ public sealed class LuaAddon
                     Items = t["items"].TryRead<LuaTable>(out var ci) ? Nodes(ci, where, depth + 1) : Nodes(t, where, depth + 1),
                 },
                 "row" => new UiNode { Kind = kind, Items = t["items"].TryRead<LuaTable>(out var ri) ? Nodes(ri, where, depth + 1) : Nodes(t, where, depth + 1) },
+                "color" => new UiNode { Kind = kind, Label = OptText(t, "label"), StringValue = Hex(OptText(t, "value")), Tip = OptText(t, "tip"), OnChange = Change(t),
+                    Clearable = OptBool(t, "clearable") },
                 "toggle" => new UiNode { Kind = kind, Label = OptText(t, "label") ?? "", BoolValue = OptBool(t, "value"), Tip = OptText(t, "tip"), OnChange = Change(t) },
                 "number" => new UiNode
                 {

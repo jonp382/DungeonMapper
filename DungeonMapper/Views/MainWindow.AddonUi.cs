@@ -730,6 +730,33 @@ public partial class MainWindow
                 c = g;
                 break;
             }
+            case "color":
+            {
+                // the app's color button (presets + a full picker). the color is
+                // given when the picker closes: one change, and the redraw that
+                // follows does not close it mid-drag
+                bool has = Color.TryParse(n.StringValue ?? "", out var start);
+                (int r, int g, int b) picked = has ? (start.R, start.G, start.B) : (128, 128, 128);
+                bool moved = false;
+                var btn = ColorButton(picked, rgb => { picked = rgb; moved = true; });
+                if (!has && btn.Content is StackPanel { Children.Count: > 1 } bsp && bsp.Children[1] is TextBlock htb) htb.Text = "none";
+                if (btn.Flyout is Flyout fly)
+                    fly.Closed += (_, _) => { if (moved) { moved = false; var hex = HexOf(picked); AddonCall(p, () => n.OnChange?.Invoke(hex)); } };
+                if (!string.IsNullOrWhiteSpace(n.Tip)) ToolTip.SetTip(btn, n.Tip);
+                Control body = btn;
+                if (n.Clearable && has)
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                    row.Children.Add(btn);
+                    var none = new Button { Classes = { "btn", "quiet" }, Content = "none", VerticalAlignment = VerticalAlignment.Center };
+                    ToolTip.SetTip(none, "no color");
+                    none.Click += (_, _) => AddonCall(p, () => n.OnChange?.Invoke(""));
+                    row.Children.Add(none);
+                    body = row;
+                }
+                c = Labeled(n.Label, body);
+                break;
+            }
             case "choice" when n.Style == "dropdown":
             {
                 var combo = new ComboBox { MinWidth = 90, VerticalAlignment = VerticalAlignment.Center, PlaceholderText = "pick" };

@@ -862,8 +862,13 @@ local overriding = false -- attributes as boxes, the final score typed (user)
 
 local SPELL_COLORS = { { "red", "#e05a50" }, { "orange", "#e8934a" }, { "yellow", "#f2c94c" }, { "green", "#62c66e" }, { "blue", "#5ca9f2" }, { "purple", "#a98af2" } }
 local SPELL_ICONS = { "flame", "bolt", "heart", "eye", "skull", "shield", "star", "moon", "book" }
-local function spell_hex(name) for _, x in ipairs(SPELL_COLORS) do if x[1] == name then return x[2] end end end
-
+-- a spell's color: "#rrggbb" from the color picker (user, Dec 15), or one of
+-- the named colors it was picked from before
+local function spell_hex(v)
+  if type(v) ~= "string" then return nil end
+  if v:match("^#%x%x%x%x%x%x$") then return v:lower() end
+  for _, x in ipairs(SPELL_COLORS) do if x[1] == v then return x[2] end end
+end
 local function clear_picks() look = nil; skill_pick = nil; adding = nil; custom = nil end
 local function pick(kind, what)
   local same = look and look.kind == kind and look.what == what
@@ -946,13 +951,12 @@ local function spell_footer(type_id, c, n, i)
     items[#items + 1] = { kind = "text", text = info.description }
   end
   if not can then return items end
-  local colors, icons = { "none" }, { "none" }
-  for _, x in ipairs(SPELL_COLORS) do colors[#colors + 1] = x[1] end
+  local icons = { "none" }
   for _, x in ipairs(SPELL_ICONS) do icons[#icons + 1] = x end
   items[#items + 1] = { kind = "toggle", label = "lost", value = sp.lost, tip = "lost for now (failed a roll). nothing resets it",
     on_change = function(v) save(function(l) l[i].lost = v end) end }
-  items[#items + 1] = { kind = "choice", label = "color", options = colors, value = sp.color or "none",
-    on_change = function(v) save(function(l) l[i].color = v ~= "none" and v or nil end) end }
+  items[#items + 1] = { kind = "color", label = "color", value = spell_hex(sp.color), clearable = true,
+    on_change = function(v) save(function(l) l[i].color = v ~= "" and v or nil end) end }
   items[#items + 1] = { kind = "choice", label = "icon", options = icons, value = sp.icon or "none",
     on_change = function(v) save(function(l) l[i].icon = v ~= "none" and v or nil end) end }
   items[#items + 1] = { kind = "row",
@@ -1076,7 +1080,7 @@ end
 -- lets the cells drag into a new one, saved (user, Dec 14)
 local spell_view = {} -- type id -> { sort = "name" | "DC" | "color", color, icon }
 local spell_editing = nil -- the type id whose spells are being reordered
-local SORTS = { "name", "DC", "color" }
+local SORTS = { "name", "DC", "icon" }
 
 local function spells_part(type_id, c, n)
   local can = editable(type_id)
@@ -1090,15 +1094,15 @@ local function spells_part(type_id, c, n)
     spell_view[type_id] = view
     redraw()
   end
-  -- the colors and icons these spells have: the filters offer only those
-  local has_color, has_icon = {}, {}
+  -- the icons these spells have: the filter offers only those (no color
+  -- filter since colors are picked freely, user)
+  local has_icon = {}
   for _, sp in ipairs(n.spells) do
     local raw = (c.spells or {})[sp.index] or {}
-    if raw.color and spell_hex(raw.color) then has_color[raw.color] = true end
     if raw.icon then has_icon[raw.icon] = true end
   end
   if #n.spells > 1 and not editing then
-    local filtered = view.sort or view.color or view.icon
+    local filtered = view.sort or view.icon
     local row = { kind = "row",
       { kind = "choice", label = "sort", options = SORTS, value = view.sort or "", tip = "only how they show here; edit changes the order for good",
         on_change = function(v) set_view("sort", view.sort ~= v and v or nil) end } }
@@ -1111,13 +1115,6 @@ local function spells_part(type_id, c, n)
         on_click = function() spell_editing = type_id; spell_view[type_id] = nil; redraw() end }
     end
     items[#items + 1] = row
-    local colors = {}
-    for _, x in ipairs(SPELL_COLORS) do if has_color[x[1]] then colors[#colors + 1] = x[1] end end
-    if #colors > 0 then
-      table.insert(colors, 1, "all")
-      items[#items + 1] = { kind = "choice", label = "color filter", options = colors, value = view.color or "all",
-        on_change = function(v) set_view("color", v ~= "all" and v or nil) end }
-    end
     local icons = {}
     for _, x in ipairs(SPELL_ICONS) do if has_icon[x] then icons[#icons + 1] = x end end
     if #icons > 0 then
@@ -1134,17 +1131,19 @@ local function spells_part(type_id, c, n)
   local shown = {}
   for _, sp in ipairs(n.spells) do
     local raw = (c.spells or {})[sp.index] or {}
-    if editing or ((not view.color or raw.color == view.color) and (not view.icon or raw.icon == view.icon)) then
+    if editing or not view.icon or raw.icon == view.icon then
       shown[#shown + 1] = { sp = sp, color = raw.color, icon = raw.icon }
     end
   end
   if not editing and view.sort then
-    local rank = {}
-    for k, x in ipairs(SPELL_COLORS) do rank[x[1]] = k end
     table.sort(shown, function(a, b)
       local ka, kb
       if view.sort == "DC" then ka, kb = a.sp.dc or math.huge, b.sp.dc or math.huge
-      elseif view.sort == "color" then ka, kb = rank[a.color] or 99, rank[b.color] or 99
+      elseif view.sort == "icon" then
+        -- the icons' order in the icon chips, no icon last
+        local rank = {}
+        for k, x in ipairs(SPELL_ICONS) do rank[x] = k end
+        ka, kb = rank[a.icon or ""] or 99, rank[b.icon or ""] or 99
       else ka, kb = 0, 0 end
       if ka ~= kb then return ka < kb end
       if a.sp.name:lower() ~= b.sp.name:lower() then return a.sp.name:lower() < b.sp.name:lower() end
@@ -2017,6 +2016,9 @@ local function entry_of(v)
   if dead then return { name = dead, died = true } end
   return { name = s }
 end
+-- the calendar keeps its locals to itself (Lua allows 200 in the main chunk)
+local draw_calendar
+do
 local function entries(list)
   local out = {}
   for _, v in ipairs(list or {}) do out[#out + 1] = entry_of(v) end
@@ -2038,7 +2040,12 @@ local irl_editing = nil -- the day whose IRL date is being typed (override)
 -- marks on a day (user: anyone marks the days that matter): a color and an icon
 local MARK_COLORS = { { "red", "#e05a50" }, { "orange", "#e8934a" }, { "yellow", "#f2c94c" }, { "green", "#62c66e" }, { "blue", "#5ca9f2" }, { "purple", "#a98af2" } }
 local MARK_ICONS = { "coin", "star", "skull", "sword", "house", "alert", "moon", "heart" }
-local function mark_hex(name) for _, c in ipairs(MARK_COLORS) do if c[1] == name then return c[2] end end end
+-- "#rrggbb" from the color picker (user, Dec 15), or a named color from before
+local function mark_hex(v)
+  if type(v) ~= "string" then return nil end
+  if v:match("^#%x%x%x%x%x%x$") then return v:lower() end
+  for _, c in ipairs(MARK_COLORS) do if c[1] == v then return c[2] end end
+end
 
 -- ---- the calendar's changes: by name, so players make them through the DM
 -- (user: the calendar is everyone's) ----
@@ -2237,7 +2244,6 @@ local MONTH_NAMES = { "January", "February", "March", "April", "May", "June", "J
 
 -- the day's details, pinned under the month: its mark, lodging, characters
 -- and followers one per row (name, then its day), notes
-local draw_calendar
 local function day_footer(day, index)
   local items = {}
   local serial = day.day
@@ -2256,12 +2262,10 @@ local function day_footer(day, index)
       { kind = "text", text = "IRL date: " .. (day.irl or "not set"), style = "muted" },
       { kind = "button", label = "override", style = "quiet", tip = "type the real date it was played", on_click = function() irl_editing = serial; draw_calendar() end } }
   end
-  local colors = { "none" }
-  for _, c in ipairs(MARK_COLORS) do colors[#colors + 1] = c[1] end
   local icons = { "none" }
   for _, n in ipairs(MARK_ICONS) do icons[#icons + 1] = n end
-  items[#items + 1] = { kind = "choice", label = "mark", options = colors, value = day.color or "none",
-    on_change = function(v) cal("mark", { day = serial, color = v ~= "none" and v or nil, icon = day.icon }) end }
+  items[#items + 1] = { kind = "color", label = "mark", value = mark_hex(day.color), clearable = true,
+    on_change = function(v) cal("mark", { day = serial, color = v ~= "" and v or nil, icon = day.icon }) end }
   items[#items + 1] = { kind = "choice", options = icons, value = day.icon or "none",
     on_change = function(v) cal("mark", { day = serial, color = day.color, icon = v ~= "none" and v or nil }) end }
   items[#items + 1] = { kind = "row",
@@ -2447,7 +2451,7 @@ draw_calendar = function()
   if irl_editing and (not days[cal_pick] or days[cal_pick].day ~= irl_editing) then irl_editing = nil end
   p.footer(days[cal_pick] and day_footer(days[cal_pick], cal_pick) or nil)
 end
-
+end -- the calendar
 
 -- the guild hall keeps its locals to itself (Lua allows 200 in the main chunk)
 local draw_guild
@@ -3288,6 +3292,7 @@ end
 -- or armour, with a bonus and properties, maybe given to someone ----
 
 local draw_magic
+do
 local function new_boon(kind) return { kind = kind or "weapon", base = "", name = "", bonus = 1, props = "", give = "", effects = {}, it = "adds", to = "AC", value = 1 } end
 local boon = new_boon()
 -- what a magic item does while equipped (user, Dec 14): it sets a stat or AC
@@ -3399,6 +3404,7 @@ draw_magic = function()
     end }
   p.set(items)
 end
+end -- the magic item
 
 local DRAW = { spells = draw_spells, loot = draw_loot, magic = draw_magic, bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
 local TITLES = { spells = { "spell catalog", 560 }, loot = { "loot manager", 500 }, magic = { "magic item", 420 }, bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }

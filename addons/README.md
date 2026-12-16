@@ -206,6 +206,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `number` | `label`, `value`, `min`, `max`, `relative` (typing `-7` or `+5` changes the value by that much, kept within min and max: damage and healing), `on_change(n)` (runs on enter or leaving the box) |
 | `textbox` | `label`, `value`, `placeholder`, `suggestions` (a list of names offered as the user types, like an item catalog), `on_change(text)` |
 | `choice` | `label`, `options`, `value`, `on_change(option)`, `style = "dropdown"` (a dropdown instead of chips), `disabled` (options shown greyed out, not pickable), `tip` |
+| `color` | `label`, `value` (`"#rrggbb"`, or nil for none), `on_change(hex)`, `clearable` (a "none" button: `on_change("")`), `tip`: the app's color button (presets and a full picker); `on_change` comes once, when the picker closes |
 | `list` | `items`, `empty`; each item: `text`, `sub`, `parts` (pieces as the second line, instead of `sub`: icons with numbers), `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
