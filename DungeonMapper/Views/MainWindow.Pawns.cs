@@ -387,6 +387,9 @@ public partial class MainWindow
     private void ShowModal(double width, double height, string title, string? subtitle, Control body, bool tabbed = false)
     {
         MakeFloating(ModalOverlay, Centered);
+        // pawn management (the tabbed one) is never narrower than its header
+        // and tabs (user: 2.5x the usual least width); other dialogs the usual
+        if (_floats.TryGetValue(ModalOverlay, out var fs)) fs.MinW = tabbed ? FloatMinW * 2.5 : FloatMinW;
         // the same dialog redrawn (a tab, a refresh) keeps where and how big
         // the user made it; another dialog opens centered at its own size
         bool again = ModalOverlay.IsVisible && ModalTitle.Text == title;
@@ -1123,51 +1126,114 @@ public partial class MainWindow
 
     // ---------- status styles tab ----------
 
-    private const string StatusCols = "40,*,140,104,196,136,70";
+    // the status styles tab (user, Dec 16): a list on the left (each status's
+    // ring, name and a short summary), the picked one's editor on the right,
+    // like the pawns tab. the picked one and the search stay while the app runs
+    private string? _statusSel;
+    private string _statusSearch = "";
+
+    // a status's look: its ring around a grey pawn
+    private static Control StatusLook(PawnStatus st, double size)
+    {
+        var gg = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        gg.Children.Add(new Ellipse { Width = size, Height = size, Classes = { "look" } });
+        if (st.Thickness > 0) gg.Children.Add(new Ellipse { Width = size, Height = size, Stroke = Rgb((st.R, st.G, st.B)), StrokeThickness = Math.Min(st.Thickness, size / 5) });
+        return gg;
+    }
+
+    // "permanent · numbered · drops", "6 turns", "no ring"
+    private static string StatusSummary(PawnStatus st)
+    {
+        if (st.Name == "none") return "a pawn with no status";
+        var parts = new List<string>();
+        if (st.Thickness <= 0) parts.Add("no ring");
+        // until removed is ∞ when more follows (the pawn's circle reads 2|∞ too)
+        bool more = st.Numbered || st.Thickness <= 0;
+        parts.Add(st.DefaultTurns < 0 ? (more ? "∞" : "until removed") : st.DefaultTurns == 1 ? "1 turn" : $"{st.DefaultTurns} turns");
+        if (st.Numbered) parts.Add(st.NumberDrops ? "numbered · drops" : "numbered");
+        return string.Join(" · ", parts);
+    }
 
     private Control BuildStatusesTab()
     {
-        var sp = new StackPanel { Spacing = 6, Margin = new Thickness(14) };
-        sp.Children.Add(new TextBlock
-        {
-            Text = "a status draws a colored ring around the pawn. thickness 0 hides the ring. \"none\" cannot be deleted.",
-            Classes = { "muted" }, Margin = new Thickness(0, 0, 0, 6),
-        });
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions(StatusCols), ColumnSpacing = 10 };
-        string[] hs = { "look", "name", "color", "thickness", "turns", "number", "" };
-        for (int i = 0; i < hs.Length; i++) AddCell(head, Tx(hs[i], "colhead"), i);
-        sp.Children.Add(new Border { Child = head, Classes = { "colhead" }, Margin = new Thickness(0) });
+        var statuses = ActivePresets.PawnStatuses;
+        PawnStatus? sel = statuses.FirstOrDefault(x => x.Name == _statusSel) ?? statuses.FirstOrDefault(x => x.Name != "none") ?? statuses.FirstOrDefault();
+        _statusSel = sel?.Name;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,1,*") };
 
-        var rowsHost = new StackPanel { Spacing = 6 };
-        var dupMarks = new List<(PawnStatus st, TextBox box)>();
-        void UpdateDuplicates()
+        // left: search, add, the list
+        var left = new DockPanel { Margin = new Thickness(12, 12, 12, 10) };
+        var tools = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Margin = new Thickness(0, 0, 0, 8) };
+        var search = SearchBox($"search {statuses.Count} statuses", _statusSearch);
+        tools.Children.Add(search);
+        var add = Btn("+ add", primary: true);
+        ToolTip.SetTip(add, "add a status style");
+        add.Click += (_, _) =>
         {
-            var counts = new Dictionary<string, int>();
-            foreach (var (st, _) in dupMarks) counts[st.Name] = counts.TryGetValue(st.Name, out var k) ? k + 1 : 1;
-            foreach (var (st, box) in dupMarks)
+            string nm = "new";
+            int i = 1;
+            while (statuses.Any(x => x.Name == nm)) nm = "new " + i++;
+            statuses.Add(new PawnStatus(nm, 245, 220, 60, 2));
+            _statusSel = nm;
+            _statusSearch = "";
+            PawnsChanged("add status style");
+            ShowPawnManagement();
+        };
+        AddCell(tools, add, 1);
+        DockPanel.SetDock(tools, Dock.Top);
+        left.Children.Add(tools);
+        var list = new StackPanel { Spacing = 1 };
+        left.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        grid.Children.Add(left);
+        var divider = new Border { Classes = { "divider" } };
+        Grid.SetColumn(divider, 1);
+        grid.Children.Add(divider);
+        var editorHost = new Border { Padding = new Thickness(14) };
+        var editScroll = new ScrollViewer { Content = editorHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Grid.SetColumn(editScroll, 2);
+        grid.Children.Add(editScroll);
+
+        void RefreshList()
+        {
+            list.Children.Clear();
+            var shown = statuses.Where(x => _statusSearch.Length == 0 || x.Name.Contains(_statusSearch, StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (var st in shown)
             {
-                bool dup = counts[st.Name] > 1;
-                box.Classes.Set("clash", dup);
-                ToolTip.SetTip(box, dup ? "another status has this name" : null);
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+                g.Children.Add(StatusLook(st, 22));
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                bool clash = statuses.Count(x => x.Name == st.Name) > 1;
+                var nameTb = new TextBlock { Text = st.Name, Classes = { "body" }, TextTrimming = TextTrimming.CharacterEllipsis };
+                if (clash) { nameTb.Classes.Add("refusal"); ToolTip.SetTip(nameTb, "another status has this name"); }
+                text.Children.Add(nameTb);
+                text.Children.Add(new TextBlock { Text = StatusSummary(st), Classes = { "small" }, TextTrimming = TextTrimming.CharacterEllipsis });
+                AddCell(g, text, 1);
+                // two lines: as tall as they are, not the dense row's 27 (user)
+                var row = new Border { Child = g, Classes = { "row", "dense" }, Height = double.NaN, Padding = new Thickness(6, 4), Margin = new Thickness(0, 0, 0, 2), Cursor = new Cursor(StandardCursorType.Hand), Tag = "status-row:" + st.Name };
+                row.Classes.Set("selected", st == sel);
+                row.PointerPressed += (_, _) => { sel = st; _statusSel = st.Name; RefreshList(); BuildEditor(); };
+                list.Children.Add(row);
             }
+            if (shown.Count == 0) list.Children.Add(Tx(statuses.Count == 0 ? "no statuses yet. add one." : "no status has that name.", "muted"));
         }
 
-        foreach (var st in ActivePresets.PawnStatuses.ToList())
+        void BuildEditor()
         {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions(StatusCols), ColumnSpacing = 10 };
-            var look = new Border();
-            void Look()
-            {
-                var gg = new Grid { Width = 30, Height = 30 };
-                gg.Children.Add(new Ellipse { Width = 30, Height = 30, Classes = { "look" } });
-                if (st.Thickness > 0) gg.Children.Add(new Ellipse { Width = 30, Height = 30, Stroke = Rgb((st.R, st.G, st.B)), StrokeThickness = Math.Min(st.Thickness, 6) });
-                look.Child = gg;
-            }
-            Look();
-            g.Children.Add(look);
-
+            var sp = new StackPanel { Spacing = 6 };
+            editorHost.Child = sp;
+            if (sel is null) { sp.Children.Add(Tx("no statuses yet. add one.", "muted")); return; }
+            var st = sel;
             bool isNone = st.Name == "none";
-            var name = new TextBox { Text = st.Name, Classes = { "field" }, FontSize = 13, IsReadOnly = isNone, VerticalAlignment = VerticalAlignment.Center, Opacity = isNone ? 0.7 : 1 };
+            var lookHost = new Border { Child = StatusLook(st, 34) };
+            var titleTb = new TextBlock { Text = st.Name, Classes = { "title" }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 6) };
+            top.Children.Add(lookHost);
+            top.Children.Add(titleTb);
+            sp.Children.Add(top);
+            void Changed() { lookHost.Child = StatusLook(st, 34); titleTb.Text = st.Name; RefreshList(); }
+
+            sp.Children.Add(FieldLabel("name"));
+            var name = new TextBox { Text = st.Name, Classes = { "field" }, IsReadOnly = isNone, Opacity = isNone ? 0.7 : 1, Tag = "status-name" };
             name.TextChanged += (_, _) =>
             {
                 var old = st.Name;
@@ -1177,96 +1243,122 @@ public partial class MainWindow
                 foreach (var m in _project.Maps)
                     foreach (var p in m.Doc.Pawns.Values) foreach (var e in p.Statuses) if (e.Name == old) e.Name = nn;
                 st.Name = nn;
+                _statusSel = nn;
                 PawnsChanged("rename status", typing: true);
-                UpdateDuplicates();
+                Changed();
             };
-            AddCell(g, name, 1);
-            AddCell(g, ColorButton((st.R, st.G, st.B), c => { st.R = c.r; st.G = c.g; st.B = c.b; Look(); PawnsChanged($"status {st.Name} color", typing: true); }), 2);
-            var thick = new NumericUpDown { Value = st.Thickness, Minimum = 0, Maximum = 20, Increment = 1, FormatString = "0", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" } };
+            sp.Children.Add(name);
+
+            sp.Children.Add(FieldLabel("ring"));
+            var ring = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            ring.Children.Add(ColorButton((st.R, st.G, st.B), c => { st.R = c.r; st.G = c.g; st.B = c.b; Changed(); PawnsChanged($"status {st.Name} color", typing: true); }));
+            var thick = new NumericUpDown { Value = st.Thickness, Minimum = 0, Maximum = 20, Increment = 1, FormatString = "0", FontSize = 12, Width = 96, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" }, Tag = "status-thickness" };
+            ToolTip.SetTip(thick, "the ring's thickness. 0 hides the ring");
             thick.ValueChanged += (_, _) =>
             {
                 st.Thickness = (int)Math.Max(0, thick.Value ?? 0);
-                Look();
+                Changed();
                 PawnsChanged($"status {st.Name} thickness", typing: true);
             };
-            AddCell(g, thick, 3);
-            if (!isNone)
+            ring.Children.Add(thick);
+            ring.Children.Add(new TextBlock { Text = "thick", Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(ring);
+
+            if (isNone)
             {
-                // how long it lasts when added to a pawn: permanent (stored as
-                // -1), or a number of turns (user: a checkbox, not typing -1)
-                bool perm = st.DefaultTurns < 0;
-                int lastTurns = perm ? 3 : st.DefaultTurns;
-                var turns = new NumericUpDown { Value = lastTurns, Minimum = 1, Maximum = TurnTracker.MaxTurns, Increment = 1, FormatString = "0", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" }, IsVisible = !perm, Width = 88 };
-                ToolTip.SetTip(turns, "turns it lasts when added to a pawn");
-                turns.ValueChanged += (_, _) =>
+                sp.Children.Add(new TextBlock { Text = "\"none\" is a pawn with no status. it can not be renamed or deleted.", Classes = { "small" }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+                return;
+            }
+
+            // how long it lasts when added to a pawn: until removed (stored
+            // as -1), or a number of turns
+            sp.Children.Add(FieldLabel("lasts"));
+            bool perm = st.DefaultTurns < 0;
+            int lastTurns = perm ? 3 : st.DefaultTurns;
+            var forever = new RadioButton { Content = "until removed", GroupName = "status-lasts", IsChecked = perm, FontSize = 12, Tag = "permanent:" + st.Name };
+            var timed = new RadioButton { Content = "for", GroupName = "status-lasts", IsChecked = !perm, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Tag = "timed:" + st.Name };
+            var turns = new NumericUpDown { Value = lastTurns, Minimum = 1, Maximum = TurnTracker.MaxTurns, Increment = 1, FormatString = "0", FontSize = 12, Width = 96, IsEnabled = !perm, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" }, Tag = "turns:" + st.Name };
+            ToolTip.SetTip(turns, "turns it lasts when added to a pawn");
+            forever.IsCheckedChanged += (_, _) =>
+            {
+                if (forever.IsChecked != true || st.DefaultTurns < 0) return;
+                st.DefaultTurns = -1;
+                turns.IsEnabled = false;
+                PawnsChanged($"status {st.Name} permanent");
+                Changed();
+            };
+            timed.IsCheckedChanged += (_, _) =>
+            {
+                if (timed.IsChecked != true || st.DefaultTurns >= 0) return;
+                st.DefaultTurns = lastTurns;
+                turns.IsEnabled = true;
+                PawnsChanged($"status {st.Name} timed");
+                Changed();
+            };
+            turns.ValueChanged += (_, _) =>
+            {
+                lastTurns = (int)(turns.Value ?? 1);
+                if (st.DefaultTurns < 0) return;
+                st.DefaultTurns = TurnTracker.CleanTurns(lastTurns);
+                PawnsChanged($"status {st.Name} turns", typing: true);
+                Changed();
+            };
+            sp.Children.Add(forever);
+            var timedRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            timedRow.Children.Add(timed);
+            timedRow.Children.Add(turns);
+            timedRow.Children.Add(new TextBlock { Text = "turns", Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(timedRow);
+
+            // numbered (frightened 2), and whether it drops by one each turn
+            sp.Children.Add(FieldLabel("number"));
+            var number = new ComboBox
+            {
+                ItemsSource = new[] { "no number", "numbered", "numbered, drops by 1 each turn" },
+                SelectedIndex = st.Numbered ? (st.NumberDrops ? 2 : 1) : 0, FontSize = 12, MinWidth = 220, Tag = "number:" + st.Name,
+            };
+            ToolTip.SetTip(number, "numbered: a pawn with it has a number too, like frightened 2. drops: it goes down by one at the end of the pawn's turn while turns are counted (the combat addon), and the status goes at 0");
+            number.SelectionChanged += (_, _) =>
+            {
+                int i = number.SelectedIndex;
+                if (i < 0) return;
+                bool on = i > 0, drops = i == 2;
+                if (on == st.Numbered && drops == st.NumberDrops) return;
+                string step;
+                if (on != st.Numbered)
                 {
-                    int v = (int)(turns.Value ?? 1);
-                    lastTurns = v;
-                    st.DefaultTurns = TurnTracker.CleanTurns(v);
-                    PawnsChanged($"status {st.Name} turns", typing: true);
-                };
-                var permBox = new CheckBox { Content = "permanent", IsChecked = perm, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Tag = "permanent:" + st.Name };
-                permBox.IsCheckedChanged += (_, _) =>
-                {
-                    bool on = permBox.IsChecked == true;
-                    turns.IsVisible = !on;
-                    st.DefaultTurns = on ? -1 : lastTurns;
-                    PawnsChanged(on ? $"status {st.Name} permanent" : $"status {st.Name} timed");
-                };
-                var dur = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                dur.Children.Add(permBox);
-                dur.Children.Add(turns);
-                AddCell(g, dur, 4);
-                // numbered (user, Dec 16): pawns get a number with it
-                // (frightened 2), and it can drop by one each turn
-                var numbered = new CheckBox { Content = "numbered", IsChecked = st.Numbered, FontSize = 12, Tag = "numbered:" + st.Name };
-                ToolTip.SetTip(numbered, "a pawn with this status has a number too, like frightened 2");
-                var drops = new CheckBox { Content = "drops each turn", IsChecked = st.NumberDrops, FontSize = 12, IsEnabled = st.Numbered, Tag = "drops:" + st.Name };
-                ToolTip.SetTip(drops, "the number goes down by one at the end of the pawn's turn while turns are counted (the combat addon), and the status goes at 0");
-                numbered.IsCheckedChanged += (_, _) =>
-                {
-                    bool on = numbered.IsChecked == true;
                     st.Numbered = on;
-                    drops.IsEnabled = on;
                     // pawns that have it get a number (1) or lose theirs
                     foreach (var m in _project.Maps)
                         foreach (var p in m.Doc.Pawns.Values)
                             foreach (var e in p.Statuses)
                                 if (e.Name == st.Name) e.Number = on ? Math.Max(1, e.Number) : 0;
-                    PawnsChanged(on ? $"status {st.Name} numbered" : $"status {st.Name} not numbered");
-                };
-                drops.IsCheckedChanged += (_, _) =>
-                {
-                    st.NumberDrops = drops.IsChecked == true;
-                    PawnsChanged(st.NumberDrops ? $"status {st.Name} number drops each turn" : $"status {st.Name} number stays");
-                };
-                var num = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-                num.Children.Add(numbered);
-                num.Children.Add(drops);
-                AddCell(g, num, 5);
-                var del = Btn("delete", danger: true);
-                del.Click += (_, _) => DeleteStatusWithWarning(st, del);
-                AddCell(g, del, 6);
-            }
-            dupMarks.Add((st, name));
-            rowsHost.Children.Add(new Border { Child = g, Classes = { "row", "tall" } });
-        }
-        UpdateDuplicates();
-        sp.Children.Add(new ScrollViewer { Content = rowsHost, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+                    step = on ? $"status {st.Name} numbered" : $"status {st.Name} not numbered";
+                }
+                else step = drops ? $"status {st.Name} number drops each turn" : $"status {st.Name} number stays";
+                st.NumberDrops = drops;
+                PawnsChanged(step);
+                Changed();
+            };
+            sp.Children.Add(number);
 
-        var add = Btn("+ add status style");
-        add.HorizontalAlignment = HorizontalAlignment.Left;
-        add.Margin = new Thickness(0, 6, 0, 0);
-        add.Click += (_, _) =>
-        {
-            string nm = "new";
-            int i = 1;
-            while (ActivePresets.PawnStatuses.Any(s => s.Name == nm)) nm = "new " + i++;
-            ActivePresets.PawnStatuses.Add(new PawnStatus(nm, 245, 220, 60, 2));
-            ShowPawnManagement();
-        };
-        sp.Children.Add(add);
-        return sp;
+            // where it is used
+            sp.Children.Add(FieldLabel("in use"));
+            int onMap = PanelDoc.Pawns.Values.Count(p => p.HasStatus(st.Name));
+            int inCampaign = _project.Maps.Sum(m => m.Doc.Pawns.Values.Count(p => p.HasStatus(st.Name)));
+            sp.Children.Add(new TextBlock { Text = $"{onMap} pawn{(onMap == 1 ? "" : "s")} on this map · {inCampaign} in the campaign", Classes = { "body" } });
+
+            var del = Btn("delete", danger: true);
+            del.HorizontalAlignment = HorizontalAlignment.Left;
+            del.Margin = new Thickness(0, 10, 0, 0);
+            del.Click += (_, _) => DeleteStatusWithWarning(st, del);
+            sp.Children.Add(del);
+        }
+
+        search.TextChanged += (_, _) => { _statusSearch = search.Text ?? ""; RefreshList(); };
+        RefreshList();
+        BuildEditor();
+        return grid;
     }
 
     // ---------- import / export ----------

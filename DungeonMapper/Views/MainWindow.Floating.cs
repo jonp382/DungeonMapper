@@ -22,6 +22,7 @@ public partial class MainWindow
         public required Border Header;
         public required Func<Rect, Size, Point> Start; // where it opens: the area and the frame's size
         public double DefaultW, DefaultH;
+        public double MinW = FloatMinW; // the least width a resize leaves
         public bool Folded;
         public double KeptH = double.NaN;
         public Point? From;
@@ -154,7 +155,7 @@ public partial class MainWindow
         var area = FloatArea(frame);
         if (st.Resizing)
         {
-            frame.Width = Math.Clamp(st.FromSize.Width + d.X, FloatMinW, Math.Max(FloatMinW, area.Width - frame.Margin.Left));
+            frame.Width = Math.Clamp(st.FromSize.Width + d.X, st.MinW, Math.Max(st.MinW, area.Width - frame.Margin.Left));
             frame.Height = Math.Clamp(st.FromSize.Height + d.Y, FloatMinH, Math.Max(FloatMinH, area.Height - frame.Margin.Top));
         }
         else

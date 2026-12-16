@@ -6827,12 +6827,37 @@ try { Directory.Delete(imgDir, true); } catch { }
         // the status manager's numbered box: pawns lose or get their number
         var tab = (Avalonia.Controls.Control)CallOn(w, "BuildStatusesTab")!;
         var host = new Avalonia.Controls.Window { Content = tab }; host.Show(); host.UpdateLayout();
-        var box = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tab).OfType<Avalonia.Controls.CheckBox>().FirstOrDefault(b => (b.Tag as string) == "numbered:frightened");
-        Check(box is not null && box.IsChecked == true, "numbered statuses: the status manager has the numbered box");
-        box!.IsChecked = false;
-        Check(!pre.FindPawnStatus("frightened").Numbered && sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 0, "numbered statuses: unticking it takes the numbers off pawns");
-        box.IsChecked = true;
-        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 1, "numbered statuses: ticking it gives pawns the number 1");
+        // the status styles tab (user, Dec 16): a list, the picked one's editor
+        IEnumerable<Avalonia.Visual> TabDesc() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tab);
+        var rowFr = TabDesc().OfType<Avalonia.Controls.Border>().First(b => (b.Tag as string) == "status-row:frightened");
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rowFr).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "∞ · numbered · drops"),
+            "status styles: each status a row with a short summary");
+        t.GetField("_statusSel", flags)!.SetValue(w, "frightened");
+        tab = (Avalonia.Controls.Control)CallOn(w, "BuildStatusesTab")!;
+        host.Content = tab; host.UpdateLayout();
+        var combo = TabDesc().OfType<Avalonia.Controls.ComboBox>().FirstOrDefault(b => (b.Tag as string) == "number:frightened");
+        Check(combo is not null && combo.SelectedIndex == 2, "numbered statuses: the status editor's number choice");
+        combo!.SelectedIndex = 0;
+        Check(!pre.FindPawnStatus("frightened").Numbered && sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 0, "numbered statuses: no number takes the numbers off pawns");
+        combo.SelectedIndex = 2;
+        Check(pre.FindPawnStatus("frightened") is { Numbered: true, NumberDrops: true } && sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 1,
+            "numbered statuses: numbered, drops gives pawns the number 1 and drops each turn");
+        var timedRb = TabDesc().OfType<Avalonia.Controls.RadioButton>().First(b => (b.Tag as string) == "timed:frightened");
+        var turnsBox = TabDesc().OfType<Avalonia.Controls.NumericUpDown>().First(b => (b.Tag as string) == "turns:frightened");
+        Check(!turnsBox.IsEnabled, "status styles: until removed greys out the turns");
+        timedRb.IsChecked = true;
+        Check(pre.FindPawnStatus("frightened").DefaultTurns == 3 && turnsBox.IsEnabled, "status styles: for N turns (3 at first)");
+        turnsBox.Value = 6;
+        Check(pre.FindPawnStatus("frightened").DefaultTurns == 6, "status styles: the turns box sets it");
+        TabDesc().OfType<Avalonia.Controls.RadioButton>().First(b => (b.Tag as string) == "permanent:frightened").IsChecked = true;
+        Check(pre.FindPawnStatus("frightened").DefaultTurns == -1, "status styles: until removed again");
+        var nameBox = TabDesc().OfType<Avalonia.Controls.TextBox>().First(b => (b.Tag as string) == "status-name");
+        nameBox.Text = "scared";
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(sdoc.Pawns[cell].Statuses.Any(e => e.Name == "scared") && TabDesc().OfType<Avalonia.Controls.Border>().Any(b => (b.Tag as string) == "status-row:scared"),
+            $"status styles: a rename follows on pawns and in the list ({string.Join(",", sdoc.Pawns[cell].Statuses.Select(e => e.Name))} | {string.Join(",", TabDesc().OfType<Avalonia.Controls.Border>().Select(b => b.Tag as string).Where(x => x?.StartsWith("status-row") == true))})");
+        nameBox.Text = "frightened";
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         host.Close();
     }
     catch (Exception ex) { Check(false, $"numbered statuses: window test failed: {(ex.InnerException ?? ex)}"); }
@@ -13208,6 +13233,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(Math.Abs(modal.Margin.Left - (before.Left - 100)) < 1 && Math.Abs(modal.Margin.Top - (before.Top - 50)) < 1, $"floating frames: the title moves it ({before} -> {modal.Margin})");
         Drag(GripOf(modal), 60, 40);
         Check(Math.Abs(modal.Width - 940) < 1 && Math.Abs(modal.Height - 680) < 1, $"floating frames: the corner resizes it ({modal.Width}x{modal.Height})");
+        Drag(GripOf(modal), -600, 0);
+        Check(Math.Abs(modal.Width - 750) < 1, $"floating frames: pawn management is never narrower than 750 ({modal.Width})");
+        Drag(GripOf(modal), 190, 0);
         Call("ShowPawnManagement");
         Check(Math.Abs(modal.Width - 940) < 1 && Math.Abs(modal.Margin.Left - (before.Left - 100)) < 1, "floating frames: redrawn (a tab, a refresh), it stays where and as big as it was");
         FoldOf(modal).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
