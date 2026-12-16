@@ -38,8 +38,12 @@ The barrowmaze button opens the campaign's parts:
 - **guild hall**: offer gold and roll applicants as the workbook does (the pay
   grade is how many digits the offer has). Hiring one makes their pawn type and
   a follower's character; every stat stays editable on the sheet. Talents
-  that are a choice (A or B, or "this or that") are picked before hiring. Every roll
-  goes in the dice log.
+  that are a choice (A or B, "this or that", "Choose talent" from the class's
+  table, distributable +1s, an elf's +1 to attack or casting) are picked before hiring; a line under height and
+  age shows the scores and hp they will hire with. The rolled scores are kept
+  as rolled: the background, the talents and a dwarf's +2 HP become named
+  bonuses on the sheet (max hp there is the typed one plus HP bonuses). Every
+  roll goes in the dice log.
 - **magic item** (the DM): a new weapon or armour in the item catalog, made
   from one already there with a bonus and more properties, maybe straight into
   a character's gear.

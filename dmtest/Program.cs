@@ -12351,6 +12351,23 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         {
             All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "guild hall").OnClick!();
             List<DungeonMapper.PluginSupport.UiNode> GuildP() => All(hb.Panels["guild"].Content).Concat(All(hb.Panels["guild"].Footer ?? new())).ToList();
+            // the picked applicant's open picks, settled with the first option: "which one?" chips,
+            // "which talent?" (Choose talent) and distributable +1s (each on STR)
+            void SettleGuild()
+            {
+                for (int guard = 0; guard < 40; guard++)
+                {
+                    var rowsG = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ToList();
+                    if (rowsG.FirstOrDefault(it => it.Text is "   which one?" or "   which talent?" && (it.Right[0].StringValue ?? "") == "") is { } open)
+                    { open.Right[0].OnChange!(open.Right[0].Options[0]); RaiseAll(); continue; }
+                    // a column of a +1 picker with no tick yet: its STR cell
+                    bool Empty(DungeonMapper.PluginSupport.UiNode g, int k) => g.Items.Where((c, i) => i % g.Columns == k).All(c => c.Check != true);
+                    var grid = GuildP().FirstOrDefault(n => n.Kind == "grid" && n.Items.Any(c => c.Check is not null) && Enumerable.Range(1, n.Columns - 1).Any(k => Empty(n, k)));
+                    if (grid is not null)
+                    { grid.Items[Enumerable.Range(1, grid.Columns - 1).First(k => Empty(grid, k))].OnClick!(); RaiseAll(); continue; }
+                    break;
+                }
+            }
             var bad = new List<string>();
             foreach (var gold in new[] { 0.0, 10, 100, 1000, 10000, 100000 })
             {
@@ -12386,8 +12403,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                         if (cls != "Choose")
                         {
                             int die = cls is "Wizard" or "Thief" or "Houndmaster" ? 4 : cls is "Bard" or "Priest" or "Necromancer" ? 6 : 8;
-                            double hp = Dn(x["hp"]); bool dwarf = x["race"]!.ToString() == "Dwarf";
-                            if (hp < lv + (dwarf ? 2 : 0) || hp > lv * die + (dwarf ? 2 : 0)) bad.Add($"{tag}: hp {hp} for {cls} {lv}");
+                            double hp = Dn(x["hp"]); // a dwarf's +2 HP is a talent, not in the roll
+                            if (hp < lv || hp > lv * die) bad.Add($"{tag}: hp {hp} for {cls} {lv}");
                             int want = (x["race"]!.ToString() is "Human" or "Half-Elf" ? 0 : 1) + (x["race"]!.ToString() == "Human" ? 2 : 1) + (lv > 2 ? (int)((lv + 1) / 2) - 1 : 0);
                             if (x["talents"]!.AsArray().Count != want || x["talents"]!.AsArray().Any(t => t!.ToString().Contains('?'))) bad.Add($"{tag}: talents {x["talents"]!.ToJsonString()} for {x["race"]} {lv}");
                         }
@@ -12430,32 +12447,33 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             drops[0].OnChange!("STR"); GuildP().Where(n => n.Kind == "choice" && n.Style == "dropdown").ElementAt(1).OnChange!("WIS");
             GuildP().First(n => n.Label == "OK").OnClick!();
             RaiseAll();
-            // the hire adds the background to the swapped stats
+            // the hire keeps the swapped stats as rolled; the background is named bonuses on top
             var swappedApp = hb.Campaign["guild"]!["applicants"]![idx]!;
             appStats = swappedApp["stats"]!.AsObject().ToDictionary(kv => kv.Key, kv => Dn(kv.Value));
-            foreach (var kv in swappedApp["background_stats"]?.AsObject() ?? new System.Text.Json.Nodes.JsonObject()) appStats[kv.Key] += Dn(kv.Value);
+            var bgStats = (swappedApp["background_stats"]?.AsObject() ?? new System.Text.Json.Nodes.JsonObject()).ToDictionary(kv => kv.Key, kv => Dn(kv.Value));
+            var bgName = "Background: " + swappedApp["background"]!.ToString();
             Check(hb.Steps.Last() == "the guild hall: Wat swaps STR and WIS" && !GuildP().Any(n => n.Text == "Swap two stats:")
                 && GuildP().Any(n => (n.Text ?? "").StartsWith("swapped STR and WIS"))
                 && hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"swap\",\"index\":" + (idx + 1) + ",\"a\":\"dex\",\"b\":\"con\"}")) == "Wat has swapped stats already",
                 $"guild hall: the swap is made once, and never again ({hb.Steps.Last()})");
             // "+2 STR/DEX/CON" and the like: one of them, first
-            while (GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).FirstOrDefault(it => it.Text == "   which one?" && (it.Right[0].StringValue ?? "") == "") is { } which1)
-            {
-                which1.Right[0].OnChange!(which1.Right[0].Options[0]);
-                RaiseAll();
-            }
+            SettleGuild();
             appRow = GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(idx);
             appRow.Right.First(n => n.Label == "hire").OnClick!();
             RaiseAll();
             var hired = added.LastOrDefault();
             var hc2 = hired is null ? null : hb.Campaign["characters"]![hired.Id];
-            double conMod = Math.Floor((appStats["con"] - 10) / 2);
+            var hSkills = hc2?["skills"]?.AsArray().Select(x => x!).ToList() ?? new();
+            double finalCon = appStats["con"] + hSkills.Where(x => x["to"]?.ToString() == "CON" && x["add"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<double>(out _)).Sum(x => Dn(x["add"]));
+            double conMod = Math.Floor((finalCon - 10) / 2);
+            Check(bgStats.All(kv => hSkills.Any(x => x["name"]?.ToString() == bgName && x["to"]?.ToString() == kv.Key.ToUpperInvariant() && Dn(x["add"]) == kv.Value)),
+                $"guild hall: the background's stat changes are named bonuses ({string.Join(", ", bgStats.Select(kv => kv.Key + " " + kv.Value))} / {string.Join(" / ", hSkills.Select(x => x.ToJsonString()))})");
             Check(hired is not null && hired.Name == "Wat" && hired.Affiliation == "Player" && hired.Hero && hc2 is not null
                 && hc2["follower"]!.GetValue<bool>() && Dn(hc2["share"]) == 0.5 && hc2["class"]!.ToString() == app["class"]!.ToString()
                 && appStats.All(kv => Dn(hc2["stats"]![kv.Key]) == kv.Value) && Dn(hc2["max_hp"]) == Math.Max(1, Dn(app["hp"]) + conMod)
                 && Dn(hc2["xp"]) == new[] { 0, 2000, 4000, 8000, 15000, 30000, 65000, 125000, 200000, 350000 }[(int)Dn(app["level"]) - 1]
                 && hb.Campaign["guild"]!["applicants"]!.AsArray().Count == before - 1 && hb.Steps.Last() == "hire Wat",
-                $"guild hall: a hire is a Player hero pawn type and a follower, background stats and CON's hp added ({hired?.Name} {hc2?.ToJsonString()})");
+                $"guild hall: a hire is a Player hero pawn type and a follower, the rolled stats and CON's hp ({hired?.Name} {hc2?.ToJsonString()})");
             // a "Choose" applicant: its 2d6 sums show, picking a class reads that class's table and rolls hp
             GuildP().First(n => n.Kind == "choice" && n.Label == "gold offered").OnChange!("100000");
             JsonNode? ch = null;
@@ -12490,9 +12508,9 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 var tab = new Dictionary<int, string> { [2] = "Gain an additional Brutal die", [3] = "+1 melee dmg", [4] = "+1 melee dmg", [5] = "+1 melee dmg", [6] = "+1 melee dmg",
                     [7] = "+2 STR/CON", [8] = "+2 STR/CON", [9] = "+2 STR/CON", [10] = "+1 crit range", [11] = "+1 crit range", [12] = "Choose talent or +2 distributable stat" };
                 var nowShown = after["talents"]!.AsArray().Select(t => t!.ToString()).Where(t => !t.StartsWith("Racial")).ToList();
-                double hpNow = Dn(after["hp"]); double lvC = Dn(after["level"]); bool dw = after["race"]!.ToString() == "Dwarf";
+                double hpNow = Dn(after["hp"]); double lvC = Dn(after["level"]);
                 Check(after["class"]!.ToString() == "Barbarian" && (halfElf || nowShown.SequenceEqual(sums.Select(n => tab[n])))
-                    && hpNow >= lvC + (dw ? 2 : 0) && hpNow <= lvC * 8 + (dw ? 2 : 0)
+                    && hpNow >= lvC && hpNow <= lvC * 8
                     && hd.Campaign["log"]!.AsArray().Count == logBefore + 1 && hd.Campaign["log"]!.AsArray().Last()!["what"]!.ToString().Contains("hp as a Barbarian"),
                     $"guild hall: picking Barbarian turns the rolls into Barbarian talents and rolls hp, in the dice log ({string.Join("; ", nowShown)}; hp {hpNow})");
             }
@@ -12522,11 +12540,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                     RaiseAll();
                 }
                 // a picked entry may be a choice itself ("+2 INT or +1 spellcasting checks"): its first
-                while (GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).FirstOrDefault(it => it.Text == "   which one?" && (it.Right[0].StringValue ?? "") == "") is { } which)
-                {
-                    which.Right[0].OnChange!(which.Right[0].Options[0]);
-                    RaiseAll();
-                }
+                SettleGuild();
                 var heNow = hb.Campaign["guild"]!["applicants"]![hi2]!;
                 Check(heNow["talents"]!.AsArray().All(t => !t!.ToString().Contains(" OR ")) && Row(0) == "" && GuildP().Where(n => n.Kind == "list").SelectMany(n => n.Items).ElementAt(hi2).Right.Last().Enabled,
                     $"guild hall: once picked, the talents are the B ones and the half-elf can be hired ({heNow["talents"]!.ToJsonString()})");
@@ -12553,6 +12567,100 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                     $"guild hall: once picked, the talent is that side and they can be hired ({hb.Campaign["guild"]!["applicants"]![wi]!["talents"]!.ToJsonString()})");
                 apps.RemoveAt(wi);
                 RaiseAll();
+            }
+            // Choose talent, distributable +1s, the line after the hire, a dwarf's +2 HP as a bonus
+            {
+                var apps = hb.Campaign["guild"]!["applicants"]!.AsArray();
+                var dw = apps.First(x => x!["class"]!.ToString() is not ("MAA" or "Torchbearer"))!.DeepClone();
+                dw["name"] = "Torvik"; dw["race"] = "Dwarf"; dw["class"] = "Barbarian"; dw["swapped"] = null; dw["level"] = 1; dw["hp"] = 6;
+                dw["stats"] = JsonNode.Parse("{\"str\":14,\"dex\":10,\"con\":10,\"int\":10,\"wis\":10,\"cha\":10}");
+                dw["background"] = "Tough"; dw["background_stats"] = JsonNode.Parse("{\"con\":1}"); dw["background_other"] = null;
+                dw["talent_rolls"] = JsonNode.Parse("[{\"sum\":12},{\"sum\":7}]"); dw["talents"] = JsonNode.Parse("[]");
+                apps.Add(dw);
+                RaiseAll();
+                int di = apps.Count - 1;
+                DungeonMapper.PluginSupport.UiNode DRow() => GuildP().Where(n => n.Kind == "list").First().Items.ElementAt(di);
+                List<DungeonMapper.PluginSupport.UiNode> TRows() => GuildP().Where(n => n.Kind == "list").Skip(1).SelectMany(n => n.Items).ToList();
+                DungeonMapper.PluginSupport.UiNode Which(int i) => TRows().Where(it => it.Text == "   which one?").ElementAt(i);
+                string After() => GuildP().FirstOrDefault(n => n.Kind == "text" && (n.Text ?? "").StartsWith("after hire: "))?.Text ?? "";
+                DRow().OnClick!();
+                Check(Which(0).Right[0].Options.SequenceEqual(new[] { "Choose talent", "+2 distributable stat" }) && Which(1).Right[0].Options.SequenceEqual(new[] { "+2 STR", "+2 CON" })
+                    && DRow().Right.Last().Tip == "pick their talents first (one of an \"or\")",
+                    $"guild hall: Choose talent or +2 distributable stat is a choice ({string.Join(" | ", Which(0).Right[0].Options)})");
+                Check(After() == "after hire: STR 14  DEX 10  CON 11 (+1)  INT 10  WIS 10  CHA 10  · hp 8",
+                    $"guild hall: under height and age, the scores after the hire: the background counted, a dwarf's +2 HP ({After()})");
+                Which(0).Right[0].OnChange!("Choose talent");
+                RaiseAll();
+                var pickT = TRows().First(it => it.Text == "   which talent?").Right[0];
+                Check(pickT.Options.SequenceEqual(new[] { "Gain an additional Brutal die", "+1 melee dmg", "+2 STR/CON", "+1 crit range" })
+                    && DRow().Right.Last().Tip == "pick their chosen talent first",
+                    $"guild hall: Choose talent lists the class's talents, no Choose and no distributable stats ({string.Join(" | ", pickT.Options)})");
+                pickT.OnChange!("+2 STR/CON");
+                RaiseAll();
+                Check(hb.Steps.Last() == "the guild hall: Torvik takes +2 STR/CON" && Which(1).Right[0].Options.SequenceEqual(new[] { "+2 STR", "+2 CON" })
+                    && DRow().Right.Last().Tip == "pick their chosen talent first (one of an \"or\")",
+                    $"guild hall: a chosen talent that is a choice has its own chips ({hb.Steps.Last()} / {DRow().Right.Last().Tip})");
+                Which(1).Right[0].OnChange!("+2 CON");
+                RaiseAll();
+                Which(2).Right[0].OnChange!("+2 STR");
+                RaiseAll();
+                Check(After() == "after hire: STR 16 (+2)  DEX 10  CON 13 (+3)  INT 10  WIS 10  CHA 10  · hp 9" && DRow().Right.Last().Enabled
+                    && hb.Campaign["guild"]!["applicants"]![di]!["talents"]!.AsArray().Select(t => t!.ToString()).SequenceEqual(new[] { "Racial: +2 HP at LVL 1, Roll HP with advantage", "+2 CON", "+2 STR" }),
+                    $"guild hall: each pick shows at once in the line after the hire ({After()})");
+                // the other side: +2 distributable stat, on the sheet's picker
+                Which(0).Right[0].OnChange!("+2 distributable stat");
+                RaiseAll();
+                var dgrid = GuildP().First(n => n.Kind == "grid" && n.Items.Any(c => c.Check is not null));
+                Check(dgrid.Columns == 3 && GuildP().Any(n => n.Text == "2 left to place") && DRow().Right.Last().Tip == "place their +1s first"
+                    && !TRows().Any(it => it.Text == "   which talent?"),
+                    $"guild hall: +2 distributable stat gives the +1 picker, no hire before both are placed ({DRow().Right.Last().Tip})");
+                dgrid.Items[1 * 3 + 1].OnClick!(); // DEX, first +1
+                RaiseAll();
+                GuildP().First(n => n.Kind == "grid" && n.Items.Any(c => c.Check is not null)).Items[1 * 3 + 2].OnClick!(); // DEX, second
+                RaiseAll();
+                var dwNow = hb.Campaign["guild"]!["applicants"]![di]!;
+                Check(dwNow["talent_rolls"]![0]!["cols"]!.ToJsonString() == "[\"dex\",\"dex\"]" && After() == "after hire: STR 16 (+2)  DEX 12 (+2)  CON 11 (+1)  INT 10  WIS 10  CHA 10  · hp 8"
+                    && GuildP().Any(n => n.Text == "all placed") && DRow().Right.Last().Enabled,
+                    $"guild hall: the +1s placed, shown after the hire ({After()})");
+                Check(hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"points\",\"index\":" + (di + 1) + ",\"k\":1,\"cols\":[\"luck\",\"\"]}")) == "no stat luck"
+                    && hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"chosen\",\"index\":" + (di + 1) + ",\"k\":1,\"chosen\":\"+1 melee dmg\"}")) == "that talent is not a choice of talent"
+                    && hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"points\",\"index\":" + (di + 1) + ",\"k\":1,\"cols\":[\"dex\",\"dex\"]}")) is null,
+                    "guild hall: players place +1s through the DM, checked");
+                DRow().Right.Last().OnClick!();
+                RaiseAll();
+                var dh = hb.Campaign["characters"]![added.Last().Id]!;
+                var dsk = dh["skills"]!.AsArray().Select(x => x!["name"] + "|" + x["add"] + "|" + x["to"]).ToList();
+                Check(added.Last().Name == "Torvik" && dh["stats"]!.ToJsonString() == dw["stats"]!.ToJsonString() && Dn(dh["max_hp"]) == 6 && Dn(dh["hp"]) == 8
+                    && dsk.SequenceEqual(new[] { "Background: Tough|1|CON", "Racial: +2 HP at LVL 1|2|HP", "Racial: roll HP with advantage|ADV|HP rolls", "+2 distributable stat|2|DEX", "+2 STR|2|STR" }),
+                    $"guild hall: the hire: rolled stats, the background, the dwarf's +2 HP and the talents as named bonuses; max hp typed 6, full at 8 ({string.Join(" / ", dsk)}; hp {dh["hp"]}/{dh["max_hp"]})");
+                Check(hb.PlayerActionHandler!("Dee", "set", J("{\"char\":\"" + added.Last().Id + "\",\"field\":\"hp\",\"value\":20}")) is null && Dn(hb.Campaign["characters"]![added.Last().Id]!["hp"]) == 8,
+                    $"sheet: hp stops at max hp with what skills add to HP ({hb.Campaign["characters"]![added.Last().Id]!["hp"]})");
+            }
+            // an elf's racial ability is a choice: +1 to attack or to casting, chips before the hire
+            {
+                var apps = hb.Campaign["guild"]!["applicants"]!.AsArray();
+                var el = apps.First(x => x!["class"]!.ToString() is not ("MAA" or "Torchbearer"))!.DeepClone();
+                el["name"] = "Ilyra"; el["race"] = "Elf"; el["class"] = "Fighter"; el["swapped"] = null; el["racial_option"] = null;
+                el["talent_rolls"] = JsonNode.Parse("[{\"sum\":3}]"); el["talents"] = JsonNode.Parse("[]");
+                apps.Add(el);
+                RaiseAll();
+                int ei = apps.Count - 1;
+                DungeonMapper.PluginSupport.UiNode ERow() => GuildP().Where(n => n.Kind == "list").First().Items.ElementAt(ei);
+                Check(ERow().Right.Last().Tip == "pick their racial ability first" && !ERow().Right.Last().Enabled, $"guild hall: an elf picks their racial ability before the hire ({ERow().Right.Last().Tip})");
+                ERow().OnClick!();
+                var rchips = GuildP().Where(n => n.Kind == "list").Skip(1).SelectMany(n => n.Items).First(it => it.Text == "   which one?").Right[0];
+                Check(rchips.Options.SequenceEqual(new[] { "+1 bonus to attack", "+1 bonus to casting" }), $"guild hall: the elf's chips ({string.Join(" | ", rchips.Options)})");
+                Check(hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"racial\",\"index\":" + (ei + 1) + ",\"option\":3}")) == "that racial ability has no such choice", "guild hall: a racial choice that is not there is refused");
+                rchips.OnChange!("+1 bonus to casting");
+                RaiseAll();
+                Check(hb.Steps.Last() == "the guild hall: Ilyra takes +1 bonus to casting" && ERow().Right.Last().Enabled
+                    && hb.Campaign["guild"]!["applicants"]![ei]!["talents"]![0]!.ToString() == "Racial: +1 bonus to casting",
+                    $"guild hall: picked, the elf can be hired ({hb.Steps.Last()})");
+                ERow().Right.Last().OnClick!();
+                RaiseAll();
+                var esk = hb.Campaign["characters"]![added.Last().Id]!["skills"]!.AsArray().Select(x => x!["name"] + "|" + x["add"] + "|" + x["to"]).ToList();
+                Check(added.Last().Name == "Ilyra" && esk.Contains("Racial: +1 bonus to casting|1|Casting") && esk.Contains("+1 all attacks|1|Attack"),
+                    $"guild hall: the elf's pick is a +1 to Casting on the sheet ({string.Join(" / ", esk)})");
             }
             Check(hb.PlayerActionHandler!("Dee", "guild", J("{\"op\":\"roll\",\"gold\":50}")) is null && hb.Steps.Last().StartsWith("Dee: the guild hall:"),
                 "guild hall: players use it through the DM");
