@@ -13264,6 +13264,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(doors.IsVisible && Math.Abs(doors.Margin.Left - (area.Width - 660) / 2) < 1 && FoldOf(doors) is not null, $"floating frames: door presets opens centered, with a fold button ({doors.Margin})");
         Drag(GripOf(doors), 40, 0);
         Check(Math.Abs(doors.Width - 700) < 1, "floating frames: door presets resizes");
+        Drag(GripOf(doors), -600, 0);
+        Check(Math.Abs(doors.Width - 562.5) < 1, $"floating frames: door presets is never narrower than object management's 562.5 ({doors.Width})");
         doors.IsVisible = false;
         var maps = F<Avalonia.Controls.Border>("MapsOverlay");
         Call("ShowMaps");

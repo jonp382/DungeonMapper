@@ -64,6 +64,8 @@ public partial class MainWindow
         if (_doorSel is null || !ActivePresets.DoorTypes.Contains(_doorSel))
             _doorSel = ActivePresets.DoorTypes.FirstOrDefault();
         MakeFloating(DoorPresetsOverlay, Centered);
+        // never narrower than object management (user, Dec 16)
+        if (_floats.TryGetValue(DoorPresetsOverlay, out var fs)) fs.MinW = ObjectManageMinW;
         bool opening = !DoorPresetsOverlay.IsVisible;
         DoorPresetsOverlay.IsVisible = true;
         if (opening) OpenFloating(DoorPresetsOverlay);
