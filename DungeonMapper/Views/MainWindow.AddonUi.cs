@@ -339,6 +339,35 @@ public partial class MainWindow
         });
     }
 
+    /// a grid with cell_width: its columns follow its width (as many cells of
+    /// at least that width as fit), the cells reflowing in order
+    private static void FlowGridColumns(Grid g, double least)
+    {
+        int shown = -1;
+        void Flow(double width)
+        {
+            if (width <= 0) return;
+            int cols = Math.Max(1, (int)Math.Floor((width + g.ColumnSpacing) / (least + g.ColumnSpacing)));
+            if (cols == shown) return;
+            shown = cols;
+            g.ColumnDefinitions.Clear();
+            for (int i = 0; i < cols; i++) g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            g.RowDefinitions.Clear();
+            int count = g.Children.Count;
+            for (int r = 0; r < (count + cols - 1) / cols; r++) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (int i = 0; i < count; i++)
+            {
+                Grid.SetColumn(g.Children[i], i % cols);
+                Grid.SetRow(g.Children[i], i / cols);
+            }
+        }
+        g.SizeChanged += (_, e) => Flow(e.NewSize.Width);
+    }
+
+    /// a panel's part at its scale (PanelSpec.Scale): laid out smaller, drawn bigger
+    private static Control Scaled(Control c, double scale) =>
+        scale == 1 ? c : new LayoutTransformControl { LayoutTransform = new ScaleTransform(scale, scale), Child = c };
+
     private void RenderAddonPanel(AddonPanel panel)
     {
         var p = panel.Entry;
@@ -387,11 +416,12 @@ public partial class MainWindow
             var hwrap = new DockPanel { Tag = "addon-panel-header" };
             var hbody = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 14, 8) };
             RenderAddonNodes(p, top, hbody);
+            Control htop = Scaled(hbody, panel.Spec.Scale);
             var hline = new Border { Classes = { "divider" }, Width = double.NaN, Height = 1, Margin = new Thickness(10, 0, 10, 6) };
-            DockPanel.SetDock(hbody, Dock.Top);
+            DockPanel.SetDock(htop, Dock.Top);
             DockPanel.SetDock(hline, Dock.Bottom);
             hwrap.Children.Add(hline);
-            hwrap.Children.Add(hbody);
+            hwrap.Children.Add(htop);
             DockPanel.SetDock(hwrap, Dock.Top);
             dock.Children.Add(hwrap);
         }
@@ -406,9 +436,10 @@ public partial class MainWindow
         {
             var body = new StackPanel { Spacing = 6, Margin = new Thickness(10, 0, 14, 10) };
             RenderAddonNodes(p, panel.Spec.Content, body);
+            var scaledBody = Scaled(body, panel.Spec.Scale);
             var sv = new ScrollViewer
             {
-                Content = body,
+                Content = scaledBody,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 AllowAutoHide = false, // a scroll bar that stays (user)
@@ -432,7 +463,7 @@ public partial class MainWindow
                     sv.LayoutUpdated -= Restore;
                     double max = Math.Max(0, sv.Extent.Height - sv.Viewport.Height);
                     double y = Math.Min(keep, max);
-                    if (newPick && picked!.TranslatePoint(new Point(0, 0), body) is { } at)
+                    if (newPick && picked!.TranslatePoint(new Point(0, 0), scaledBody) is { } at)
                     {
                         double top = at.Y - 4, bottom = at.Y + picked.Bounds.Height + 4;
                         if (bottom > y + sv.Viewport.Height) y = Math.Min(max, bottom - sv.Viewport.Height);
@@ -454,7 +485,7 @@ public partial class MainWindow
             var fsv = new ScrollViewer
             {
                 // at most half the shared height: the content always keeps some
-                Content = fbody, MaxHeight = Math.Max(60, (panel.UserHeight ?? Math.Max(160, Canvas.Bounds.Height * 0.7)) * 0.5), Tag = "addon-panel-footer",
+                Content = Scaled(fbody, panel.Spec.Scale), MaxHeight = Math.Max(60, (panel.UserHeight ?? Math.Max(160, Canvas.Bounds.Height * 0.7)) * 0.5), Tag = "addon-panel-footer",
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, AllowAutoHide = false,
             };
@@ -727,6 +758,7 @@ public partial class MainWindow
                     g.Children.Add(cell);
                 }
                 if (n.OnMove is not null) WireGridDrag(p, n, g, cells, v => dragging = v);
+                if (n.CellWidth is { } least && n.Options.Count == 0 && n.Widths is null) FlowGridColumns(g, least);
                 c = g;
                 break;
             }

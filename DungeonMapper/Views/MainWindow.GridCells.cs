@@ -55,11 +55,13 @@ public partial class MainWindow
             ic.Margin = new Thickness(4, 3);
             inner.Children.Insert(2, ic);
         }
+        if (grid.CellHeight is not null) { stack.Margin = new Thickness(2, 0); stack.VerticalAlignment = VerticalAlignment.Center; title.FontSize = 11; }
         var box = new Border
         {
-            Child = inner, Classes = { "row", "grid-cell" }, MinHeight = 40, Padding = new Thickness(0), CornerRadius = new CornerRadius(4),
+            Child = inner, Classes = { "row", "grid-cell" }, MinHeight = grid.CellHeight ?? 40, Padding = new Thickness(0), CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(0), BorderBrush = Brushes.Transparent, ClipToBounds = true,
         };
+        if (grid.CellHeight is { } cellH) box.Height = cellH;
         bool hovered = false;
         void Apply()
         {

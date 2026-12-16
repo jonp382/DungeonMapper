@@ -403,6 +403,43 @@ public sealed class LuaAddon
             var id = _host.AddPawnType(name, side, hero);
             return id is null ? ctx.Return(LuaValue.Nil, "only the DM adds pawn types") : ctx.Return(id);
         });
+        // status presets: dm.campaign.statuses() lists them; set_statuses(list,
+        // step) adds or replaces by name, one undo step (the DM's)
+        camp["statuses"] = Fn("statuses", ctx =>
+        {
+            var list = new LuaTable();
+            int i = 1;
+            foreach (var s in _host.Statuses)
+            {
+                var e = new LuaTable();
+                e["name"] = s.Name; e["color"] = s.Color; e["thickness"] = s.Thickness; e["turns"] = s.Turns;
+                e["numbered"] = s.Numbered; e["drops"] = s.Drops;
+                list[i++] = e;
+            }
+            return ctx.Return(list);
+        });
+        camp["set_statuses"] = Fn("set_statuses", ctx =>
+        {
+            var given = TableArg(ctx, 0, "dm.campaign.set_statuses' list");
+            string step = (Arg(ctx, 1).Type == LuaValueType.String ? Arg(ctx, 1).Read<string>() : "set statuses").Trim();
+            var list = new List<StatusInfo>();
+            for (int k = 1; given[k].Type != LuaValueType.Nil; k++)
+            {
+                if (given[k].Type != LuaValueType.Table) throw new DataError($"status {k} must be a table");
+                var t = given[k].Read<LuaTable>();
+                string name = (OptText(t, "name") ?? "").Trim();
+                if (name.Length == 0 || name.Length > 60) throw new DataError($"status {k} needs a name of 1 to 60 letters");
+                if (name == Models.CampaignPresets.NoStatus) throw new DataError($"status {k} can not be \"{name}\"");
+                string color = OptText(t, "color") ?? "#ffffff";
+                if (Hex(color) is null) throw new DataError($"status {k}'s color is \"#rrggbb\", not \"{color}\"");
+                int thick = (int)Math.Clamp(OptNumber(t, "thickness") ?? 3, 0, Models.CampaignPresets.MaxThickness);
+                int turns = Models.TurnTracker.CleanTurns((int)(OptNumber(t, "turns") ?? -1));
+                bool numbered = t["numbered"].Type == LuaValueType.Boolean && t["numbered"].Read<bool>();
+                bool drops = numbered && t["drops"].Type == LuaValueType.Boolean && t["drops"].Read<bool>();
+                list.Add(new StatusInfo(name, color.ToLowerInvariant(), thick, turns, numbered, drops));
+            }
+            return _host.SetStatuses(list, step.Length == 0 ? "set statuses" : step) ? ctx.Return(list.Count) : ctx.Return(LuaValue.Nil, "only the DM changes statuses");
+        });
         dm["campaign"] = camp;
 
         // json text in and out (a character exported from another app)
@@ -539,10 +576,11 @@ public sealed class LuaAddon
             var spec = TableArg(ctx, 0, "dm.panel's description");
             string key = OptText(spec, "id") ?? $"panel{++_nextKey}";
             string title = OptText(spec, "title") ?? throw new DataError("a panel needs a title");
-            double width = Math.Clamp(OptNumber(spec, "width") ?? 260, 160, 600);
+            double width = Math.Clamp(OptNumber(spec, "width") ?? 260, 160, 900);
+            double scale = Math.Clamp(OptNumber(spec, "scale") ?? 1, 1, 2);
             var content = new List<UiNode>();
             List<UiNode>? footer = null, header = null;
-            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content, footer, header));
+            void Push() => _host.SetPanel(key, new PanelSpec(title, width, content, footer, header, scale));
             Push();
             var h = new LuaTable();
             h["set"] = Fn("set", c => { content = Nodes(TableArg(c, Self(c, h), "panel.set's content"), "panel.set"); Push(); return 0; });
@@ -827,6 +865,8 @@ public sealed class LuaAddon
                         : t["cell_style"].TryRead<LuaTable>(out var gs) ? CellStyleOf(gs, "cell_style") : throw new DataError("cell_style must be a table"),
                     OnMove = OptFunc(t, "on_move") is { } mv ? (a, b) => Call(mv, a, b) : null,
                     Widths = GridWidths(t),
+                    CellHeight = OptNumber(t, "cell_height") is { } chh ? Math.Clamp(chh, 8, 200) : null,
+                    CellWidth = OptNumber(t, "cell_width") is { } cww ? Math.Clamp(cww, 30, 600) : null,
                 },
                 "list" => new UiNode
                 {

@@ -129,6 +129,34 @@ public partial class MainWindow
             return t.Id;
         }
 
+        public IReadOnlyList<StatusInfo> Statuses =>
+            w.PanelPresets.PawnStatuses.Where(s => s.Name != CampaignPresets.NoStatus)
+                .Select(s => new StatusInfo(s.Name, $"#{s.R:x2}{s.G:x2}{s.B:x2}", s.Thickness, s.DefaultTurns, s.Numbered, s.NumberDrops)).ToList();
+
+        public bool SetStatuses(IReadOnlyList<StatusInfo> list, string step)
+        {
+            if (w.Joined) return false;
+            var presets = w.ActivePresets.PawnStatuses;
+            foreach (var s in list)
+            {
+                var st = presets.FirstOrDefault(x => string.Equals(x.Name, s.Name, StringComparison.OrdinalIgnoreCase));
+                if (st is null) { st = new PawnStatus { Name = s.Name }; presets.Add(st); }
+                st.R = Convert.ToInt32(s.Color[1..3], 16); st.G = Convert.ToInt32(s.Color[3..5], 16); st.B = Convert.ToInt32(s.Color[5..7], 16);
+                st.Thickness = s.Thickness;
+                st.DefaultTurns = s.Turns;
+                st.Numbered = s.Numbered;
+                st.NumberDrops = s.Drops;
+                // pawns that have it follow its numbered option
+                foreach (var m in w._project.Maps)
+                    foreach (var p in m.Doc.Pawns.Values)
+                        foreach (var e in p.Statuses)
+                            if (e.Name == st.Name) e.Number = st.Numbered ? Math.Max(1, e.Number) : 0;
+            }
+            w.PawnsChanged(step);
+            w.NotifyPluginsMapChanged();
+            return true;
+        }
+
         public void PickTextFile(string title, IReadOnlyList<string> extensions, Action<string?, string?> done) =>
             w.PickAddonTextFile(p, title, extensions, done);
 

@@ -11,7 +11,7 @@ namespace DungeonMapper.PluginSupport;
 /// adds things
 public static class AddonApi
 {
-    public const int Major = 1, Minor = 1;
+    public const int Major = 1, Minor = 2;
     public static string Version => $"{Major}.{Minor}";
 }
 
@@ -20,6 +20,10 @@ public static class AddonApi
 public sealed record PawnBadge(string Text, string Color);
 
 public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero);
+
+/// a status preset as an addon sees and sets it: color "#rrggbb", ring
+/// thickness, default turns (-1 permanent), numbered, number drops each turn
+public sealed record StatusInfo(string Name, string Color, int Thickness, int Turns, bool Numbered, bool Drops);
 
 /// a pawn on the open map as an addon sees it (a copy). Id stays the same
 /// while the pawn is moved, swapped, rotated or undone; a copy gets a new one
@@ -84,6 +88,11 @@ public interface IPluginHost
     /// adds a pawn type to the campaign as one undo step (a hired follower):
     /// its id, or null for a player
     string? AddPawnType(string name, string side, bool hero) => null;
+    /// the campaign's status presets (not "none")
+    IReadOnlyList<StatusInfo> Statuses => Array.Empty<StatusInfo>();
+    /// adds statuses or replaces the ones with the same name (capitals aside;
+    /// the old name is kept, pawns refer to it), as one undo step. false for a player
+    bool SetStatuses(IReadOnlyList<StatusInfo> list, string step) => false;
     /// floating text over a panel's piece with that key (or its title), queued
     void FloatPanelText(string panelKey, string text, string? color, string? anchor) { }
     /// a toast in the stack over the map (settings > plugins says where): text

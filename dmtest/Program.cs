@@ -10104,8 +10104,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(E("newer").State == DungeonMapper.PluginSupport.PluginState.Incompatible && E("major").State == DungeonMapper.PluginSupport.PluginState.Incompatible
             && E("major").Error!.Contains("2.0"), "plugins: written for a newer addon API (minor or major) is refused, saying which");
         Check(E("zdup").State == DungeonMapper.PluginSupport.PluginState.Failed && E("zdup").Error!.Contains("sample"), "plugins: a second plugin with the same id is refused");
-        Check(DungeonMapper.PluginSupport.AddonApi.Version == "1.1" && DungeonMapper.PluginSupport.PluginManager.Compatible("1.1") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1.2"),
-            "plugins: the addon API is 1.1 (toasts, the pinned header, grid cell styles, widths and checkboxes, colored text, greyed out options, the color piece); 1.2 is refused");
+        Check(DungeonMapper.PluginSupport.AddonApi.Version == "1.2" && DungeonMapper.PluginSupport.PluginManager.Compatible("1.1") && DungeonMapper.PluginSupport.PluginManager.Compatible("1.2") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1.3"),
+            "plugins: the addon API is 1.2 (1.1: toasts, the pinned header, grid cell styles, widths and checkboxes, colored text, greyed out options, the color piece; 1.2: status presets and numbers); 1.3 is refused");
         Check(DungeonMapper.PluginSupport.PluginManager.Compatible("1.0") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1")
             && !DungeonMapper.PluginSupport.PluginManager.Compatible("0.9") && !DungeonMapper.PluginSupport.PluginManager.Compatible("x.y"), "plugins: addon API versions");
 
@@ -11036,6 +11036,9 @@ try { Directory.Delete(imgDir, true); } catch { }
         List<string> Texts() => Panel().Select(n => (n.Text ?? n.Label ?? "") + (n.Sub is null ? "" : " | " + n.Sub)).ToList();
         List<string> Foot() => All(h!.Panels["sheet"].Footer ?? new()).Select(n => n.Text ?? n.Label ?? "").ToList();
         DungeonMapper.PluginSupport.UiNode Cell(string text, string? sub = null) => Panel().First(n => n.Text == text && (sub is null || n.Sub == sub));
+        // the sheet's tabs (user, Dec 16): the header's chips
+        DungeonMapper.PluginSupport.UiNode Tabs() => h!.Panels["sheet"].Header!.First(n => n.Kind == "choice");
+        void Tab(string name) => Tabs().OnChange!(name);
 
         var first = Sheet();
         Check(first.Any(n => n.Kind == "button" && n.Label == "import from Pathbuilder"), "pf2e: no character yet: an import button");
@@ -11053,19 +11056,24 @@ try { Directory.Delete(imgDir, true); } catch { }
             "pf2e: the pawn menu shows a summary and a way to the whole sheet");
         Check(menu.Contains("1d8+4 S") && menu.Contains("+7"), "pf2e: the pawn menu shows the strikes, to hit and damage");
         Sheet().First(n => n.Label == "open sheet").OnClick!();
-        Check(h.Panels.ContainsKey("sheet") && h.Shown.Contains("sheet") && h.Panels["sheet"].Width == 600, "pf2e: open sheet shows the sheet window");
-        Check(h.Panels["sheet"].Content.Any(n => n.Kind == "row" && n.Items.Count == 2 && n.Items.All(c => c.Kind == "column" && c.Width == 276)),
-            "pf2e: the sheet is two columns");
-        var t = Texts();
+        Check(h.Panels.ContainsKey("sheet") && h.Shown.Contains("sheet") && h.Panels["sheet"].Width == 680 && h.Panels["sheet"].Scale == 1.25, "pf2e: open sheet shows the sheet window, at 1.25x");
+        Check(string.Join(",", Tabs().Options) == "character,gear,skills,spells,feats,lore,misc" && Tabs().StringValue == "character",
+            "pf2e: the sheet is in tabs, character first");
+        var t = new List<string>();
+        foreach (var tn in Tabs().Options) { Tab(tn); t.AddRange(Texts()); }
+        Tab("character");
         string[] want = ["Unknown Adventurer · Champion 1", "Human · Versatile Human · Osprey Warrior", "19 | AC", "20 ft | speed", "+8 | fortitude", "+3 | reflex", "+5 | will",
             "+3 | perception", "17 | class DC", "21 | max hp", "STR +4 | 18", "CHA +1 | 12", "Bastard Sword", "1d8+4 S", "athletics | +7 · trained", "religion | +3 · trained",
-            "God of Battle lore | +4 · trained", "acrobatics | +0 · untrained", "divine focus spells | DC 14 · attack +4 · 2 focus points", "Lay on Hands | 1 focus point",
+            "God of Battle lore | +4 · trained", "acrobatics | +0 · untrained", "divine focus spells | DC 14 · attack +4 · 2 focus points", "Lay on Hands | focus spell",
             "Assurance (Athletics) | general feat · level 1", "Shield Block | awarded feat · level 1", "Full Plate | worn", "0 pp · 15 gp · 0 sp · 0 cp", "Osprey Warrior | background"];
         var missing = want.Where(x => !t.Contains(x)).ToList();
         Check(missing.Count == 0, $"pf2e: the sheet works out Pathfinder's numbers from the export (missing: {string.Join("; ", missing)})");
+        Tab("feats");
+        Check(Panel().Any(n => n.Text == "Champion's Aura" && n.Kind != "text") && !Texts().Any(x => x.Contains("Champion's Aura, ")), "pf2e: features one per line");
+        Tab("skills");
         Check(Cell("acrobatics").Dim && !Cell("athletics").Dim, "pf2e: untrained skills are dimmed");
-        Check(Panel().Where(n => n.Kind == "section").All(n => n.Collapsible) && Panel().First(n => n.Kind == "section" && n.Text == "gear").Collapsed,
-            "pf2e: the sheet is in folding sections (gear folded at first)");
+        Check(!Panel().Any(n => n.Text == "Full Plate") && !Panel().Any(n => n.Kind == "number" && n.Label!.StartsWith("focus used")), "pf2e: one tab at a time; no focus used box");
+        Tab("character");
         Check(!JsonText(h.Campaign).Contains("inventorMods") && !JsonText(h.Campaign).Contains("mapLevelledBoosts"), "pf2e: only what the sheet uses is kept");
 
         // a number's math, under the sheet, on click
@@ -11080,16 +11088,38 @@ try { Directory.Delete(imgDir, true); } catch { }
         foot = Foot();
         Check(foot.Contains("STR +4 (score 18)") && foot.Contains("ancestry (free)") && foot.Contains("background") && foot.Contains("class") && foot.Contains("level 1")
             && !foot.Any(x => x.StartsWith("other")), $"pf2e: an attribute's boosts ({string.Join(" / ", foot)})");
+        Tab("skills");
         Cell("athletics").OnClick!();
         foot = Foot();
         Check(foot.Contains("athletics +7") && foot.Contains("STR mod") && foot.Contains("trained") && foot.Contains("level"), $"pf2e: a skill's math ({string.Join(" / ", foot)})");
+        Tab("character");
         Panel().First(n => n.Text == "Bastard Sword" && n.OnClick is not null).OnClick!();
         foot = Foot();
         Check(foot.Contains("Bastard Sword: +7, 1d8+4 S") && foot.Contains("trained in martial weapons") && foot.Contains("STR mod") && foot.Contains("damage: STR mod")
             && foot.Any(x => x.StartsWith("second attack +2")), $"pf2e: a strike's math ({string.Join(" / ", foot)})");
+        Tab("spells");
         Cell("divine focus spells").OnClick!();
         Check(Foot().Contains("divine focus: DC 14, attack +4"), $"pf2e: a spellcasting's math ({string.Join(" / ", Foot())})");
         Cell("divine focus spells").OnClick!();
+        // a champion: focus spells with their teal tracker, no caster
+        List<DungeonMapper.PluginSupport.UiNode> FocusFree() => Panel().Where(n => n.Tip == "focus point: click to spend it").ToList();
+        Check(FocusFree().Count == 2 && !Panel().Any(n => n.Kind == "section" && n.Text == "spells") && Panel().Any(n => n.Kind == "section" && n.Text == "focus spells"),
+            "pf2e focus: a tracker of 2 focus points over the focus spells, no spells part");
+        FocusFree()[1].OnClick!();
+        h.Raise();
+        Check(Char("play.focus_used")?.ToJsonString() == "1" && FocusFree().Count == 1, "pf2e focus: a click spends one");
+        Cell("Lay on Hands").OnClick!();
+        Check(Foot().Contains("Lay on Hands") && Foot().Contains("cast"), "pf2e focus: a focus spell's details, cast");
+        All(h.Panels["sheet"].Footer!).First(n => n.Label == "cast").OnClick!();
+        h.Raise();
+        Check(Char("play.focus_used")?.ToJsonString() == "2" && Cell("Lay on Hands") is { Dim: true, Sub: "focus spell · no focus" }, "pf2e focus: casting spends a point; none left greys them out");
+        Panel().Where(n => n.Text == " " && n.Dim).First().OnClick!();
+        h.Raise();
+        Check(Char("play.focus_used")?.ToJsonString() == "1", "pf2e focus: a spent one's click gives it back");
+        // closed and opened again, it is on the tab used last
+        Sheet().First(n => n.Label == "open sheet").OnClick!();
+        Check(Tabs().StringValue == "spells", "pf2e: the sheet opens on the tab used last");
+        Tab("character");
 
         var hp = Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp"));
         hp.OnChange!(12.0);
@@ -11099,6 +11129,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp")).OnChange!(12.0);
         h.Raise();
         Check(Panel().First(n => n.Kind == "number" && n.Label!.StartsWith("hp")).NumberValue == 12, "pf2e: an open sheet follows the change");
+        Tab("misc");
         Panel().First(n => n.Label == "import again").OnClick!();
         Check(Char("play.hp")?.ToJsonString() == "12" && h.Steps.Last() == "import Unknown Adventurer", "pf2e: importing again replaces the build and keeps hp");
 
@@ -11122,6 +11153,161 @@ try { Directory.Delete(imgDir, true); } catch { }
     finally { try { Directory.Delete(root, true); } catch { } }
 }
 static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
+// --- pf2e: spell slots, a new day, refocus, the pathfinder menu and its
+// conditions (user, Dec 16) ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_pf2s_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "pf2e"));
+    foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "pf2e")))
+        File.Copy(f, Path.Combine(root, "pf2e", Path.GetFileName(f)));
+    try
+    {
+        // the champion, with a prepared divine caster: 2 rank 1 slots
+        var ex = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "pathbuilder-champion.json")))!;
+        ex["build"]!["spellCasters"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"name":"Cleric","magicTradition":"divine","spellcastingType":"prepared","ability":"wis","proficiency":2,"perDay":[5,2,0,0,0,0,0,0,0,0,0],"spells":[{"spellLevel":0,"list":["Light"]},{"spellLevel":1,"list":["Heal","Bless"]}]}]""");
+        var said = new List<(string id, string text)>();
+        TestHost? h = null;
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => h = new TestHost(p.Id, said)
+        {
+            PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("pc", "Pc", "Player", false)],
+            PickResult = (ex.ToJsonString(), "cleric.json"),
+        });
+        m.Discover();
+        Check(m.Enable(m.Plugins.Single()), $"pf2e slots: the addon starts ({m.Plugins.Single().Error})");
+        var pc = new DungeonMapper.PluginSupport.PawnInfo("p1", 1, 1, "pc", "Pc", "Player", false, false, []);
+        IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
+            ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)).Concat(All(n.Parts)));
+        List<DungeonMapper.PluginSupport.UiNode> Sheet() => All(h!.PawnSection!.Build(pc)).ToList();
+        List<DungeonMapper.PluginSupport.UiNode> Panel(string id = "sheet") => All(h!.Panels[id].Content).ToList();
+        System.Text.Json.Nodes.JsonNode? Char(string path)
+        {
+            System.Text.Json.Nodes.JsonNode? n = h!.Campaign["characters"]?["pc"];
+            foreach (var part in path.Split('.')) n = n?[part];
+            return n;
+        }
+        Sheet().First(n => n.Label == "import from Pathbuilder").OnClick!();
+        Sheet().First(n => n.Label == "open sheet").OnClick!();
+        void Tab(string name) => h!.Panels["sheet"].Header!.First(n => n.Kind == "choice").OnChange!(name);
+        Tab("spells");
+        // the slot tower: a blue square per unused slot; a click uses one, a
+        // used one's click gives it back (user, Dec 16)
+        List<DungeonMapper.PluginSupport.UiNode> Free() => Panel().Where(n => n.Tip?.EndsWith("slot: click to use it") == true).ToList();
+        List<DungeonMapper.PluginSupport.UiNode> Spent() => Panel().Where(n => n.Text == " " && n.Dim && n.Tip == "used: click to get it back").ToList();
+        var labelsNow = Panel().Where(n => n.Kind == "text").Select(n => n.Text).ToList();
+        Check(Free().Count == 2 && labelsNow.Contains("cantrips") && labelsNow.Contains("rank 1 · 2 of 2 slots left") && !labelsNow.Any(x => x!.StartsWith("rank 2")),
+            $"pf2e slots: by rank, cantrips first, rank 1 with its 2 slots over its spells ({string.Join(", ", labelsNow)})");
+        var order = Panel().Select(n => n.Text).ToList();
+        Check(order.IndexOf("cantrips") < order.IndexOf("Light") && order.IndexOf("Light") < order.FindIndex(x => x?.StartsWith("rank 1") == true)
+            && order.FindIndex(x => x?.StartsWith("rank 1") == true) < order.IndexOf("Heal"), "pf2e slots: each rank's slots sit over its spells");
+        Free()[1].OnClick!();
+        Check(Char("play.slots.Cleric.1")?.ToJsonString() == "1" && h!.Steps.Last() == "Unknown Adventurer's Cleric rank 1 slots used 1", $"pf2e slots: clicking a slot uses it, a named step ({h.Steps.Last()})");
+        h.Raise();
+        Check(Free().Count == 1 && Spent().Count == 1, "pf2e slots: one left, the used one grey (the rest shift left)");
+        Spent()[0].OnClick!();
+        h.Raise();
+        Check(Char("play.slots.Cleric.1")?.ToJsonString() == "0" && Free().Count == 2, "pf2e slots: clicking a used one gives it back");
+        Free()[0].OnClick!(); h.Raise(); Free()[0].OnClick!(); h.Raise();
+        var heal = Panel().First(n => n.Text == "Heal");
+        Check(heal.Dim && heal.Sub == "rank 1 · no slots" && Panel().First(n => n.Text == "Light") is { Dim: false, Sub: "cantrip" },
+            "pf2e spells: every spell a cell with its rank in grey; out of slots, greyed out; cantrips always");
+        heal.OnClick!();
+        var foot = All(h.Panels["sheet"].Footer!).ToList();
+        Check(foot.Any(n => n.Kind == "section" && n.Text == "Heal") && foot.Any(n => (n.Text ?? "").Contains("no rank 1 slots left")),
+            "pf2e spells: a click pins the spell's details under the sheet; it can not be cast");
+        Panel().Where(n => n.Tip == "focus point: click to spend it").First().OnClick!(); h.Raise(); Panel().Where(n => n.Tip == "focus point: click to spend it").First().OnClick!();
+        h.Raise();
+        Panel().First(n => n.Kind == "button" && n.Label == "refocus").OnClick!();
+        Check(Char("play.focus_used")?.ToJsonString() == "1" && Char("play.slots.Cleric.1")?.ToJsonString() == "2" && h.Steps.Last() == "Unknown Adventurer refocuses",
+            $"pf2e slots: refocus gives one focus point back, slots stay ({h.Steps.Last()})");
+        h.Raise();
+        Panel().First(n => n.Kind == "button" && n.Label == "new day").OnClick!();
+        Check(Char("play.focus_used")?.ToJsonString() == "0" && Char("play.slots") is null, "pf2e slots: a new day gives back every slot and focus point");
+        h.Raise();
+        All(h.Panels["sheet"].Footer!).First(n => n.Kind == "button" && n.Label == "cast").OnClick!();
+        Check(Char("play.slots.Cleric.1")?.ToJsonString() == "1", "pf2e spells: cast in the details uses a slot of its rank");
+        Tab("misc"); Panel().First(n => n.Label == "import again").OnClick!(); Tab("spells");
+        Check(Char("play.slots.Cleric.1")?.ToJsonString() == "1", "pf2e slots: importing again keeps the slots used");
+        h.Raise();
+
+        // barrowmaze's standard: a sort, an order saved by dragging, a color and icon
+        Panel().First(n => n.Kind == "choice" && n.Label == "sort").OnChange!("name");
+        var names = Panel().Where(n => n.Sub is { } sb && (sb.StartsWith("rank") || sb == "cantrip") && n.Kind != "list").Select(n => n.Text).ToList();
+        Check(names.Take(3).SequenceEqual(new[] { "Light", "Bless", "Heal" }), $"pf2e spells: sort by name, within each rank ({string.Join(", ", names)})");
+        Panel().First(n => n.Kind == "button" && n.Label == "✕").OnClick!();
+        Panel().First(n => n.Kind == "button" && n.Label == "edit").OnClick!();
+        var grid = Panel().First(n => n.Kind == "grid" && n.OnMove is not null && n.Items.Any(c => c.Text == "Heal"));
+        grid.OnMove!(2, 1);
+        Check(Char("play.order.Cleric")?.ToJsonString() == """["0:Light","1:Bless","1:Heal"]""", $"pf2e spells: dragging saves the order ({Char("play.order.Cleric")?.ToJsonString()})");
+        h.Raise();
+        Panel().First(n => n.Kind == "button" && n.Label == "done").OnClick!();
+        Panel().First(n => n.Text == "Light").OnClick!();
+        All(h.Panels["sheet"].Footer!).First(n => n.Kind == "choice" && n.Label == "icon").OnChange!("star");
+        h.Raise();
+        Check(Char("play.marks.Light.icon")?.GetValue<string>() == "star" && Panel().First(n => n.Text == "Light").CellStyle is not null, "pf2e spells: an icon of the player's own on the cell");
+
+        // the Prepared Caster box: no tower, each prepared spell used by itself
+        Tab("misc"); Panel().First(n => n.Kind == "toggle" && n.Label == "Prepared Caster").OnChange!(true); Tab("spells");
+        h.Raise();
+        Check(Free().Count == 0 && Panel().Any(n => n.Text == "rank 1") && Panel().First(n => n.Text == "Heal") is { Dim: false }, "pf2e prepared: no slots, the spells castable");
+        Panel().First(n => n.Text == "Heal").OnClick!();
+        All(h.Panels["sheet"].Footer!).First(n => n.Kind == "toggle" && n.Label == "used").OnChange!(true);
+        h.Raise();
+        Check(Panel().First(n => n.Text == "Heal") is { Dim: true, Sub: "rank 1 · used" } && Panel().First(n => n.Text == "Bless") is { Dim: false }
+            && h.Steps.Last() == "Unknown Adventurer used Heal", $"pf2e prepared: a used spell greys out alone ({h.Steps.Last()})");
+        Panel().First(n => n.Kind == "button" && n.Label == "new day").OnClick!();
+        Check(Char("play.used") is null, "pf2e prepared: a new day gives prepared spells back");
+        Tab("misc"); Panel().First(n => n.Kind == "toggle" && n.Label == "Prepared Caster").OnChange!(false); Tab("spells");
+        h.Raise();
+
+        System.Text.Json.Nodes.JsonObject J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s)!.AsObject();
+        var act = h.PlayerActionHandler!;
+        Check(act("Dee", "slot", J("""{"char":"pc","caster":"Cleric","rank":1,"value":2}""")) is null && Char("play.slots.Cleric.1")?.ToJsonString() == "2"
+            && h.Steps.Last() == "Dee: Unknown Adventurer's Cleric rank 1 slots used 2", "pf2e slots: a player uses a slot through the DM");
+        Check(act("Dee", "rest", J("""{"char":"pc"}""")) is null && Char("play.slots") is null && h.Steps.Last() == "Dee: Unknown Adventurer: a new day", "pf2e slots: a player's new day");
+        Check(act("Dee", "spell", J("""{"char":"pc","op":"used","caster":"Cleric","key":"1:Heal","value":true}""")) is null && Char("play.used.Cleric.1:Heal")?.ToJsonString() == "true"
+            && act("Dee", "spell", J("""{"char":"pc","op":"mark","name":"Heal","color":"red","icon":"nope"}""")) is null && Char("play.marks.Heal") is null
+            && act("Dee", "spell", J("""{"char":"pc","op":"boom"}""")) is not null, "pf2e spells: a player's spell changes go through the DM, cleaned");
+
+        // a prepared caster (the user's wizard): Pathbuilder keeps its spells
+        // under "prepared", not "spells" (user, Dec 16: they showed nowhere)
+        var wiz = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "pathbuilder-wizard.json"));
+        h.PickResult = (wiz, "wizard.json");
+        Tab("misc"); Panel().First(n => n.Label == "import again").OnClick!(); Tab("spells");
+        h.Raise();
+        var spellCells = Panel().Where(n => n.Kind == "grid").SelectMany(g => g.Items).Select(n => n.Text).ToList();
+        Check(new[] { "Figment", "Prestidigitation", "Read Aura", "Gouging Claw", "Summon Instrument", "Tangle Vine", "Chilling Spray", "Alarm", "Jump" }.All(spellCells.Contains),
+            $"pf2e: a wizard's prepared spells show in the spells section ({string.Join(", ", spellCells)})");
+        Check(Free().Count == 3 && Panel().First(n => n.Text == "Figment").Sub == "cantrip" && Panel().First(n => n.Text == "Alarm").Sub == "rank 1",
+            "pf2e: the wizard's 3 rank 1 slots, its spells with their rank");
+        h.PickResult = (ex.ToJsonString(), "cleric.json");
+        Tab("misc"); Panel().First(n => n.Label == "import again").OnClick!(); Tab("spells");
+        h.Raise();
+
+        // the pathfinder menu: everyone's new day and refocus
+        Check(h.Bar.ContainsKey("pathfinder"), "pf2e menu: the DM has a pathfinder bar button");
+        h.Bar["pathfinder"].OnClick();
+        Check(h.Shown.Contains("menu"), "pf2e menu: it opens the pathfinder menu");
+        act("Dee", "slot", J("""{"char":"pc","caster":"Cleric","rank":1,"value":1}"""));
+        Panel("menu").First(n => n.Kind == "button" && n.Label == "new day").OnClick!();
+        Check(Char("play.slots") is null && h.Steps.Last() == "pathfinder: a new day for everyone", "pf2e menu: a new day for everyone, one step");
+        act("Dee", "play", J("""{"char":"pc","field":"focus_used","value":2}"""));
+        Panel("menu").First(n => n.Kind == "button" && n.Label == "refocus").OnClick!();
+        Check(Char("play.focus_used")?.ToJsonString() == "1" && h.Steps.Last() == "pathfinder: everyone refocuses", "pf2e menu: everyone refocuses");
+
+        // conditions: added as statuses; ones that exist are replaced after asking
+        h.StatusList.Add(new DungeonMapper.PluginSupport.StatusInfo("frightened", "#ffffff", 2, 3, false, false));
+        Panel("menu").First(n => n.Kind == "button" && n.Label == "add Pathfinder conditions").OnClick!();
+        Check(Panel("menu").Any(n => n.Kind == "button" && n.Label == "replace 1") && h.StatusList.Count == 1, "pf2e conditions: asks before replacing a status that exists");
+        Panel("menu").First(n => n.Kind == "button" && n.Label == "replace 1").OnClick!();
+        var fr = h.StatusList.First(x => x.Name == "frightened");
+        Check(fr.Numbered && fr.Drops && fr.Turns == -1 && h.StatusList.Count > 20 && h.Steps.Last() == "pathfinder conditions",
+            "pf2e conditions: frightened is numbered, drops each turn, keeps its name");
+        Check(h.StatusList.Any(x => x is { Name: "Clumsy", Numbered: true, Drops: false }) && h.StatusList.Any(x => x is { Name: "Prone", Numbered: false }),
+            "pf2e conditions: other numbered ones keep their number, the rest have none");
+    }
+    finally { try { Directory.Delete(root, true); } catch { } }
+}
+
 
 
 // --- the side panel fits the map area and scrolls (user, Dec 11: a
@@ -11174,9 +11360,12 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Pump();
         var panels = (Avalonia.Controls.Panel)t.GetField("AddonPanels", flags)!.GetValue(w)!;
         var sheetPanel = panels.Children.OfType<Avalonia.Controls.Border>().First(b => b.Tag as string == "panel-pf2e-sheet");
-        var cols = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.StackPanel>().Where(c => c.Width == 276).ToList();
-        Check(sheetPanel.IsVisible && cols.Count == 2 && Math.Abs(cols[0].Bounds.Y - cols[1].Bounds.Y) < 1 && cols[1].Bounds.X > cols[0].Bounds.X + 200,
-            $"sheet panel: the whole sheet opens in a panel, two columns side by side ({string.Join(", ", cols.Select(c => c.Bounds.Position))})");
+        var scaledParts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.LayoutTransformControl>().ToList();
+        var tabTexts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.TextBlock>().Select(x => x.Text).ToList();
+        Check(sheetPanel.IsVisible && sheetPanel.Width == 680 && scaledParts.Count >= 2
+            && scaledParts.All(x => x.LayoutTransform is Avalonia.Media.ScaleTransform { ScaleX: 1.25, ScaleY: 1.25 })
+            && new[] { "character", "gear", "skills", "spells", "feats", "lore", "misc" }.All(tabTexts.Contains),
+            $"sheet panel: the whole sheet opens in a panel, in tabs, everything 1.25x ({scaledParts.Count})");
         Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(sheetPanel).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "Unknown Adventurer · Champion 1"),
             "sheet panel: with the numbers");
         Check(sheetPanel.Bounds.Bottom <= panels.Bounds.Height + 0.5, $"sheet panel: it fits the map area, scrolling ({sheetPanel.Bounds.Bottom:0} of {panels.Bounds.Height:0})");
@@ -13001,6 +13190,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                   border = { color = "#00ff00", width = 2, dash = "dashed" }, hover = { fill = "#2050e0ff" } } },
               { text = "st2" }, { text = "st3" } } },
             { kind = "grid", columns = 2, widths = { 60, 30 }, items = { { text = "STR" }, { check = false, tip = "tick", on_click = function() dm.status("ticked") end } } },
+            { kind = "grid", columns = 2, cell_width = 60, items = { { text = "fl1" }, { text = "fl2" }, { text = "fl3" }, { text = "fl4" }, { text = "fl5" }, { text = "fl6" }, { text = "fl7" }, { text = "fl8" } } },
             { kind = "button", label = "sell", key = "sell", on_click = function() p.float("LEVEL 2!", "#f2c94c", "sell"); p.float("LEVEL 3!", nil, "sell") end } }
           local foot = { { kind = "text", text = "picked: item 3" }, { kind = "tag", text = "Wizard", color = "#5ca9f2" },
             { kind = "choice", style = "dropdown", options = { "STR", "DEX", "CON" }, disabled = { "CON" }, value = "", on_change = function(v) dm.status("dropdown " .. v) end },
@@ -13168,6 +13358,18 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "hidden thing").IsEffectivelyVisible
             && Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "+10").Parent is Avalonia.Controls.StackPanel isp && isp.Children[0] is Avalonia.Controls.Viewbox,
             "addon panels: unfolded it stays unfolded; an icon with its number");
+        {
+            // cell_width: the columns follow the panel's width (user, Dec 16)
+            Avalonia.Controls.Grid FlowGrid() => Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "fl1")).OfType<Avalonia.Controls.Grid>()
+                .First(g => g.Children.Count == 8);
+            int narrow = FlowGrid().ColumnDefinitions.Count;
+            Frame().Width = 700; Pump();
+            int wide = FlowGrid().ColumnDefinitions.Count;
+            var fl8 = Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(Desc().OfType<Avalonia.Controls.TextBlock>().First(x => x.Text == "fl8")).OfType<Avalonia.Controls.Border>().First(b => b.Classes.Contains("grid-cell"));
+            Check(narrow >= 4 && narrow <= 6 && wide >= 8 && Avalonia.Controls.Grid.GetRow(fl8) == 0,
+                $"addon grids: cell_width fits as many columns as the width holds, more when wider ({narrow} then {wide})");
+            Frame().Width = 360; Pump();
+        }
         var cell = Desc().OfType<Avalonia.Controls.Border>().First(b => b.Classes.Contains("grid-cell"));
         Check(cell.Background is Avalonia.Media.ISolidColorBrush cb && cb.Color == Avalonia.Media.Color.Parse("#e05a50") && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(cell).OfType<Avalonia.Controls.Viewbox>().Any(),
             "addon panels: a grid cell with a color and a corner icon");
@@ -13820,6 +14022,18 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
         return true;
     }
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnTypeInfo> PawnTypes { get; set; } = [];
+    public List<DungeonMapper.PluginSupport.StatusInfo> StatusList = new();
+    public IReadOnlyList<DungeonMapper.PluginSupport.StatusInfo> Statuses => StatusList;
+    public bool SetStatuses(IReadOnlyList<DungeonMapper.PluginSupport.StatusInfo> list, string step)
+    {
+        foreach (var st in list)
+        {
+            int i = StatusList.FindIndex(x => string.Equals(x.Name, st.Name, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) StatusList[i] = st with { Name = StatusList[i].Name }; else StatusList.Add(st);
+        }
+        Steps.Add(step);
+        return true;
+    }
     // pawn types an addon added: every test host hears it (they share one campaign)
     public static event Action<DungeonMapper.PluginSupport.PawnTypeInfo>? TypeAdded;
     public string? AddPawnType(string name, string side, bool hero)

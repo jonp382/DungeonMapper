@@ -17,7 +17,9 @@ an edited addon, switch it off and on again; no restart is needed.
   version, with a minor version up to its own. 1.1 added `dm.toast`,
   `p.header`, grid cell `style` / `cell_style` / `on_move`, grid `widths` and
   `check` cells, a text's `color`, a choice's `disabled` and the `color`
-  piece: an addon that uses any of them says `"api": "1.1"`.
+  piece: an addon that uses any of them says `"api": "1.1"`. 1.2 added
+  `dm.campaign.statuses` / `set_statuses`, pawns' `numbers` (numbered
+  statuses), a grid's `cell_height` and `cell_width` and a panel's `scale`: say `"api": "1.2"` to use them.
 - `main`: the Lua file that runs when the addon starts.
 - `requires` (optional): ids of addons it can not run without, like
   `"requires": ["pf2e"]`. They start first; switching one on in settings
@@ -65,6 +67,8 @@ local dm = ...
 | `dm.campaign.data()` | a copy of this addon's data for the whole campaign (below) |
 | `dm.campaign.edit(step, fn(data))` | changes it as one undo step; false for players |
 | `dm.campaign.add_pawn_type{ name, side, hero }` | adds a pawn type (side: Player, Ally, Enemy or Neutral) as one undo step: its id, or nil and why (players can not) |
+| `dm.campaign.statuses()` | the campaign's status presets: a list of `{ name, color, thickness, turns, numbered, drops }` (turns -1 = permanent; drops: the number goes down one each turn) |
+| `dm.campaign.set_statuses(list, step)` | adds statuses, or replaces the ones with the same name (capitals aside; the old name stays, pawns refer to it), as one undo step named `step`: how many, or nil and why (players can not). each `{ name, color = "#rrggbb", thickness = 3, turns = -1, numbered, drops }` |
 | `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero }` (players: the ones they were sent) |
 | `dm.json.decode(text)` | json text to Lua tables (lists start at 1; a json null leaves a hole). Not json: `nil, why` |
 | `dm.json.encode(value)` | a table to json text |
@@ -170,7 +174,7 @@ you redraw by calling `set` again.
 local b = dm.bar.button { id = "x", label = "turns", tip = "...", active = false, on_click = fn }
 b.set { label = "round 2", active = true }   b.remove()
 
-local p = dm.panel { id = "turns", title = "turns", width = 260 }
+local p = dm.panel { id = "turns", title = "turns", width = 260 }  -- width 160 to 900; scale = 1.25: everything in it bigger (1 to 2, API 1.2)
 p.set { ...pieces... }   p.show()   p.hide()   p.toggle()   p.shown()   p.title("t")   p.remove()
 p.footer { ...pieces... }   -- pinned under the content, out of its scrolling (what was clicked); p.footer(nil) clears it
 p.header { ...pieces... }   -- pinned under the title, over the content, out of its scrolling (search, the panel's own controls); p.header(nil) clears it
@@ -213,7 +217,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 | `list` | `items`, `empty`; each item: `text`, `sub`, `parts` (pieces as the second line, instead of `sub`: icons with numbers), `pawn` (an id: its icon, and a click finds it), `active`, `dim`, `tip`, `on_click`, `right` (pieces) |
 | `divider` | |
 | `portrait` | `pawn` (an id: its icon), `text`, `sub` (a line under), `active`, `dim`, `tip`, `on_click`. For strips |
-| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `outline` (a border color, such as a search match), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month. A cell can have a `style` (below); the grid a `cell_style` (under every cell's own style) and `on_move(from, to)` (cells drag to reorder: drop one on another, 1-based; a press without a drag is still a click). `widths = { 90, 40 }`: those columns fixed in pixels, the grid no wider than they make it (otherwise the columns share the panel's width). A cell with `check = true` or `false` is a checkbox; its click is `on_click` |
+| `grid` | `columns` (7), `headers` (over the columns), `items`: cells like list items (`text`, `sub`, `color`, `fill` (a background tint), `outline` (a border color, such as a search match), `icon` (in the top right corner), `active`, `dim`, `tip`, `on_click`); a cell with no `text` is a blank. A calendar month. A cell can have a `style` (below); the grid a `cell_style` (under every cell's own style) and `on_move(from, to)` (cells drag to reorder: drop one on another, 1-based; a press without a drag is still a click). `widths = { 90, 40 }`: those columns fixed in pixels, the grid no wider than they make it (otherwise the columns share the panel's width). `cell_width = 130`: the columns follow the width, as many cells at least that wide as fit (more when the panel is widened), in place of `columns` (API 1.2). `cell_height = 22`: every cell that high in pixels (8 to 200) in place of the usual 40 at least; with `widths` it makes small squares (API 1.2). A cell with `check = true` or `false` is a checkbox; its click is `on_click` |
 | `tag` | `text`, `color` (`"#rrggbb"`), `tip`: a small pill in that color (a class, a race). Goes in rows and in a list item's `right` |
 
 #### Grid cell styles

@@ -7,11 +7,14 @@
 -- character, on every map.
 --
 -- the "build" (stats, proficiencies, gear) is replaced on each import. the
--- "play" part (hp, temp hp, focus points used) is what happens at the table;
--- it is kept when the character is imported again.
+-- "play" part (hp, temp hp, focus points and spell slots used) is what
+-- happens at the table; it is kept when the character is imported again.
 --
 -- campaign data (this addon's part of the campaign):
---   characters[pawn type id] = { build = {...}, play = { hp, temp, focus_used } }
+--   characters[pawn type id] = { build = {...}, play = { hp, temp, focus_used,
+--     slots = { [caster name] = { ["1"] = used, ... } } } }
+-- a new day (daily preparations) gives back every spell slot and focus
+-- point; refocusing gives back one focus point (the remaster's rule).
 -- players see the characters of Player pawns only (the app sees to that) and
 -- change their play numbers through the DM's copy, so the DM can undo it.
 local dm = ...
@@ -129,12 +132,17 @@ local function slim(build)
     end
   end
   for _, c in ipairs(build.spellCasters or {}) do
-    local spells = {}
-    for _, lvl in ipairs(c.spells or {}) do
-      if #(lvl.list or {}) > 0 then spells[#spells + 1] = { level = lvl.spellLevel, list = lvl.list } end
+    -- spells: the repertoire (spontaneous) or spellbook (prepared);
+    -- prepared: what a prepared caster (wizard, cleric) has prepared, by rank
+    local function by_rank(from)
+      local out = {}
+      for _, lvl in ipairs(from or {}) do
+        if #(lvl.list or {}) > 0 then out[#out + 1] = { level = lvl.spellLevel, list = lvl.list } end
+      end
+      return out
     end
     b.casters[#b.casters + 1] = { name = c.name, tradition = c.magicTradition, kind = c.spellcastingType,
-      ability = c.ability, prof = c.proficiency or 0, per_day = c.perDay or {}, spells = spells }
+      ability = c.ability, prof = c.proficiency or 0, per_day = c.perDay or {}, spells = by_rank(c.spells), prepared = by_rank(c.prepared) }
   end
   for _, list in ipairs({ build.pets or {}, build.familiars or {} }) do
     for _, p in ipairs(list) do
@@ -215,14 +223,17 @@ local function clean(b)
   end
   for _, k in ipairs(list(b.casters)) do
     if type(k) == "table" and c.abilities[k.ability] then
-      local spells = {}
-      for _, lvl in ipairs(list(k.spells)) do
-        if type(lvl) == "table" then spells[#spells + 1] = { level = num(lvl.level, 0), list = names_of(lvl.list) } end
+      local function by_rank(from)
+        local out = {}
+        for _, lvl in ipairs(list(from)) do
+          if type(lvl) == "table" then out[#out + 1] = { level = num(lvl.level, 0), list = names_of(lvl.list) } end
+        end
+        return out
       end
       local per_day = {}
       for i, n in ipairs(list(k.per_day)) do per_day[i] = num(n, 0) end
       c.casters[#c.casters + 1] = { name = str(k.name, "caster"), tradition = str(k.tradition, ""), kind = str(k.kind, ""),
-        ability = k.ability, prof = num(k.prof, 0), per_day = per_day, spells = spells }
+        ability = k.ability, prof = num(k.prof, 0), per_day = per_day, spells = by_rank(k.spells), prepared = by_rank(k.prepared) }
     end
   end
   return c
@@ -394,6 +405,137 @@ local function set_play(type_id, field, value, who)
   end)
 end
 
+-- ---- spell slots, a new day, refocusing ----
+
+-- slots a day at a rank (0 = none or cantrips)
+local function per_day(b, caster, rank)
+  if rank < 1 then return 0 end
+  for _, k in ipairs(b.casters) do
+    if k.name == caster then return k.per_day[rank + 1] or 0 end
+  end
+  return 0
+end
+
+local function slots_used(play, caster, rank)
+  local s = type(play.slots) == "table" and play.slots[caster]
+  return (type(s) == "table" and tonumber(s[tostring(rank)])) or 0
+end
+
+local function set_slot(type_id, caster, rank, value, who)
+  local c = character(type_id)
+  if not c then return end
+  local b = clean(c.build)
+  local most = per_day(b, caster, rank)
+  if most <= 0 then return end
+  value = math.max(0, math.min(value, most))
+  dm.campaign.edit((who and (who .. ": ") or "") .. b.name .. "'s " .. caster .. " rank " .. rank .. " slots used " .. value, function(d)
+    local play = d.characters[type_id].play or {}
+    d.characters[type_id].play = play
+    if type(play.slots) ~= "table" then play.slots = {} end
+    if type(play.slots[caster]) ~= "table" then play.slots[caster] = {} end
+    play.slots[caster][tostring(rank)] = value
+  end)
+end
+
+-- every spell slot and focus point back (daily preparations), or one focus
+-- point back (refocus), for these characters: one undo step
+local function rest(type_ids, refocus, step)
+  dm.campaign.edit(step, function(d)
+    for _, id in ipairs(type_ids) do
+      local c = d.characters and d.characters[id]
+      if c then
+        c.play = c.play or {}
+        if refocus then c.play.focus_used = math.max(0, (c.play.focus_used or 0) - 1)
+        else c.play.focus_used = 0; c.play.slots = nil; c.play.used = nil end
+      end
+    end
+  end)
+end
+
+local function rest_one(type_id, refocus, who)
+  local c = character(type_id)
+  if not c then return end
+  local name = clean(c.build).name
+  rest({ type_id }, refocus, (who and (who .. ": ") or "") .. name .. (refocus and " refocuses" or ": a new day"))
+end
+
+-- ---- spells: prepared mode, used prepared spells, their order, color and icon ----
+-- play.prepared_caster = true: no slot tower, each prepared spell is used
+-- by itself (the "Prepared Caster" box). play.used[caster][key] = true: a
+-- prepared spell cast today. play.order[caster] = { key, ... }: the saved
+-- order. play.marks[spell name] = { color, icon }
+
+local SPELL_ICONS = { "flame", "bolt", "heart", "eye", "skull", "shield", "star", "moon", "book" }
+
+local function prepared_mode(b, play) return play.prepared_caster == true end
+
+-- a caster's spells as { key, name, rank }: what is prepared (a prepared
+-- caster), else the repertoire. a spell prepared twice is two entries
+local function spell_entries(c)
+  local from = (#(c.prepared or {}) > 0) and c.prepared or c.spells or {}
+  local out, count = {}, {}
+  for _, lvl in ipairs(from) do
+    local rank = lvl.level or 0
+    for _, name in ipairs(lvl.list or {}) do
+      local base = rank .. ":" .. name
+      count[base] = (count[base] or 0) + 1
+      out[#out + 1] = { key = base .. (count[base] > 1 and ("#" .. count[base]) or ""), name = name, rank = rank }
+    end
+  end
+  return out
+end
+
+local function is_hex(v) return type(v) == "string" and v:match("^#%x%x%x%x%x%x$") ~= nil end
+
+-- one spell change: "prepared" { value }, "used" { caster, key, value },
+-- "order" { caster, keys }, "mark" { name, color, icon }. nil, why when it
+-- is not one
+local function spell_edit(type_id, op, data, who)
+  local c = character(type_id)
+  if not c then return nil, "that pawn has no character yet" end
+  local name = clean(c.build).name
+  local step, fn
+  if op == "prepared" then
+    if type(data.value) ~= "boolean" then return nil, "on or off?" end
+    step = name .. (data.value and " is a prepared caster" or " uses spell slots")
+    fn = function(play) play.prepared_caster = data.value or nil end
+  elseif op == "used" then
+    if type(data.caster) ~= "string" or type(data.key) ~= "string" or type(data.value) ~= "boolean" then return nil, "which spell?" end
+    local spell = data.key:match("^%d+:(.-)#?%d*$") or data.key
+    step = name .. (data.value and " used " or " got back ") .. spell
+    fn = function(play)
+      if type(play.used) ~= "table" then play.used = {} end
+      if type(play.used[data.caster]) ~= "table" then play.used[data.caster] = {} end
+      play.used[data.caster][data.key] = data.value or nil
+    end
+  elseif op == "order" then
+    if type(data.caster) ~= "string" or type(data.keys) ~= "table" then return nil, "which order?" end
+    local keys = {}
+    for _, k in ipairs(data.keys) do if type(k) == "string" then keys[#keys + 1] = k end end
+    step = name .. "'s spells in a new order"
+    fn = function(play)
+      if type(play.order) ~= "table" then play.order = {} end
+      play.order[data.caster] = keys
+    end
+  elseif op == "mark" then
+    if type(data.name) ~= "string" or data.name == "" then return nil, "which spell?" end
+    local color = is_hex(data.color) and data.color or nil
+    local icon
+    for _, x in ipairs(SPELL_ICONS) do if x == data.icon then icon = x end end
+    step = name .. "'s " .. data.name .. " look"
+    fn = function(play)
+      if type(play.marks) ~= "table" then play.marks = {} end
+      play.marks[data.name] = (color or icon) and { color = color, icon = icon } or nil
+    end
+  else return nil, "no spell change " .. tostring(op) end
+  dm.campaign.edit((who and (who .. ": ") or "") .. step, function(d)
+    local ch = d.characters[type_id]
+    ch.play = ch.play or {}
+    fn(ch.play)
+  end)
+  return true
+end
+
 -- a player imports or changes their character: only Player pawns
 dm.on("player_action", function(player, action, data)
   if type(data.char) ~= "string" then return false, "which character?" end
@@ -407,6 +549,20 @@ dm.on("player_action", function(player, action, data)
     if not PLAY[data.field] or type(data.value) ~= "number" then return false, "it can not change that" end
     if not character(data.char) then return false, "that pawn has no character yet" end
     set_play(data.char, data.field, math.floor(data.value), player)
+    return true
+  elseif action == "slot" then
+    if type(data.caster) ~= "string" or type(data.rank) ~= "number" or type(data.value) ~= "number" then return false, "which slot?" end
+    if not character(data.char) then return false, "that pawn has no character yet" end
+    set_slot(data.char, data.caster, math.floor(data.rank), math.floor(data.value), player)
+    return true
+  elseif action == "spell" then
+    if type(data.op) ~= "string" then return false, "which change?" end
+    local ok, why = spell_edit(data.char, data.op, data, player)
+    if not ok then return false, why end
+    return true
+  elseif action == "rest" or action == "refocus" then
+    if not character(data.char) then return false, "that pawn has no character yet" end
+    rest_one(data.char, action == "refocus", player)
     return true
   end
   return false, "it has no action " .. action
@@ -447,6 +603,26 @@ local function change(type_id, field)
   end
 end
 
+-- a slot, a new day, a refocus: the DM's own, or a player's through the DM
+local function slot_change(type_id, caster, rank, v)
+  if dm.is_dm() then set_slot(type_id, caster, rank, v)
+  else dm.send("slot", { char = type_id, caster = caster, rank = rank, value = v }) end
+end
+
+local function spell_op(type_id, op, data)
+  if dm.is_dm() then spell_edit(type_id, op, data)
+  else
+    local out = { char = type_id, op = op }
+    for k, v in pairs(data) do out[k] = v end
+    dm.send("spell", out)
+  end
+end
+
+local function rest_action(type_id, refocus)
+  if dm.is_dm() then rest_one(type_id, refocus)
+  else dm.send(refocus and "refocus" or "rest", { char = type_id }) end
+end
+
 -- the DM, or a player looking at a Player's character, may change it
 local function editable(type_id)
   return dm.is_dm() or side_of(type_id) == "Player"
@@ -477,11 +653,32 @@ local function hp_row(type_id, b, play, can)
   }
 end
 
+-- used-up counters as squares (ui spec 4.5): spell slots glow blue, focus
+-- points teal, a used one is a dim box; the unused are always the left ones
+local SLOT_FREE = { fill = "#3a86ffff", border = { color = "#9cc4ff", width = 1 }, hover = { fill = "#5c9dffff" } }
+local FOCUS_FREE = { fill = "#2ec4b6ff", border = { color = "#9ff0e8", width = 1 }, hover = { fill = "#4fd8cbff" } }
+local SLOT_LABEL = { fill = "#00000000" }
+local SQUARE, LABEL_W = 22, 44
+
+-- the focus point tracker: a click on a teal one spends one, on a dim one
+-- gives one back (user, Dec 16: in place of the "focus used" box)
 local function focus_row(type_id, b, play, can)
-  if focus_max(b) == 0 then return nil end
-  if not can then return { kind = "text", text = "focus points " .. (focus_max(b) - (play.focus_used or 0)) .. " / " .. focus_max(b) } end
-  return { kind = "number", label = "focus used (of " .. focus_max(b) .. ")", value = play.focus_used or 0,
-    min = 0, max = focus_max(b), tip = "refocus: set it back to 0", on_change = change(type_id, "focus_used") }
+  local most = focus_max(b)
+  if most == 0 then return nil end
+  local used = math.min(play.focus_used or 0, most)
+  local left = most - used
+  local cells, widths = { { text = "focus", tip = left .. " of " .. most .. " focus points left", style = SLOT_LABEL } }, { LABEL_W }
+  for k = 1, most do
+    widths[#widths + 1] = SQUARE
+    if k <= left then
+      cells[#cells + 1] = { text = " ", style = FOCUS_FREE, tip = "focus point: click to spend it",
+        on_click = can and function() change(type_id, "focus_used")(used + 1) end or nil }
+    else
+      cells[#cells + 1] = { text = " ", dim = true, tip = "spent: click to get it back",
+        on_click = can and function() change(type_id, "focus_used")(used - 1) end or nil }
+    end
+  end
+  return { kind = "grid", columns = most + 1, widths = widths, cell_height = SQUARE, items = cells }
 end
 
 local function strike_list(b, look, pick)
@@ -507,52 +704,56 @@ local function pick(what)
   draw_sheet(sheet_type)
 end
 
-local function section(key, title, description, folded)
-  return { kind = "section", key = "sheet-" .. key, title = title, description = description, collapsible = true, collapsed = folded or false }
-end
-
 local function cell(what, text, sub, icon)
   return { text = text, sub = sub, icon = icon, tip = "click: how it adds up", active = look == what, on_click = function() pick(what) end }
 end
 
--- overview: hp and focus, the numbers that matter (click one for its math),
--- the strikes
-local function overview(type_id, b, play, can)
-  local p = b.proficiencies
-  local items = { section("overview", "overview"),
-    { kind = "text", text = title_of(b), style = "strong" },
-    { kind = "text", text = origin_of(b), style = "muted" },
-    hp_row(type_id, b, play, can) }
-  items[#items + 1] = focus_row(type_id, b, play, can)
-  items[#items + 1] = { kind = "grid", columns = 4, items = {
-    cell("ac", tostring(ac(b) or "?"), "AC", "shield"),
-    cell("perception", signed(check(b, "wis", p.perception)), "perception", "eye"),
-    cell("classdc", tostring(10 + check(b, b.keyability, p.classDC)), "class DC"),
-    cell("speed", speed(b) .. " ft", "speed"),
-  } }
-  items[#items + 1] = { kind = "grid", columns = 4, items = {
-    cell("fort", signed(check(b, "con", p.fortitude)), "fortitude"),
-    cell("ref", signed(check(b, "dex", p.reflex)), "reflex"),
-    cell("will", signed(check(b, "wis", p.will)), "will"),
-    cell("hp", tostring(max_hp(b)), "max hp", "heart"),
-  } }
-  if #b.resistances > 0 then items[#items + 1] = { kind = "text", text = "resists " .. table.concat(b.resistances, ", "), style = "body" } end
-  items[#items + 1] = { kind = "text", text = "strikes", style = "label" }
-  items[#items + 1] = strike_list(b, look, pick)
-  return items
+-- ---- the sheet's tabs (user, Dec 16: like an RPG's character window) ----
+-- character, gear, skills, spells, feats, lore, misc; the panel at 1.25x
+-- size so it reads at a glance. it opens on the tab used last
+
+local TABS = { "character", "gear", "skills", "spells", "feats", "lore", "misc" }
+local sheet_tab = "character"
+
+local function heading(title, description)
+  return { kind = "section", title = title, description = description }
 end
 
-local function attributes_part(b)
+-- character: hp, the numbers that matter (click one for its math), the
+-- attributes, the strikes
+local function character_tab(type_id, b, play, can)
+  local p = b.proficiencies
+  local items = {
+    { kind = "text", text = title_of(b), style = "strong" },
+    { kind = "text", text = origin_of(b), style = "muted" },
+    hp_row(type_id, b, play, can),
+    { kind = "grid", columns = 4, items = {
+      cell("ac", tostring(ac(b) or "?"), "AC", "shield"),
+      cell("perception", signed(check(b, "wis", p.perception)), "perception", "eye"),
+      cell("classdc", tostring(10 + check(b, b.keyability, p.classDC)), "class DC"),
+      cell("speed", speed(b) .. " ft", "speed"),
+    } },
+    { kind = "grid", columns = 4, items = {
+      cell("fort", signed(check(b, "con", p.fortitude)), "fortitude"),
+      cell("ref", signed(check(b, "dex", p.reflex)), "reflex"),
+      cell("will", signed(check(b, "wis", p.will)), "will"),
+      cell("hp", tostring(max_hp(b)), "max hp", "heart"),
+    } } }
+  if #b.resistances > 0 then items[#items + 1] = { kind = "text", text = "resists " .. table.concat(b.resistances, ", "), style = "body" } end
   local cells = {}
   for _, k in ipairs(ABILITIES) do
     cells[#cells + 1] = cell("attr:" .. k, k:upper() .. " " .. signed(mod(b.abilities[k])), tostring(b.abilities[k]))
     if k == b.keyability then cells[#cells].icon = "star"; cells[#cells].tip = "key attribute; click: how it adds up" end
   end
-  return { section("attributes", "attributes"), { kind = "grid", columns = 3, items = cells } }
+  items[#items + 1] = heading("attributes")
+  items[#items + 1] = { kind = "grid", columns = 6, items = cells }
+  items[#items + 1] = heading("strikes")
+  items[#items + 1] = strike_list(b, look, pick)
+  return items
 end
 
 -- skills as cells: trained ones first, untrained dimmed
-local function skills_part(b)
+local function skills_tab(_, b)
   local p = b.proficiencies
   local list = {}
   for _, sk in ipairs(SKILLS) do
@@ -567,51 +768,315 @@ local function skills_part(b)
     return x.name < y.name
   end)
   local cells = {}
-  for _, s in ipairs(list) do
-    local c = cell(s.what, s.name, signed(s.value) .. " · " .. (RANK_NAMES[s.rank] or "?"))
-    c.dim = s.rank == 0
-    c.tip = s.name .. ": click for how it adds up"
+  for _, sk in ipairs(list) do
+    local c = cell(sk.what, sk.name, signed(sk.value) .. " · " .. (RANK_NAMES[sk.rank] or "?"))
+    c.dim = sk.rank == 0
+    c.tip = sk.name .. ": click for how it adds up"
     cells[#cells + 1] = c
   end
-  return { section("skills", "skills"), { kind = "grid", columns = 3, items = cells } }
+  return { { kind = "grid", columns = 3, cell_width = 150, items = cells } }
 end
 
--- spells as cells, by rank; each caster's DC and attack on a line that
--- shows its math
-local function spells_part(b)
-  if #b.casters == 0 and #b.focus == 0 then return {} end
-  local items = { section("spells", "spells") }
+-- spells (user, Dec 16; ui spec 4.5): focus spells first, with the focus
+-- tracker over them, then each caster with its slot tower (none for a
+-- Prepared Caster, whose prepared spells are each used by themselves).
+-- every spell a cell, its rank in the grey line, greyed out when it can not
+-- be cast; one sort and icon filter for all of them, a saved order (edit:
+-- drag), a color and icon per spell; a click pins its details
+local SPELL_SORTS = { "name", "icon" }
+local CELL_W = 130 -- a spell cell's least width: a wider sheet fits more columns
+local ORDINALS = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th" }
+local spell_view = {} -- type id -> { sort, icon } (only how they show here)
+local spell_editing = nil -- the type id whose spells are being reordered
+
+local function rank_name(rank) return rank == 0 and "cantrip" or ("rank " .. rank) end
+
+local function slots_left(b, play, caster, rank)
+  local per = per_day(b, caster, rank)
+  return math.max(0, per - math.min(slots_used(play, caster, rank), per)), per
+end
+
+local function focus_left(b, play)
+  local most = focus_max(b)
+  return math.max(0, most - math.min(play.focus_used or 0, most))
+end
+
+-- the spells in groups: { id ("f1", "c1"), order (play.order's and
+-- play.used's key), focus or caster, entries = { key, name, rank, sub, out } }
+local function spell_groups(b, play)
+  local groups = {}
+  local fleft = focus_left(b, play)
+  for i, f in ipairs(b.focus) do
+    local entries = {}
+    for _, name in ipairs(f.cantrips) do entries[#entries + 1] = { key = "0:" .. name, name = name, rank = 0, sub = "focus cantrip" } end
+    for _, name in ipairs(f.spells) do
+      local out = fleft <= 0
+      entries[#entries + 1] = { key = "1:" .. name, name = name, rank = 1, sub = "focus spell" .. (out and " · no focus" or ""), out = out }
+    end
+    groups[#groups + 1] = { id = "f" .. i, order = "focus:" .. f.tradition, focus = f, index = i, entries = entries }
+  end
+  local pmode = prepared_mode(b, play)
+  for ci, c in ipairs(b.casters) do
+    local used = type(play.used) == "table" and type(play.used[c.name]) == "table" and play.used[c.name] or {}
+    local entries = {}
+    for _, e in ipairs(spell_entries(c)) do
+      local out, why = false, nil
+      if e.rank > 0 then
+        if pmode then out, why = used[e.key] == true, "used"
+        else out, why = slots_left(b, play, c.name, e.rank) <= 0, "no slots" end
+      end
+      entries[#entries + 1] = { key = e.key, name = e.name, rank = e.rank, sub = rank_name(e.rank) .. (out and (" · " .. why) or ""), out = out }
+    end
+    groups[#groups + 1] = { id = "c" .. ci, order = c.name, caster = c, index = ci, entries = entries }
+  end
+  return groups
+end
+
+-- one group's grid: its saved order, then the view's sort and filter; with
+-- rank, only that rank's spells (a move among them keeps the rest's places)
+local function spell_grid(type_id, play, g, view, editing, rank)
+  local by_key, ordered, seen = {}, {}, {}
+  for _, e in ipairs(g.entries) do by_key[e.key] = e end
+  local saved = type(play.order) == "table" and play.order[g.order]
+  for _, k in ipairs(type(saved) == "table" and saved or {}) do
+    if by_key[k] and not seen[k] then ordered[#ordered + 1] = by_key[k]; seen[k] = true end
+  end
+  for _, e in ipairs(g.entries) do if not seen[e.key] then ordered[#ordered + 1] = e end end
+  local marks = type(play.marks) == "table" and play.marks or {}
+  local shown = {}
+  for _, e in ipairs(ordered) do
+    local mk = type(marks[e.name]) == "table" and marks[e.name] or {}
+    if (rank == nil or e.rank == rank) and (editing or not view.icon or mk.icon == view.icon) then shown[#shown + 1] = { e = e, mk = mk } end
+  end
+  if not editing and view.sort then
+    local icon_rank, pos = {}, {}
+    for k, x in ipairs(SPELL_ICONS) do icon_rank[x] = k end
+    for k, e in ipairs(ordered) do pos[e.key] = k end
+    table.sort(shown, function(x, y)
+      local kx, ky = 0, 0
+      if view.sort == "icon" then kx, ky = icon_rank[x.mk.icon or ""] or 99, icon_rank[y.mk.icon or ""] or 99 end
+      if kx ~= ky then return kx < ky end
+      if x.e.name:lower() ~= y.e.name:lower() then return x.e.name:lower() < y.e.name:lower() end
+      return pos[x.e.key] < pos[y.e.key]
+    end)
+  end
+  if #shown == 0 then return nil end
+  local cells = {}
+  for _, x in ipairs(shown) do
+    local e, mk = x.e, x.mk
+    local what = "spell:" .. g.id .. ":" .. e.key
+    local icon = (not e.out) and mk.icon or nil
+    cells[#cells + 1] = { text = e.name, sub = e.sub, dim = e.out, fill = (not e.out) and mk.color or nil, tip = e.name,
+      style = icon and { icons = { { icon = icon, x = 0.86, y = 0.74, size = 12 } } } or nil,
+      active = look == what, on_click = function() pick(what) end }
+  end
+  local move = nil
+  if editing then
+    move = function(from, to)
+      if from == to then return end
+      local keys = {}
+      for k, x in ipairs(shown) do keys[k] = x.e.key end
+      local moved = table.remove(keys, from)
+      if not moved then return end
+      table.insert(keys, to, moved)
+      -- back into the whole order: this rank's places, in the new order
+      local mine, all, n = {}, {}, 0
+      for _, k in ipairs(keys) do mine[k] = true end
+      for _, e in ipairs(ordered) do
+        if mine[e.key] then n = n + 1; all[#all + 1] = keys[n] else all[#all + 1] = e.key end
+      end
+      spell_op(type_id, "order", { caster = g.order, keys = all })
+    end
+  end
+  return { kind = "grid", columns = 3, cell_width = CELL_W, items = cells, on_move = move }
+end
+
+-- one rank's slots: a blue square per slot; a click on a blue one uses one
+-- (the rest shift left), on a dim one gives one back
+local function slot_row(type_id, b, play, c, rank, can)
+  local left, per = slots_left(b, play, c.name, rank)
+  if per <= 0 then return nil end
+  local cells, widths = {}, {}
+  for k = 1, per do
+    widths[k] = SQUARE
+    if k <= left then
+      cells[k] = { text = " ", style = SLOT_FREE, tip = rank_name(rank) .. " slot: click to use it",
+        on_click = can and function() slot_change(type_id, c.name, rank, per - left + 1) end or nil }
+    else
+      cells[k] = { text = " ", dim = true, tip = "used: click to get it back",
+        on_click = can and function() slot_change(type_id, c.name, rank, per - left - 1) end or nil }
+    end
+  end
+  return { kind = "grid", columns = per, widths = widths, cell_height = SQUARE, items = cells }
+end
+
+local function spells_tab(type_id, b, play, can)
+  local groups = spell_groups(b, play)
+  if #groups == 0 then return { { kind = "text", text = "no spells", style = "muted" } } end
+  local items = {}
+  local function redraw() draw_sheet(type_id) end
+  local editing = can and spell_editing == type_id
+  if not editing and spell_editing == type_id then spell_editing = nil end
+  local view = spell_view[type_id] or {}
+  local function set_view(k, v) view[k] = v; spell_view[type_id] = view; redraw() end
   local function caster_line(what, text, sub)
     return { kind = "list", items = { { text = text, sub = sub, tip = "click: how it adds up", active = look == what, on_click = function() pick(what) end } } }
   end
-  for i, c in ipairs(b.casters) do
-    local m = mod(b.abilities[c.ability]) + prof(b, c.prof)
-    items[#items + 1] = caster_line("caster:" .. i, c.name .. ((c.kind ~= "") and (" (" .. c.kind:lower() .. ")") or ""),
-      c.tradition:lower() .. " · DC " .. (10 + m) .. " · attack " .. signed(m))
-    for _, lvl in ipairs(c.spells) do
-      local per = c.per_day[(lvl.level or 0) + 1]
-      local label = lvl.level == 0 and "cantrips" or ("rank " .. lvl.level .. ((per and per > 0) and (" · " .. per .. " a day") or ""))
-      items[#items + 1] = { kind = "text", text = label, style = "label" }
-      local cells = {}
-      for _, name in ipairs(lvl.list) do cells[#cells + 1] = { text = name, tip = name } end
-      items[#items + 1] = { kind = "grid", columns = 3, items = cells }
+  if can then
+    items[#items + 1] = { kind = "row",
+      { kind = "button", label = "new day", tip = "daily preparations: every spell slot, prepared spell and focus point back",
+        on_click = function() rest_action(type_id, false) end },
+      focus_max(b) > 0 and { kind = "button", label = "refocus", tip = "one focus point back",
+        on_click = function() rest_action(type_id, true) end } or nil }
+  end
+  -- focus spells: the tracker over them, in their saved order (no sort)
+  local had_focus = false
+  for _, g in ipairs(groups) do
+    if g.focus then
+      local f = g.focus
+      if not had_focus then
+        items[#items + 1] = heading("focus spells")
+        items[#items + 1] = focus_row(type_id, b, play, can)
+        had_focus = true
+      end
+      local m = mod(b.abilities[f.ability]) + prof(b, f.prof) + (f.item or 0)
+      local pts = focus_max(b)
+      items[#items + 1] = caster_line("focus:" .. g.index, f.tradition .. " focus spells",
+        "DC " .. (10 + m) .. " · attack " .. signed(m) .. " · " .. pts .. " focus point" .. (pts == 1 and "" or "s"))
+      items[#items + 1] = spell_grid(type_id, play, g, {}, false)
     end
   end
-  for i, f in ipairs(b.focus) do
-    local m = mod(b.abilities[f.ability]) + prof(b, f.prof) + (f.item or 0)
-    items[#items + 1] = caster_line("focus:" .. i, f.tradition .. " focus spells", "DC " .. (10 + m) .. " · attack " .. signed(m) .. " · " .. focus_max(b) .. " focus points")
-    local cells = {}
-    for _, name in ipairs(f.cantrips) do cells[#cells + 1] = { text = name, sub = "cantrip", tip = name } end
-    for _, name in ipairs(f.spells) do cells[#cells + 1] = { text = name, sub = "1 focus point", tip = name } end
-    if #cells > 0 then items[#items + 1] = { kind = "grid", columns = 3, items = cells } end
+  -- the spells: their own sort, icon filter and edit, then each caster rank
+  -- by rank: cantrips, then each rank's slots over its spells
+  local casters = {}
+  for _, g in ipairs(groups) do if g.caster then casters[#casters + 1] = g end end
+  if #casters == 0 then return items end
+  if had_focus then items[#items + 1] = { kind = "divider" } end
+  items[#items + 1] = heading("spells")
+  local count, has = 0, {}
+  local marks = type(play.marks) == "table" and play.marks or {}
+  for _, g in ipairs(casters) do
+    for _, e in ipairs(g.entries) do
+      count = count + 1
+      local mk = marks[e.name]
+      if type(mk) == "table" and mk.icon then has[mk.icon] = true end
+    end
+  end
+  if count > 1 and not editing then
+    local row = { kind = "row",
+      { kind = "choice", label = "sort", options = SPELL_SORTS, value = view.sort or "", tip = "within each rank, only how they show here; edit changes the order for good",
+        on_change = function(v) set_view("sort", view.sort ~= v and v or nil) end } }
+    if view.sort or view.icon then
+      row[#row + 1] = { kind = "button", label = "✕", style = "quiet", tip = "clear the sort and filter",
+        on_click = function() spell_view[type_id] = nil; redraw() end }
+    end
+    if can then
+      row[#row + 1] = { kind = "button", label = "edit", style = "quiet", tip = "drag the spells into a new order within their rank (saved)",
+        on_click = function() spell_editing = type_id; spell_view[type_id] = nil; redraw() end }
+    end
+    items[#items + 1] = row
+    local icons = {}
+    for _, x in ipairs(SPELL_ICONS) do if has[x] then icons[#icons + 1] = x end end
+    if #icons > 0 then
+      table.insert(icons, 1, "all")
+      items[#items + 1] = { kind = "choice", label = "icon filter", options = icons, value = view.icon or "all",
+        on_change = function(v) set_view("icon", v ~= "all" and v or nil) end }
+    end
+  elseif editing then
+    items[#items + 1] = { kind = "row",
+      { kind = "text", text = "drag a spell onto another of its rank to move it there", style = "muted" },
+      { kind = "button", label = "done", style = "quiet", on_click = function() spell_editing = nil; redraw() end } }
+  end
+  local pmode = prepared_mode(b, play)
+  for _, g in ipairs(casters) do
+    local c = g.caster
+    local m = mod(b.abilities[c.ability]) + prof(b, c.prof)
+    items[#items + 1] = caster_line("caster:" .. g.index, c.name .. ((c.kind ~= "") and (" (" .. c.kind:lower() .. ")") or ""),
+      c.tradition:lower() .. " · DC " .. (10 + m) .. " · attack " .. signed(m))
+    local any = {}
+    for _, e in ipairs(g.entries) do any[e.rank] = true end
+    for rank = 0, 10 do
+      local per = rank > 0 and per_day(b, c.name, rank) or 0
+      local slots = not pmode and per > 0
+      if any[rank] or slots then
+        local label = rank == 0 and "cantrips" or rank_name(rank)
+        if slots then label = label .. " · " .. slots_left(b, play, c.name, rank) .. " of " .. per .. " slots left" end
+        items[#items + 1] = { kind = "text", text = label, style = "label" }
+        if slots then items[#items + 1] = slot_row(type_id, b, play, c, rank, can) end
+        items[#items + 1] = spell_grid(type_id, play, g, view, editing, rank)
+          or (any[rank] and { kind = "text", text = "no spell has that", style = "muted" } or nil)
+      end
+    end
+    local book = {}
+    if #(c.prepared or {}) > 0 then
+      for _, lvl in ipairs(c.spells or {}) do
+        for _, name in ipairs(lvl.list) do book[#book + 1] = { text = name, sub = rank_name(lvl.level or 0), tip = name } end
+      end
+    end
+    if #book > 0 then
+      items[#items + 1] = { kind = "text", text = "spellbook", style = "label" }
+      items[#items + 1] = { kind = "grid", columns = 3, cell_width = CELL_W, items = book }
+    end
   end
   return items
 end
 
--- feats by level, then the class and ancestry features
-local function feats_part(b)
-  if #b.feats == 0 and #b.specials == 0 then return {} end
-  local items = { section("feats", "feats and features") }
+local function spell_footer(type_id, b, play, what)
+  local gid, key = what:match("^spell:(%w+):(.+)$")
+  local g, e
+  for _, x in ipairs(spell_groups(b, play)) do
+    if x.id == gid then
+      g = x
+      for _, y in ipairs(x.entries) do if y.key == key then e = y end end
+    end
+  end
+  if not e then return nil end
+  local can = editable(type_id)
+  local pmode = prepared_mode(b, play)
+  local desc, left
+  if g.focus then
+    desc = (e.rank == 0 and "focus cantrip" or "focus spell") .. " · " .. g.focus.tradition
+    if e.rank > 0 then left = focus_left(b, play); desc = desc .. " · " .. left .. " focus point" .. (left == 1 and "" or "s") .. " left" end
+  else
+    local c = g.caster
+    desc = rank_name(e.rank) .. " · " .. c.tradition:lower() .. " · " .. c.name
+    if e.rank > 0 and not pmode then left = slots_left(b, play, c.name, e.rank); desc = desc .. " · " .. left .. " slots left today" end
+  end
+  local items = { { kind = "section", title = e.name, description = desc },
+    { kind = "text", text = "no description yet: spell details come later.", style = "hint" } }
+  if not can then return items end
+  local act = { kind = "row" }
+  if e.rank > 0 and g.caster and pmode then
+    local used = type(play.used) == "table" and type(play.used[g.order]) == "table" and play.used[g.order][key] == true
+    act[#act + 1] = { kind = "toggle", label = "used", value = used, tip = "cast today: a prepared spell is cast once. a new day resets it",
+      on_change = function(v) spell_op(type_id, "used", { caster = g.order, key = key, value = v }) end }
+  elseif e.rank > 0 then
+    local what_spent = g.focus and "a focus point" or ("one " .. rank_name(e.rank) .. " slot")
+    if left > 0 then
+      act[#act + 1] = { kind = "button", label = "cast", style = "primary", tip = "spends " .. what_spent, on_click = function()
+        if g.focus then change(type_id, "focus_used")((play.focus_used or 0) + 1)
+        else slot_change(type_id, g.caster.name, e.rank, per_day(b, g.caster.name, e.rank) - left + 1) end
+      end }
+    else
+      act[#act + 1] = { kind = "text", text = g.focus and "no focus points left: refocus" or ("no " .. rank_name(e.rank) .. " slots left: it can not be cast"), style = "muted" }
+    end
+  end
+  act[#act + 1] = { kind = "button", label = "done", style = "quiet", on_click = function() look = nil; draw_sheet(type_id) end }
+  items[#items + 1] = act
+  local mk = type(play.marks) == "table" and type(play.marks[e.name]) == "table" and play.marks[e.name] or {}
+  local icons = { "none" }
+  for _, x in ipairs(SPELL_ICONS) do icons[#icons + 1] = x end
+  items[#items + 1] = { kind = "row",
+    { kind = "color", label = "color", value = mk.color, clearable = true,
+      on_change = function(v) spell_op(type_id, "mark", { name = e.name, color = v, icon = mk.icon or "" }) end },
+    { kind = "choice", style = "dropdown", label = "icon", options = icons, value = mk.icon or "none",
+      on_change = function(v) spell_op(type_id, "mark", { name = e.name, color = mk.color or "", icon = v ~= "none" and v or "" }) end } }
+  return items
+end
+
+local function feats_tab(_, b)
+  if #b.feats == 0 and #b.specials == 0 then return { { kind = "text", text = "no feats", style = "muted" } } end
+  local items = {}
   local feats = {}
   for i, f in ipairs(b.feats) do feats[i] = f end
   table.sort(feats, function(x, y)
@@ -625,17 +1090,21 @@ local function feats_part(b)
     if f.level then sub[#sub + 1] = "level " .. f.level end
     list[#list + 1] = { text = f.name .. (f.choice and (" (" .. f.choice .. ")") or ""), sub = #sub > 0 and table.concat(sub, " · ") or nil }
   end
-  if #list > 0 then items[#items + 1] = { kind = "list", items = list } end
+  if #list > 0 then items[#items + 1] = heading("feats"); items[#items + 1] = { kind = "list", items = list } end
   if #b.specials > 0 then
-    items[#items + 1] = { kind = "text", text = "features", style = "label" }
-    items[#items + 1] = { kind = "text", text = table.concat(b.specials, ", "), style = "muted" }
+    local sp = {}
+    for _, x in ipairs(b.specials) do if x ~= "" then sp[#sp + 1] = x end end
+    local list = {}
+    for _, x in ipairs(sp) do list[#list + 1] = { text = x } end
+    items[#items + 1] = heading("features")
+    items[#items + 1] = { kind = "list", items = list }
   end
   return items
 end
 
 -- gear, as Pathbuilder has it (it keeps the gear: this is the last import's)
-local function gear_part(b)
-  local items = { section("gear", "gear", "as of the last import", true) }
+local function gear_tab(_, b)
+  local items = { { kind = "text", text = "as of the last import", style = "muted" } }
   local list = {}
   for _, a in ipairs(b.armor) do
     local sub = {}
@@ -643,7 +1112,7 @@ local function gear_part(b)
     if (a.pot or 0) > 0 then sub[#sub + 1] = "+" .. a.pot end
     if (a.res or "") ~= "" then sub[#sub + 1] = a.res end
     for _, r in ipairs(a.runes) do sub[#sub + 1] = r end
-    list[#list + 1] = { text = a.name, sub = #sub > 0 and table.concat(sub, " · ") or nil, parts = nil }
+    list[#list + 1] = { text = a.name, sub = #sub > 0 and table.concat(sub, " · ") or nil }
   end
   for _, w in ipairs(b.weapons) do
     local sub = {}
@@ -663,32 +1132,45 @@ local function gear_part(b)
   if #b.companions > 0 then
     local names = {}
     for _, p in ipairs(b.companions) do names[#names + 1] = p.name .. (p.kind and (" (" .. p.kind .. ")") or "") end
-    items[#items + 1] = { kind = "text", text = "companions: " .. table.concat(names, ", "), style = "body" }
+    items[#items + 1] = heading("companions")
+    items[#items + 1] = { kind = "text", text = table.concat(names, ", "), style = "body" }
   end
   return items
 end
 
-local function about_part(b)
-  local items = { section("about", "background", nil, true) }
+-- lore: who they are (ancestry, background, deity, languages)
+local function lore_tab(_, b)
   local lines = {}
-  local function add(label, v) if v and v ~= "" then lines[#lines + 1] = { text = v, sub = label } end end
+  local function add(label, v) if v and v ~= "" and v ~= "Not set" then lines[#lines + 1] = { text = v, sub = label } end end
   add("ancestry", b.ancestry); add("heritage", b.heritage); add("background", b.background)
   add("size", b.size); add("deity", b.deity); add("alignment", b.alignment); add("gender", b.gender); add("age", b.age)
-  items[#items + 1] = { kind = "list", items = lines }
-  if #b.languages > 0 then items[#items + 1] = { kind = "text", text = "languages: " .. table.concat(b.languages, ", "), style = "body" } end
+  local items = { { kind = "list", items = lines, empty = "nothing set in Pathbuilder" } }
+  if #b.languages > 0 then
+    items[#items + 1] = heading("languages")
+    items[#items + 1] = { kind = "text", text = table.concat(b.languages, ", "), style = "body" }
+  end
   return items
 end
 
-local function pathbuilder_part(type_id, b, can)
+-- misc: Pathbuilder and the sheet's own options
+local function misc_tab(type_id, b, play, can)
   if not can then return {} end
-  local items = { section("pathbuilder", "Pathbuilder", nil, true),
-    { kind = "text", text = "after a level up or new gear in Pathbuilder, export it again and import it here. hp and focus are kept.", style = "hint" } }
+  local items = { heading("Pathbuilder"),
+    { kind = "text", text = "after a level up or new gear in Pathbuilder, export it again and import it here. hp, focus and spells used are kept.", style = "hint" } }
   items[#items + 1] = { kind = "row",
     { kind = "button", label = "import again", on_click = function() import(type_id) end },
     dm.is_dm() and { kind = "button", label = "forget", style = "danger", tip = "the pawn type keeps nothing of this character",
       on_click = function() dm.campaign.edit("forget " .. b.name, function(d) d.characters[type_id] = nil end) end } or nil }
+  if #b.casters > 0 then
+    items[#items + 1] = heading("spells")
+    items[#items + 1] = { kind = "toggle", label = "Prepared Caster", value = prepared_mode(b, play),
+      tip = "no spell slots: each prepared spell is cast once, then used until a new day",
+      on_change = function(v) spell_op(type_id, "prepared", { value = v }) end }
+  end
   return items
 end
+
+local TAB_PARTS = { character = character_tab, gear = gear_tab, skills = skills_tab, spells = spells_tab, feats = feats_tab, lore = lore_tab, misc = misc_tab }
 
 local function math_footer(b, what)
   local title, parts, note = math_of(b, what)
@@ -709,28 +1191,31 @@ draw_sheet = function(type_id)
   local b, play = clean(c.build), c.play or {}
   local can = editable(type_id)
   sheet.title(b.name)
-  local left, right = {}, {}
-  local function into(t, part) for _, x in ipairs(part) do t[#t + 1] = x end end
-  into(left, overview(type_id, b, play, can))
-  into(left, attributes_part(b))
-  into(left, gear_part(b))
-  into(left, about_part(b))
-  into(right, skills_part(b))
-  into(right, spells_part(b))
-  into(right, feats_part(b))
-  into(right, pathbuilder_part(type_id, b, can))
-  sheet.set {
-    { kind = "row",
-      { kind = "column", width = 276, table.unpack(left) },
-      { kind = "column", width = 276, table.unpack(right) } },
-  }
-  local foot = look and math_footer(b, look) or nil
+  -- the tabs this character has: spells only for a caster or focus spells,
+  -- misc only for who may change it. the last used, or character
+  local tabs, tab = {}, "character"
+  for _, t in ipairs(TABS) do
+    if (t ~= "spells" or #b.casters > 0 or #b.focus > 0) and (t ~= "misc" or can) then
+      tabs[#tabs + 1] = t
+      if t == sheet_tab then tab = t end
+    end
+  end
+  sheet.header { { kind = "choice", options = tabs, value = tab, on_change = function(v)
+    if v == "" then return end
+    sheet_tab = v
+    look = nil
+    draw_sheet(type_id)
+  end } }
+  sheet.set(TAB_PARTS[tab](type_id, b, play, can))
+  local foot = nil
+  if look and look:match("^spell:") then foot = spell_footer(type_id, b, play, look)
+  elseif look then foot = math_footer(b, look) end
   if not foot then look = nil end
   sheet.footer(foot)
 end
 
 local function open_sheet(type_id)
-  sheet = sheet or dm.panel { id = "sheet", title = "character", width = 600 }
+  sheet = sheet or dm.panel { id = "sheet", title = "character", width = 680, scale = 1.25 }
   if type_id ~= sheet_type then look = nil end
   sheet_type = type_id
   draw_sheet(type_id)
@@ -794,3 +1279,78 @@ dm.provide {
     return true
   end,
 }
+
+-- ---- the pathfinder menu (the DM's bar button) ----
+-- everyone's new day and refocus, and Pathfinder's conditions as statuses
+
+-- the conditions (player core names). numbered: a value (frightened 2);
+-- drops: it goes down one at the end of each turn. all last until removed
+local CONDITIONS = {
+  { "Blinded", "#5a5a6e" }, { "Clumsy", "#e0a040", true }, { "Concealed", "#8aa0b8" }, { "Confused", "#c060d0" },
+  { "Controlled", "#9050c0" }, { "Dazzled", "#f0e070" }, { "Deafened", "#7a7a8a" }, { "Doomed", "#401020", true },
+  { "Drained", "#a03040", true }, { "Dying", "#e02020", true }, { "Encumbered", "#8a6a40" }, { "Enfeebled", "#c08040", true },
+  { "Fascinated", "#e070c0" }, { "Fatigued", "#808060" }, { "Fleeing", "#f0a0a0" }, { "Frightened", "#b050e0", true, true },
+  { "Grabbed", "#d08030" }, { "Hidden", "#506070" }, { "Immobilized", "#a07050" }, { "Invisible", "#c0d8f0" },
+  { "Off-Guard", "#f0c040" }, { "Paralyzed", "#60a0e0" }, { "Petrified", "#909090" }, { "Prone", "#c0a070" },
+  { "Quickened", "#50d080" }, { "Restrained", "#b06030" }, { "Sickened", "#80b040", true }, { "Slowed", "#4080c0", true },
+  { "Stunned", "#f0f050", true }, { "Stupefied", "#9080d0", true }, { "Unconscious", "#303040" }, { "Undetected", "#405060" },
+  { "Wounded", "#c04050", true },
+}
+
+local menu = dm.is_dm() and dm.panel { id = "menu", title = "pathfinder", width = 340 } or nil
+local replacing = nil -- the names that already exist, while asking
+
+local function all_characters()
+  local ids = {}
+  for id in pairs(dm.campaign.data().characters or {}) do ids[#ids + 1] = id end
+  table.sort(ids)
+  return ids
+end
+
+local function add_conditions()
+  local list = {}
+  for _, c in ipairs(CONDITIONS) do
+    list[#list + 1] = { name = c[1], color = c[2], thickness = 3, turns = -1, numbered = c[3] or false, drops = c[4] or false }
+  end
+  local n = dm.campaign.set_statuses(list, "pathfinder conditions")
+  if n then dm.status("added " .. n .. " pathfinder conditions to the statuses") end
+end
+
+local draw_menu
+draw_menu = function()
+  if not menu then return end
+  local ids = all_characters()
+  local items = {
+    { kind = "section", title = "everyone", description = #ids .. (#ids == 1 and " character" or " characters") },
+    { kind = "row",
+      { kind = "button", label = "new day", style = "primary", tip = "daily preparations: every character's spell slots and focus points back",
+        on_click = function() if #ids > 0 then rest(ids, false, "pathfinder: a new day for everyone") end end },
+      { kind = "button", label = "refocus", tip = "every character gets one focus point back",
+        on_click = function() if #ids > 0 then rest(ids, true, "pathfinder: everyone refocuses") end end } },
+    { kind = "section", title = "conditions", description = "Pathfinder's conditions as pawn statuses" },
+  }
+  if replacing then
+    items[#items + 1] = { kind = "text", text = "these statuses already exist and would be replaced: " .. table.concat(replacing, ", ") .. ". pawns keep them.", style = "body" }
+    items[#items + 1] = { kind = "row",
+      { kind = "button", label = "replace " .. #replacing, style = "danger", on_click = function() replacing = nil; add_conditions(); draw_menu() end },
+      { kind = "button", label = "cancel", on_click = function() replacing = nil; draw_menu() end } }
+  else
+    items[#items + 1] = { kind = "text", text = "frightened, clumsy, sickened and the other numbered ones get their number; frightened drops one each turn.", style = "hint" }
+    items[#items + 1] = { kind = "button", label = "add Pathfinder conditions", on_click = function()
+      local have = {}
+      for _, s in ipairs(dm.campaign.statuses()) do have[s.name:lower()] = s.name end
+      local clash = {}
+      for _, c in ipairs(CONDITIONS) do if have[c[1]:lower()] then clash[#clash + 1] = have[c[1]:lower()] end end
+      if #clash > 0 then replacing = clash; draw_menu() else add_conditions() end
+    end }
+  end
+  menu.set(items)
+end
+
+if menu then
+  dm.bar.button { id = "pathfinder", label = "pathfinder", tip = "everyone's new day and refocus, Pathfinder's conditions", on_click = function()
+    replacing = nil
+    menu.toggle(); draw_menu()
+  end }
+  dm.on("map_changed", function() if menu.shown() then draw_menu() end end)
+end

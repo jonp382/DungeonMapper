@@ -84,6 +84,12 @@ public sealed class UiNode
     /// a grid's column widths in pixels (the rest share what is left); a
     /// grid with widths keeps to them instead of filling the panel
     public List<double>? Widths { get; init; }
+    /// a grid's cell height in pixels (cell_height), or null for the usual 40
+    /// at least (small squares: spell slots)
+    public double? CellHeight { get; init; }
+    /// a grid's least cell width (cell_width): as many columns as fit the
+    /// width, more when the panel is widened, fewer when narrowed; null: Columns
+    public double? CellWidth { get; init; }
     /// a grid whose cells drag to reorder: (from, to), 1-based
     public Action<int, int>? OnMove { get; init; }
     public Action? OnClick { get; init; }
@@ -98,7 +104,9 @@ public sealed record BarButtonSpec(string Label, string? Tip, bool Active, Actio
 /// Footer: pieces pinned under the content, out of its scrolling (the details
 /// of what was clicked), or null. Header: pieces pinned over the content, under
 /// the title, out of its scrolling (search boxes, the panel's own controls), or null
-public sealed record PanelSpec(string Title, double Width, List<UiNode> Content, List<UiNode>? Footer = null, List<UiNode>? Header = null);
+/// Scale: everything in it (text, cells, controls) this many times its usual
+/// size, 1 to 2 (a character sheet at 1.25: bigger text that reads at a glance)
+public sealed record PanelSpec(string Title, double Width, List<UiNode> Content, List<UiNode>? Footer = null, List<UiNode>? Header = null, double Scale = 1);
 
 /// a setting in an addon's settings category. Kind: section, toggle,
 /// number, text, choice, color

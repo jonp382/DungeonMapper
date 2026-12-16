@@ -1,1 +1,1 @@
-{ "id": "pf2e", "name": "pathfinder 2e", "version": "1.0.0", "api": "1.0", "main": "pf2e.lua", "author": "DungeonMapper" }
+{ "id": "pf2e", "name": "pathfinder 2e", "version": "1.0.0", "api": "1.2", "main": "pf2e.lua", "author": "DungeonMapper" }
