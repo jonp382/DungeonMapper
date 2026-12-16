@@ -522,7 +522,9 @@ public partial class MainWindow
         AddCell(colHead, Tx("affiliation", "colhead"), 3);
         var hm = Tx("map", "colhead"); hm.HorizontalAlignment = HorizontalAlignment.Right; AddCell(colHead, hm, 4);
         var hc = Tx(Joined ? "" : "campaign", "colhead"); hc.HorizontalAlignment = HorizontalAlignment.Right; AddCell(colHead, hc, 5);
-        var headBorder = new Border { Child = colHead, Classes = { "colhead" }, Padding = new Thickness(6, 0, 6, 4), Margin = new Thickness(0) };
+        // the list's scroll bar draws over its right edge: the rows and their
+        // header keep clear of it, so the campaign count is never under it (user)
+        var headBorder = new Border { Child = colHead, Classes = { "colhead" }, Padding = new Thickness(6, 0, 6 + ManageScrollRoom, 4), Margin = new Thickness(0) };
         DockPanel.SetDock(headBorder, Dock.Top);
         left.Children.Add(headBorder);
 
@@ -549,7 +551,7 @@ public partial class MainWindow
         DockPanel.SetDock(_manageBulkBar, Dock.Bottom);
         left.Children.Add(_manageBulkBar);
 
-        _manageListHost = new StackPanel { Spacing = 1, Margin = new Thickness(0, 2, 0, 0) };
+        _manageListHost = new StackPanel { Spacing = 1, Margin = new Thickness(0, 2, ManageScrollRoom, 0) };
         left.Children.Add(new ScrollViewer { Content = _manageListHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         grid.Children.Add(left);
 
@@ -566,6 +568,8 @@ public partial class MainWindow
         RefreshManageEditor();
         return grid;
     }
+
+    private const double ManageScrollRoom = 14;
 
     private static Grid ManageRowGrid() => new()
     {
