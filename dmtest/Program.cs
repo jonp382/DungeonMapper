@@ -11203,6 +11203,12 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(Char("play.slots.Cleric.1")?.ToJsonString() == "1" && h!.Steps.Last() == "Unknown Adventurer's Cleric rank 1 slots used 1", $"pf2e slots: clicking a slot uses it, a named step ({h.Steps.Last()})");
         h.Raise();
         Check(Free().Count == 1 && Spent().Count == 1, "pf2e slots: one left, the used one grey (the rest shift left)");
+        // the squares' colors are the addon's settings (user, Dec 16)
+        Check(Free()[0].CellStyle?.Fill == "#3a86ffff" && h.Category!.Items.Any(i => i.Key == "slot_color") && h.Category.Items.Any(i => i.Key == "focus_color"),
+            "pf2e settings: spell slot and focus point colors, blue by default");
+        h.ChangeSetting("slot_color", System.Text.Json.Nodes.JsonValue.Create("#ff0000"));
+        Check(Free()[0].CellStyle?.Fill == "#ff0000ff", $"pf2e settings: a new slot color redraws the open sheet ({Free()[0].CellStyle?.Fill})");
+        h.ChangeSetting("slot_color", System.Text.Json.Nodes.JsonValue.Create("#3a86ff"));
         Spent()[0].OnClick!();
         h.Raise();
         Check(Char("play.slots.Cleric.1")?.ToJsonString() == "0" && Free().Count == 2, "pf2e slots: clicking a used one gives it back");

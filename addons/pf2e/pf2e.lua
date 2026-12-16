@@ -655,8 +655,28 @@ end
 
 -- used-up counters as squares (ui spec 4.5): spell slots glow blue, focus
 -- points teal, a used one is a dim box; the unused are always the left ones
-local SLOT_FREE = { fill = "#3a86ffff", border = { color = "#9cc4ff", width = 1 }, hover = { fill = "#5c9dffff" } }
-local FOCUS_FREE = { fill = "#2ec4b6ff", border = { color = "#9ff0e8", width = 1 }, hover = { fill = "#4fd8cbff" } }
+-- their colors are the addon's settings (user, Dec 16): the border and the
+-- hover are the picked color made lighter
+dm.settings.category { title = "pathfinder",
+  { kind = "section", label = "spells" },
+  { kind = "color", key = "slot_color", label = "spell slot color", hint = "an unused spell slot's square", default = "#3a86ff" },
+  { kind = "color", key = "focus_color", label = "focus point color", hint = "an unused focus point's square", default = "#2ec4b6" },
+}
+
+local function lighter(hex, t)
+  local out = "#"
+  for i = 2, 6, 2 do
+    local v = tonumber(hex:sub(i, i + 1), 16) or 128
+    out = out .. string.format("%02x", math.floor(v + (255 - v) * t + 0.5))
+  end
+  return out
+end
+
+local function square(key, fallback)
+  local hex = dm.settings.get(key)
+  if type(hex) ~= "string" or not hex:match("^#%x%x%x%x%x%x$") then hex = fallback end
+  return { fill = hex .. "ff", border = { color = lighter(hex, 0.55), width = 1 }, hover = { fill = lighter(hex, 0.2) .. "ff" } }
+end
 local SLOT_LABEL = { fill = "#00000000" }
 local SQUARE, LABEL_W = 22, 44
 
@@ -671,7 +691,7 @@ local function focus_row(type_id, b, play, can)
   for k = 1, most do
     widths[#widths + 1] = SQUARE
     if k <= left then
-      cells[#cells + 1] = { text = " ", style = FOCUS_FREE, tip = "focus point: click to spend it",
+      cells[#cells + 1] = { text = " ", style = square("focus_color", "#2ec4b6"), tip = "focus point: click to spend it",
         on_click = can and function() change(type_id, "focus_used")(used + 1) end or nil }
     else
       cells[#cells + 1] = { text = " ", dim = true, tip = "spent: click to get it back",
@@ -900,7 +920,7 @@ local function slot_row(type_id, b, play, c, rank, can)
   for k = 1, per do
     widths[k] = SQUARE
     if k <= left then
-      cells[k] = { text = " ", style = SLOT_FREE, tip = rank_name(rank) .. " slot: click to use it",
+      cells[k] = { text = " ", style = square("slot_color", "#3a86ff"), tip = rank_name(rank) .. " slot: click to use it",
         on_click = can and function() slot_change(type_id, c.name, rank, per - left + 1) end or nil }
     else
       cells[k] = { text = " ", dim = true, tip = "used: click to get it back",
@@ -1227,6 +1247,10 @@ dm.on("pawn_opened", function(p)
 end)
 
 dm.on("map_changed", function()
+  if sheet and sheet.shown() then draw_sheet(sheet_type) end
+end)
+
+dm.on("setting_changed", function()
   if sheet and sheet.shown() then draw_sheet(sheet_type) end
 end)
 
