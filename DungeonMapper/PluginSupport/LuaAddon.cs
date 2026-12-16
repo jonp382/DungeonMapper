@@ -289,6 +289,7 @@ public sealed class LuaAddon
                 var st = new LuaTable();
                 for (int k = 0; k < p.Statuses.Count; k++) st[k + 1] = p.Statuses[k];
                 t["statuses"] = st;
+                t["numbers"] = NumbersToLua(p);
                 list[i++] = t;
             }
             return ctx.Return(list);
@@ -488,7 +489,16 @@ public sealed class LuaAddon
         var st = new LuaTable();
         for (int k = 0; k < p.Statuses.Count; k++) st[k + 1] = p.Statuses[k];
         t["statuses"] = st;
+        t["numbers"] = NumbersToLua(p);
         return t;
+    }
+
+    // a numbered status's number by its name: { frightened = 2 }
+    private static LuaTable NumbersToLua(PawnInfo p)
+    {
+        var n = new LuaTable();
+        foreach (var (name, v) in p.Numbers ?? new Dictionary<string, int>()) n[name] = v;
+        return n;
     }
 
     // ---- the schema UI: dm.bar, dm.panel, dm.settings, dm.pawn_menu ----

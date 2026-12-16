@@ -368,7 +368,7 @@ public partial class MainWindow
             "statuses" => PresetTab(BuildStatusesTab(), CampaignPresets.Part.Statuses),
             _ => BuildPawnsTab(),
         };
-        ShowModal(760, 640, Joined ? "Your party's pawns" : "Pawn management", null, body, tabbed: true);
+        ShowModal(880, 640, Joined ? "Your party's pawns" : "Pawn management", null, body, tabbed: true);
         // players manage Player pawns only: no affiliations or status styles
         ManageTabAffiliations.IsVisible = !Joined;
         ManageTabStatuses.IsVisible = !Joined;
@@ -1115,7 +1115,7 @@ public partial class MainWindow
 
     // ---------- status styles tab ----------
 
-    private const string StatusCols = "40,*,140,104,196,70";
+    private const string StatusCols = "40,*,140,104,196,136,70";
 
     private Control BuildStatusesTab()
     {
@@ -1126,7 +1126,7 @@ public partial class MainWindow
             Classes = { "muted" }, Margin = new Thickness(0, 0, 0, 6),
         });
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions(StatusCols), ColumnSpacing = 10 };
-        string[] hs = { "look", "name", "color", "thickness", "turns", "" };
+        string[] hs = { "look", "name", "color", "thickness", "turns", "number", "" };
         for (int i = 0; i < hs.Length; i++) AddCell(head, Tx(hs[i], "colhead"), i);
         sp.Children.Add(new Border { Child = head, Classes = { "colhead" }, Margin = new Thickness(0) });
 
@@ -1209,9 +1209,36 @@ public partial class MainWindow
                 dur.Children.Add(permBox);
                 dur.Children.Add(turns);
                 AddCell(g, dur, 4);
+                // numbered (user, Dec 16): pawns get a number with it
+                // (frightened 2), and it can drop by one each turn
+                var numbered = new CheckBox { Content = "numbered", IsChecked = st.Numbered, FontSize = 12, Tag = "numbered:" + st.Name };
+                ToolTip.SetTip(numbered, "a pawn with this status has a number too, like frightened 2");
+                var drops = new CheckBox { Content = "drops each turn", IsChecked = st.NumberDrops, FontSize = 12, IsEnabled = st.Numbered, Tag = "drops:" + st.Name };
+                ToolTip.SetTip(drops, "the number goes down by one at the end of the pawn's turn while turns are counted (the combat addon), and the status goes at 0");
+                numbered.IsCheckedChanged += (_, _) =>
+                {
+                    bool on = numbered.IsChecked == true;
+                    st.Numbered = on;
+                    drops.IsEnabled = on;
+                    // pawns that have it get a number (1) or lose theirs
+                    foreach (var m in _project.Maps)
+                        foreach (var p in m.Doc.Pawns.Values)
+                            foreach (var e in p.Statuses)
+                                if (e.Name == st.Name) e.Number = on ? Math.Max(1, e.Number) : 0;
+                    PawnsChanged(on ? $"status {st.Name} numbered" : $"status {st.Name} not numbered");
+                };
+                drops.IsCheckedChanged += (_, _) =>
+                {
+                    st.NumberDrops = drops.IsChecked == true;
+                    PawnsChanged(st.NumberDrops ? $"status {st.Name} number drops each turn" : $"status {st.Name} number stays");
+                };
+                var num = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+                num.Children.Add(numbered);
+                num.Children.Add(drops);
+                AddCell(g, num, 5);
                 var del = Btn("delete", danger: true);
                 del.Click += (_, _) => DeleteStatusWithWarning(st, del);
-                AddCell(g, del, 5);
+                AddCell(g, del, 6);
             }
             dupMarks.Add((st, name));
             rowsHost.Children.Add(new Border { Child = g, Classes = { "row", "tall" } });

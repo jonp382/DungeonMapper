@@ -258,7 +258,10 @@ public sealed class PawnStatusEntry
 {
     public string Name { get; set; } = "";
     public int Turns { get; set; } = -1;
-    public PawnStatusEntry Clone() => new() { Name = Name, Turns = Turns };
+    /// a numbered status's number (frightened 2), 1 to TurnTracker.MaxNumber;
+    /// 0 for a status that is not numbered
+    public int Number { get; set; }
+    public PawnStatusEntry Clone() => new() { Name = Name, Turns = Turns, Number = Number };
 }
 
 /// The whole map. Rooms are not a data structure - a room is just a set of cells.

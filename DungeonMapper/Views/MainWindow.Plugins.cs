@@ -56,7 +56,8 @@ public partial class MainWindow
                 {
                     var t = lib.Find(q.TemplateId);
                     return new PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
-                        t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList());
+                        t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList(),
+                q.Statuses.Where(s => s.Number > 0).ToDictionary(s => s.Name, s => s.Number));
                 }).ToList();
             }
         }
@@ -70,7 +71,7 @@ public partial class MainWindow
             var doc = w._doc;
             // edited on a copy: a change that throws leaves the map as it was
             var data = doc.PluginData.TryGetValue(p.Id, out var d) ? (JsonObject)d.DeepClone() : new JsonObject();
-            var pawns = new WindowPawnEdits(doc);
+            var pawns = new WindowPawnEdits(doc, w.ActivePresets);
             try { change(data, pawns); }
             catch { pawns.Restore(); throw; }
             if (data.Count == 0) doc.PluginData.Remove(p.Id);
@@ -179,7 +180,7 @@ public partial class MainWindow
 
     /// an addon's status ticks inside its map edit: what it touched can be put
     /// back if the edit fails, and what wore off shows as floating text
-    private sealed class WindowPawnEdits(MapDocument doc) : IPawnEdits
+    private sealed class WindowPawnEdits(MapDocument doc, CampaignPresets presets) : IPawnEdits
     {
         private readonly List<(Pawn pawn, List<PawnStatusEntry> statuses)> _before = new();
         public readonly List<TurnTracker.WoreOff> Gone = new();
@@ -191,7 +192,7 @@ public partial class MainWindow
             var list = doc.Pawns.Values.Where(q => set.Contains(q.Id)).ToList();
             foreach (var q in list)
                 if (!_before.Any(b => ReferenceEquals(b.pawn, q)))
-                    _before.Add((q, q.Statuses.Select(e => new PawnStatusEntry { Name = e.Name, Turns = e.Turns }).ToList()));
+                    _before.Add((q, q.CloneStatuses()));
             return list;
         }
 
@@ -201,7 +202,7 @@ public partial class MainWindow
             return gone.Select(g => (pawns.First(q => q.Cell == g.Cell).Id, g.Name)).ToList();
         }
 
-        public List<(string pawn, string status)> Tick(IEnumerable<string> pawnIds) { var ps = Find(pawnIds); return Report(ps, TurnTracker.Tick(ps)); }
+        public List<(string pawn, string status)> Tick(IEnumerable<string> pawnIds) { var ps = Find(pawnIds); return Report(ps, TurnTracker.Tick(ps, n => presets.FindPawnStatus(n).NumberDrops)); }
         public List<(string pawn, string status)> ClearTimed(IEnumerable<string> pawnIds) { var ps = Find(pawnIds); return Report(ps, TurnTracker.ClearTimed(ps)); }
 
         public void Restore()

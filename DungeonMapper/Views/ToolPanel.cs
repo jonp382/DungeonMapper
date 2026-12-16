@@ -174,9 +174,11 @@ public sealed class ToolPanel : Border
     // name). an item with a number gets a second line: a "permanent" checkbox
     // (the number -1) and the number box (a status's turns left, applied on
     // enter or leaving the box, a bad one shows a red line). empty shows
-    // emptyText.
+    // emptyText. values: a numbered status's number (frightened 2), shown as
+    // a small up / down box beside the name; onValue gets each change.
     public StackPanel AddRemovableList(string label, IEnumerable<(string name, Control? dot, int? number)> items, Action<string> onRemove,
-        Func<int, string?>? checkNumber = null, Action<string, int>? onNumber = null, string? numberTip = null, string emptyText = "none")
+        Func<int, string?>? checkNumber = null, Action<string, int>? onNumber = null, string? numberTip = null, string emptyText = "none",
+        IReadOnlyDictionary<string, int>? values = null, Action<string, int>? onValue = null, int maxValue = 99)
     {
         Target.Children.Add(FieldLabel(label));
         var list = new StackPanel { Spacing = 2 };
@@ -187,6 +189,17 @@ public sealed class ToolPanel : Border
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             if (dot is not null) { dot.VerticalAlignment = VerticalAlignment.Center; content.Children.Add(dot); }
             content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (values is not null && onValue is not null && values.TryGetValue(name, out int value))
+            {
+                var up = new NumericUpDown
+                {
+                    Value = value, Minimum = 1, Maximum = maxValue, Increment = 1, FormatString = "0", FontSize = 12,
+                    Width = 88, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" }, Tag = "value:" + name,
+                };
+                ToolTip.SetTip(up, $"{name}'s number");
+                up.ValueChanged += (_, _) => { if (up.Value is decimal v && (int)v != value) { value = (int)v; onValue(n, value); } };
+                content.Children.Add(up);
+            }
             row.Children.Add(content);
             var remove = new Button { Content = "✕", Classes = { "btn", "quiet" }, Tag = "remove:" + name, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 2) };
             ToolTip.SetTip(remove, $"remove {name}");

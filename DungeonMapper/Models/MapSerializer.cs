@@ -266,6 +266,8 @@ public sealed class PawnStatusDto
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     // turns left, -1 = permanent
     [JsonPropertyName("turns")] public int Turns { get; set; } = -1;
+    // a numbered status's number (frightened 2); left out when 0
+    [JsonPropertyName("number")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int Number { get; set; }
 }
 
 public sealed class PawnDto
@@ -540,7 +542,7 @@ public static class MapSerializer
     };
 
     public static List<PawnStatusDto> StatusesToDto(IEnumerable<PawnStatusEntry> list) =>
-        list.Select(s => new PawnStatusDto { Name = s.Name, Turns = s.Turns }).ToList();
+        list.Select(s => new PawnStatusDto { Name = s.Name, Turns = s.Turns, Number = s.Number }).ToList();
 
     /// statuses from the wire or a file: blank names, none and repeats dropped
     public static List<PawnStatusEntry> StatusesFromDto(IEnumerable<PawnStatusDto>? list)
@@ -548,7 +550,7 @@ public static class MapSerializer
         var res = new List<PawnStatusEntry>();
         foreach (var d in list ?? Enumerable.Empty<PawnStatusDto>())
             if (!string.IsNullOrWhiteSpace(d.Name) && d.Name != CampaignPresets.NoStatus && !res.Any(r => r.Name == d.Name))
-                res.Add(new PawnStatusEntry { Name = d.Name, Turns = TurnTracker.CleanTurns(d.Turns) });
+                res.Add(new PawnStatusEntry { Name = d.Name, Turns = TurnTracker.CleanTurns(d.Turns), Number = TurnTracker.CleanNumber(d.Number) });
         return res;
     }
 

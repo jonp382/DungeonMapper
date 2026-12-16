@@ -35,7 +35,9 @@ public partial class MainWindow
             name => Avalonia.Threading.Dispatcher.UIThread.Post(() => RemovePawnStatus(cell, name)),
             TimedStatuses ? v => v >= 1 && v <= TurnTracker.MaxTurns ? null : $"1 to {TurnTracker.MaxTurns} turns" : null,
             TimedStatuses ? (name, v) => SetPawnStatusTurns(cell, name, v) : null,
-            "turns left", "no statuses");
+            "turns left", "no statuses",
+            pawn.Statuses.Where(e => e.Number > 0).ToDictionary(e => e.Name, e => e.Number),
+            (name, v) => SetPawnStatusNumber(cell, name, v), TurnTracker.MaxNumber);
         ToolPanel.AddButton("add status", () => ShowAddStatus(cell));
     }
 
@@ -63,7 +65,8 @@ public partial class MainWindow
     {
         if (PawnAt(cell) is not { } p || p.HasStatus(name)) return;
         var list = p.CloneStatuses();
-        list.Add(new PawnStatusEntry { Name = name, Turns = TurnTracker.CleanTurns(PanelPresets.FindPawnStatus(name).DefaultTurns) });
+        var preset = PanelPresets.FindPawnStatus(name);
+        list.Add(new PawnStatusEntry { Name = name, Turns = TurnTracker.CleanTurns(preset.DefaultTurns), Number = preset.Numbered ? 1 : 0 });
         SetPawnStatuses(p, list);
         ShowPawnInfo(p);
     }
@@ -76,6 +79,16 @@ public partial class MainWindow
         SetPawnStatuses(p, list);
         ShowPawnInfo(p);
         FocusCanvas();
+    }
+
+    private void SetPawnStatusNumber(CellKey cell, string name, int number)
+    {
+        if (PawnAt(cell) is not { } p) return;
+        var list = p.CloneStatuses();
+        number = TurnTracker.CleanNumber(number);
+        if (list.FirstOrDefault(s => s.Name == name) is not { } e || e.Number == number || number < 1) return;
+        e.Number = number;
+        SetPawnStatuses(p, list);
     }
 
     private void SetPawnStatusTurns(CellKey cell, string name, int turns)

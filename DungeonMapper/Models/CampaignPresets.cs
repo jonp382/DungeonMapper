@@ -124,11 +124,12 @@ public sealed class CampaignPresets
     };
 
     public static DoorType Copy(DoorType t) => new(t.Name, t.R, t.G, t.B) { SeeThrough = t.SeeThrough };
-    public static PawnStatus Copy(PawnStatus s) => new(s.Name, s.R, s.G, s.B, s.Thickness) { DefaultTurns = s.DefaultTurns };
+    public static PawnStatus Copy(PawnStatus s) => new(s.Name, s.R, s.G, s.B, s.Thickness) { DefaultTurns = s.DefaultTurns, Numbered = s.Numbered, NumberDrops = s.NumberDrops };
     public static AffiliationColor Copy(AffiliationColor a) => new(a.Name, (a.OuterR, a.OuterG, a.OuterB), (a.InnerR, a.InnerG, a.InnerB));
 
     public static bool SameLook(DoorType a, DoorType b) => a.Name == b.Name && a.R == b.R && a.G == b.G && a.B == b.B && a.SeeThrough == b.SeeThrough;
-    public static bool SameLook(PawnStatus a, PawnStatus b) => a.Name == b.Name && a.R == b.R && a.G == b.G && a.B == b.B && a.Thickness == b.Thickness && a.DefaultTurns == b.DefaultTurns;
+    public static bool SameLook(PawnStatus a, PawnStatus b) => a.Name == b.Name && a.R == b.R && a.G == b.G && a.B == b.B && a.Thickness == b.Thickness && a.DefaultTurns == b.DefaultTurns
+        && a.Numbered == b.Numbered && a.NumberDrops == b.NumberDrops;
     public static bool SameLook(AffiliationColor a, AffiliationColor b) =>
         a.Name == b.Name && a.OuterR == b.OuterR && a.OuterG == b.OuterG && a.OuterB == b.OuterB
         && a.InnerR == b.InnerR && a.InnerG == b.InnerG && a.InnerB == b.InnerB;

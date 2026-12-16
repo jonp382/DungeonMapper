@@ -34,6 +34,11 @@ public sealed class PawnStatus
     // turn tracking: the turns this status lasts when ticked on a pawn, -1 =
     // permanent (the turns box in the pawn view starts at this)
     [JsonPropertyName("turns")] public int DefaultTurns { get; set; } = -1;
+    // numbered (user, Dec 16): on a pawn it has a number too, like
+    // "frightened 2". NumberDrops: the number goes down by one at the end of
+    // each of the pawn's turns (the turn counting addon), the status goes at 0
+    [JsonPropertyName("numbered")] public bool Numbered { get; set; }
+    [JsonPropertyName("number_drops")] public bool NumberDrops { get; set; }
 
     public PawnStatus() { }
     public PawnStatus(string name, int r, int g, int b, int thickness)

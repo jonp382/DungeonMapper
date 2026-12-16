@@ -6746,6 +6746,99 @@ try { Directory.Delete(imgDir, true); } catch { }
     w.Close();
 }
 
+// --- numbered statuses (frightened 2) ---
+{
+    // saved with the map, left out when 0; presets keep the options
+    var nd = new MapDocument();
+    nd.Pawns[new CellKey(1, 1)] = new Pawn { Cell = new CellKey(1, 1), TemplateId = "x", Statuses = new() { new PawnStatusEntry { Name = "frightened", Number = 2 }, new PawnStatusEntry { Name = "prone" } } };
+    var njson = MapSerializer.ToJson(nd);
+    var nback = MapSerializer.FromJson(njson).Pawns[new CellKey(1, 1)].Statuses;
+    Check(nback.First(e => e.Name == "frightened").Number == 2 && nback.First(e => e.Name == "prone").Number == 0, "numbered statuses: the number is saved with the map");
+    Check(!njson.Contains("\"number\": 0") && !njson.Contains("\"number\":0"), "numbered statuses: no number written for a status without one");
+    Check(MapSerializer.StatusesFromDto(new[] { new PawnStatusDto { Name = "a", Number = 500 } })[0].Number == TurnTracker.MaxNumber, "numbered statuses: a number past the most is cut to it");
+    Check(nd.Pawns[new CellKey(1, 1)].MovedTo(new CellKey(2, 2)).Statuses[0].Number == 2, "numbered statuses: a moved pawn keeps its number");
+    nd.Cells.Add(new CellKey(1, 1)); nd.Revealed.Add(new CellKey(1, 1));
+    nd.Pawns[new CellKey(1, 1)].DmOnly = false;
+    Check(PlayerView.Build(nd).Pawns.Values.First().Statuses.First(e => e.Name == "frightened").Number == 2, "numbered statuses: players get the number");
+    var fr = new PawnStatus("frightened", 200, 80, 200, 3) { Numbered = true, NumberDrops = true };
+    var frCopy = CampaignPresets.Copy(fr);
+    Check(frCopy.Numbered && frCopy.NumberDrops && CampaignPresets.SameLook(fr, frCopy) && !CampaignPresets.SameLook(fr, new PawnStatus("frightened", 200, 80, 200, 3)),
+        "numbered statuses: presets copy and compare the numbered options");
+    var pset = new CampaignPresets { PawnStatuses = { fr } };
+    var pback = CampaignPresets.ReadImport(pset.ExportJson(CampaignPresets.Part.Statuses)).PawnStatuses.First(x => x.Name == "frightened");
+    Check(pback.Numbered && pback.NumberDrops, "numbered statuses: the options are saved with the status");
+    // each turn: turns down one; a numbered status that drops loses one too
+    // and goes at 0 (the user's test: three statuses at 3, 6 turns each)
+    var tp = new Pawn { Cell = new CellKey(0, 0), TemplateId = "x", Statuses = new()
+    {
+        new PawnStatusEntry { Name = "sick", Number = 3, Turns = 6 },
+        new PawnStatusEntry { Name = "fear", Number = 3, Turns = 6 },
+        new PawnStatusEntry { Name = "prone", Turns = 6 },
+    } };
+    Func<string, bool> drops = n => n == "fear";
+    TurnTracker.Tick(new[] { tp }, drops);
+    Check(tp.Statuses.Select(e => (e.Name, e.Number, e.Turns)).SequenceEqual(new[] { ("sick", 3, 5), ("fear", 2, 5), ("prone", 0, 5) }),
+        "numbered statuses: a turn drops the dropping one's number, the other keeps its number, all lose a turn");
+    var tbefore = new MapDocument(); tbefore.Pawns[tp.Cell] = tp.MovedTo(tp.Cell);
+    TurnTracker.Tick(new[] { tp }, drops);
+    var tick3 = TurnTracker.Tick(new[] { tp }, drops);
+    Check(tick3.Select(g => g.Name).SequenceEqual(new[] { "fear" }) && !tp.HasStatus("fear") && tp.HasStatus("sick") && tp.Statuses.All(e => e.Turns == 3),
+        "numbered statuses: one whose number reaches 0 wears off");
+    var tlast = new MapDocument(); tlast.Pawns[tp.Cell] = tp.MovedTo(tp.Cell); tlast.Pawns[tp.Cell].Id = tbefore.Pawns[tp.Cell].Id;
+    tbefore.Pawns[tp.Cell].Statuses.First(e => e.Name == "fear").Number = 1;
+    Check(TurnTracker.Diff(tbefore, tlast, drops).Select(g => g.Name).SequenceEqual(new[] { "fear" }), "numbered statuses: players see it wear off");
+    Check(TurnTracker.Tick(new[] { new Pawn { Statuses = new() { new PawnStatusEntry { Name = "fear", Number = 2, Turns = -1 } } } }).Count == 0,
+        "numbered statuses: without the drop option the number stays");
+    // the circle: number|turns
+    Check(MapCanvas.CircleText(2, 6, true, true) == "2|6" && MapCanvas.CircleText(2, -1, true, true) == "2|∞" && MapCanvas.CircleText(2, -1, true, false) == "2",
+        "numbered statuses: the circle reads number|turns");
+    Check(MapCanvas.CircleText(2, 6, false, true) == "2" && MapCanvas.CircleText(0, 6, true, true) == "6" && MapCanvas.CircleText(0, 6, false, true) is null,
+        "numbered statuses: just the number while turns are not counted; other statuses as before");
+
+    _ = new CanvasHarness();
+    var t = typeof(DungeonMapper.Views.MainWindow);
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    object? FieldOf(object w, string name) => t.GetField(name, flags)!.GetValue(w);
+    object? CallOn(object w, string name, params object?[] args) =>
+        t.GetMethods(flags).First(m => m.Name == name && m.GetParameters().Length == args.Length).Invoke(w, args);
+    var w = new DungeonMapper.Views.MainWindow(); w.Show();
+    try
+    {
+        var wlib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        var pre = (CampaignPresets)t.GetProperty("ActivePresets", flags)!.GetValue(w)!;
+        pre.PawnStatuses.Add(new PawnStatus("frightened", 200, 80, 200, 3) { Numbered = true, NumberDrops = true });
+        wlib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Gob" });
+        var canvas = (MapCanvas)FieldOf(w, "Canvas")!;
+        var sdoc = canvas.Document;
+        var cell = new CellKey(2, 1);
+        sdoc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = "gob" };
+        t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", sdoc });
+        CallOn(w, "ShowPawnInfo", sdoc.Pawns[cell]);
+        CallOn(w, "AddPawnStatus", cell, "frightened");
+        Check(sdoc.Pawns[cell].Statuses.Any(e => e is { Name: "frightened", Number: 1 }), "numbered statuses: added with the number 1");
+        var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
+        panel.UpdateLayout();
+        var up = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.NumericUpDown>().FirstOrDefault(b => (b.Tag as string) == "value:frightened");
+        Check(up is not null && up.Value == 1, "numbered statuses: the pawn view has its number box");
+        up!.Value = 3;
+        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 3, "numbered statuses: the box sets the number");
+        CallOn(w, "DoUndo");
+        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 1, "numbered statuses: undo puts the number back");
+        // the status manager's numbered box: pawns lose or get their number
+        var tab = (Avalonia.Controls.Control)CallOn(w, "BuildStatusesTab")!;
+        var host = new Avalonia.Controls.Window { Content = tab }; host.Show(); host.UpdateLayout();
+        var box = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tab).OfType<Avalonia.Controls.CheckBox>().FirstOrDefault(b => (b.Tag as string) == "numbered:frightened");
+        Check(box is not null && box.IsChecked == true, "numbered statuses: the status manager has the numbered box");
+        box!.IsChecked = false;
+        Check(!pre.FindPawnStatus("frightened").Numbered && sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 0, "numbered statuses: unticking it takes the numbers off pawns");
+        box.IsChecked = true;
+        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 1, "numbered statuses: ticking it gives pawns the number 1");
+        host.Close();
+    }
+    catch (Exception ex) { Check(false, $"numbered statuses: window test failed: {(ex.InnerException ?? ex)}"); }
+    w.Close();
+}
+
 // --- pawn management: affiliation groups ---
 {
     _ = new CanvasHarness();

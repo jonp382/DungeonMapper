@@ -1341,6 +1341,7 @@ public partial class MainWindow
     {
         var t = PanelLibrary.Find(q.TemplateId);
         return new PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
-            t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList());
+            t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList(),
+                q.Statuses.Where(s => s.Number > 0).ToDictionary(s => s.Name, s => s.Number));
     }
 }

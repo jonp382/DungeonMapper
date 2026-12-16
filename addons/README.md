@@ -58,7 +58,7 @@ local dm = ...
 | `dm.player_name()` | this player's name while joined, else "" |
 | `dm.send(action, data)` | a player: sends an action, with a table of data, to the DM's copy of this addon. false when not joined |
 | `dm.map.name()` | the open map's name |
-| `dm.map.pawns()` | a list of `{ id, x, y, template, name, side, hero, hidden, statuses }` |
+| `dm.map.pawns()` | a list of `{ id, x, y, template, name, side, hero, hidden, statuses, numbers }`; numbers: a numbered status's number by name, `{ frightened = 2 }` |
 | `dm.map.find_pawn(id)` | centers the map on it |
 | `dm.map.data()` | a copy of this addon's data in the open map |
 | `dm.map.edit(step, fn(data, map))` | changes it as one undo step named `step`; false for players. `map` changes pawns in the same step (below) |

@@ -310,6 +310,9 @@ public partial class MainWindow
             case PawnAction.Status:
                 var pawn = doc.Pawns[r.To];
                 pawn.Statuses = r.Statuses.Select(s => s.Clone()).ToList();
+                // a number only on numbered statuses, at least 1 there
+                foreach (var e in pawn.Statuses)
+                    e.Number = ActivePresets.FindPawnStatus(e.Name).Numbered ? Math.Max(1, e.Number) : 0;
                 done = $"{r.Name} set {Name(pawn.TemplateId)} to {StatusNames(pawn)}";
                 break;
             case PawnAction.MoveMany:
@@ -599,7 +602,7 @@ public partial class MainWindow
         KeepOpenLabel(pkg.Map);
         KeepPendingImages(pkg.Map);
         // statuses that wore off between two maps the DM sent show their text
-        if (Canvas.RemoteDocument is { } before) Canvas.ShowWoreOff(TurnTracker.Diff(before, pkg.Map));
+        if (Canvas.RemoteDocument is { } before) Canvas.ShowWoreOff(TurnTracker.Diff(before, pkg.Map, n => pkg.Presets.FindPawnStatus(n).NumberDrops));
         Canvas.RemoteDocument = pkg.Map;
         _remoteCampaign = pkg.Campaign;
         NotifyPluginsMapChanged();
@@ -746,7 +749,7 @@ public partial class MainWindow
     // else is swallowed. true when handled here
     /// "poisoned, asleep" or "none", for status bar lines
     private static string StatusNames(Pawn p) =>
-        p.Statuses.Count == 0 ? CampaignPresets.NoStatus : string.Join(", ", p.Statuses.Select(s => s.Name));
+        p.Statuses.Count == 0 ? CampaignPresets.NoStatus : string.Join(", ", p.Statuses.Select(s => s.Number > 0 ? $"{s.Name} {s.Number}" : s.Name));
 
     private bool PlayerKey(KeyEventArgs e)
     {

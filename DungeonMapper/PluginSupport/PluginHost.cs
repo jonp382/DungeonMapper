@@ -25,7 +25,7 @@ public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bo
 /// while the pawn is moved, swapped, rotated or undone; a copy gets a new one
 public sealed record PawnInfo(
     string Id, int X, int Y, string TemplateId, string Name, string Affiliation,
-    bool Hero, bool Hidden, IReadOnlyList<string> Statuses);
+    bool Hero, bool Hidden, IReadOnlyList<string> Statuses, IReadOnlyDictionary<string, int>? Numbers = null);
 
 /// the pawn side of an addon's map edit: status turns, as part of the edit's
 /// undo step (the combat addon ticks them on each pawn's turn)
