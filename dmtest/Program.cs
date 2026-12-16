@@ -13248,7 +13248,17 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Call("ShowPawnManagement");
         Check(Math.Abs(modal.Width - 880) < 1 && Math.Abs(modal.Margin.Left - (area.Width - 880) / 2) < 1, "floating frames: opened again, centered at its own size");
         t.GetMethod("CloseManage", flags)!.Invoke(w, null); Pump();
-        // door presets and maps too
+        // object management: never narrower than 3/4 of pawn management's least
+        Call("ShowObjectManagement");
+        Check(modal.IsVisible && Math.Abs(modal.Width - 760) < 1, "floating frames: object management opens at its size");
+        Drag(GripOf(modal), -600, 0);
+        Check(Math.Abs(modal.Width - 562.5) < 1, $"floating frames: object management is never narrower than 3/4 of pawn management's 750 ({modal.Width})");
+        modal.IsVisible = false;
+        Call("ShowPawnManagement");
+        Drag(GripOf(modal), -600, 0);
+        Check(Math.Abs(modal.Width - 750) < 1, "floating frames: pawn management keeps its own least width after it");
+        t.GetMethod("CloseManage", flags)!.Invoke(w, null); Pump();
+                // door presets and maps too
         var doors = F<Avalonia.Controls.Border>("DoorPresetsOverlay");
         Call("ShowDoorPresets");
         Check(doors.IsVisible && Math.Abs(doors.Margin.Left - (area.Width - 660) / 2) < 1 && FoldOf(doors) is not null, $"floating frames: door presets opens centered, with a fold button ({doors.Margin})");

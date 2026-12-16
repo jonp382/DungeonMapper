@@ -384,12 +384,13 @@ public partial class MainWindow
         ModalClose.Click += (_, _) => CloseManage();
     }
 
-    private void ShowModal(double width, double height, string title, string? subtitle, Control body, bool tabbed = false)
+    private void ShowModal(double width, double height, string title, string? subtitle, Control body, bool tabbed = false, double minWidth = 0)
     {
         MakeFloating(ModalOverlay, Centered);
         // pawn management (the tabbed one) is never narrower than its header
         // and tabs (user: 2.5x the usual least width); other dialogs the usual
-        if (_floats.TryGetValue(ModalOverlay, out var fs)) fs.MinW = tabbed ? FloatMinW * 2.5 : FloatMinW;
+        // object management 3/4 of that (user, Dec 16)
+        if (_floats.TryGetValue(ModalOverlay, out var fs)) fs.MinW = minWidth > 0 ? minWidth : tabbed ? PawnManageMinW : FloatMinW;
         // the same dialog redrawn (a tab, a refresh) keeps where and how big
         // the user made it; another dialog opens centered at its own size
         bool again = ModalOverlay.IsVisible && ModalTitle.Text == title;

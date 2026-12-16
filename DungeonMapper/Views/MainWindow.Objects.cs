@@ -628,7 +628,7 @@ public partial class MainWindow
         Grid.SetColumn(editScroll, 2);
         grid.Children.Add(editScroll);
 
-        ShowModal(760, 640, "Object management", null, grid);
+        ShowModal(760, 640, "Object management", null, grid, minWidth: ObjectManageMinW);
         _modalKind = "objects";
         // the frame only shows close for tabbed menus, this one needs it too
         ModalClose.IsVisible = true;

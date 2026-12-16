@@ -35,6 +35,7 @@ public partial class MainWindow
 
     private readonly Dictionary<Border, FloatState> _floats = new();
     private const double FloatMinW = 300, FloatMinH = 120;
+    private const double PawnManageMinW = FloatMinW * 2.5, ObjectManageMinW = PawnManageMinW * 0.75;
 
     private Rect FloatArea(Border frame) =>
         (frame.Parent as Control)?.Parent is Control host && host.Bounds.Width > 0 ? new Rect(host.Bounds.Size) : new Rect(0, 0, 1000, 700);
