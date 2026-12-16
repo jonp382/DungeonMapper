@@ -18,8 +18,11 @@ The barrowmaze button opens the campaign's parts:
   untick "here" on a cell for anyone away. Followers take their part as XP;
   the rest is split between the player characters here, into their banks and
   as XP.
-- **spending**: a character spends from their own bank at any time: spent,
-  frivolous (XP, gp for gp) or to the group pot.
+- **spending**: a character spends from their own bank at any time, in rows
+  (gp and a kind: spent, frivolous (XP, gp for gp), to group or from group),
+  paid in order: a row from the group pot can pay for the rows after it. Each
+  row shows the gp remaining after it; spend pays them all as one undo step,
+  and is refused at the first row the bank or the pot can not cover.
 - **loot log**: what was sold, and when.
 - **calendar**: the in-game days a month at a time; click a day for its
   lodging, characters, followers and notes. Ending a day counts everyone's

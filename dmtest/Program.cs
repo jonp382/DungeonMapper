@@ -11771,6 +11771,72 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Spend(100, "from group");
         Check(said.Any(x => x.text.Contains("the pot has 6 gp")) && Dn(hb.Campaign["group_pot"]) == 6, "spending: never more than the pot holds");
         {
+            // rows: paid in order, what is left after each shown before spending, one undo step (user's 5000 example)
+            var keepMira = hb.Campaign["characters"]!["mira"]!.DeepClone();
+            var keepLog = hb.Campaign["spending_log"]!.DeepClone();
+            hb.Campaign["characters"]!["mira"]!["reserve"] = 5000;
+            hb.Campaign["group_pot"] = 2000;
+            RaiseAll();
+            SpendP().First(n => n.Kind == "number" && n.Label == "gp").OnChange!(0.0); // the refused 100 from group above
+            void Row(int i, double gp, string kind)
+            {
+                while (SpendP().Count(n => n.Kind == "number" && n.Label == "gp") <= i) SpendP().Last(n => n.Label == "new row").OnClick!();
+                SpendP().Where(n => n.Kind == "number" && n.Label == "gp").ElementAt(i).OnChange!(gp);
+                SpendP().Where(n => n.Kind == "choice" && n.Options.Contains("frivolous")).ElementAt(i).OnChange!(kind);
+            }
+            List<string> RowTexts() => hb.Panels["spending"].Content.Where(n => n.Kind == "row").SelectMany(r => r.Items).Where(n => n.Kind == "text").Select(n => n.Text!).ToList();
+            Row(0, 1000, "spent"); Row(1, 2000, "from group"); Row(2, 6000, "frivolous");
+            var rt = RowTexts();
+            Check(rt.SequenceEqual(new[] { "4000 gp remaining", "6000 gp remaining · pot → 0", "0 gp remaining · +6000 xp", "bank 5000 → 0 gp · +6000 xp · pot 2000 → 0" })
+                && SpendP().Count(n => n.Label == "new row") == 1 && SpendP().Count(n => n.Label == "✕") == 3 && SpendP().First(n => n.Label == "spend").Enabled,
+                $"spending rows: each row shows what is left after it, the spend line sums them up ({string.Join(" / ", rt)})");
+            Check(Dn(hb.Campaign["characters"]!["mira"]!["reserve"]) == 5000, "spending rows: nothing is spent until spend");
+            // a row that can not be paid: named, spend off
+            Row(2, 6001, "frivolous");
+            rt = RowTexts();
+            Check(rt.SequenceEqual(new[] { "4000 gp remaining", "6000 gp remaining · pot → 0", "can not pay", "row 3: Mira has 6000 gp in the bank" }) && !SpendP().First(n => n.Label == "spend").Enabled,
+                $"spending rows: the first row that can not be paid is named and spend is off ({string.Join(" / ", rt)})");
+            Check(hb.PlayerActionHandler!("Dee", "spend", J("{\"char\":\"mira\",\"rows\":[{\"gp\":1000,\"kind\":\"spent\"},{\"gp\":9000,\"kind\":\"spent\"}]}")) == "row 2: Mira has 4000 gp in the bank"
+                && Dn(hb.Campaign["characters"]!["mira"]!["reserve"]) == 5000, "spending rows: refused as a whole, nothing paid");
+            {
+                // the pot pays for what the bank alone can not: both must hold enough, checked before anything is paid
+                string? Try(string rows) => hb.PlayerActionHandler!("Dee", "spend", J("{\"char\":\"mira\",\"rows\":" + rows + "}"));
+                hb.Campaign["characters"]!["mira"]!["reserve"] = 100;
+                hb.Campaign["group_pot"] = 50;
+                RaiseAll();
+                var tooMuchPot = Try("[{\"gp\":80,\"kind\":\"from group\"},{\"gp\":180,\"kind\":\"spent\"}]");
+                var stillShort = Try("[{\"gp\":50,\"kind\":\"from group\"},{\"gp\":200,\"kind\":\"spent\"}]");
+                Check(tooMuchPot == "row 1: the pot has 50 gp" && stillShort == "row 2: Mira has 150 gp in the bank"
+                    && Dn(hb.Campaign["characters"]!["mira"]!["reserve"]) == 100 && Dn(hb.Campaign["group_pot"]) == 50,
+                    $"spending rows: taking from the pot to afford something checks the pot holds it and the bank then covers the buy ({tooMuchPot} / {stillShort})");
+                var enough = Try("[{\"gp\":50,\"kind\":\"from group\"},{\"gp\":150,\"kind\":\"spent\"}]");
+                Check(enough is null && Dn(hb.Campaign["characters"]!["mira"]!["reserve"]) == 0 && Dn(hb.Campaign["group_pot"]) == 0
+                    && hb.Steps.Last() == "Dee: Mira takes 50 gp from the group pot, then spends 150 gp", $"spending rows: and pays when both do ({enough} / {hb.Steps.Last()})");
+                hb.Campaign["characters"]!["mira"]!["reserve"] = 5000;
+                hb.Campaign["group_pot"] = 2000;
+                RaiseAll();
+            }
+            Row(2, 6000, "frivolous");
+            var steps = hb.Steps.Count;
+            SpendP().First(n => n.Label == "spend").OnClick!();
+            RaiseAll();
+            var mc = hb.Campaign["characters"]!["mira"]!;
+            Check(Dn(mc["reserve"]) == 0 && Dn(mc["xp"]) == Dn(keepMira["xp"]) + 6000 && Dn(hb.Campaign["group_pot"]) == 0 && hb.Steps.Count == steps + 1
+                && hb.Steps.Last() == "Mira spends 1000 gp, then takes 2000 gp from the group pot, then spends 6000 gp frivolously (+6000 xp)"
+                && hb.Campaign["spending_log"]!.AsArray().Count == keepLog.AsArray().Count + 5
+                && SpendP().Count(n => n.Kind == "number" && n.Label == "gp") == 1,
+                $"spending rows: spend pays them all as one undo step, logged a row each, the form back to one row ({hb.Steps.Last()})");
+            // a removed row
+            Row(0, 5, "spent"); Row(1, 7, "spent");
+            SpendP().First(n => n.Label == "✕").OnClick!();
+            Check(SpendP().Where(n => n.Kind == "number" && n.Label == "gp").Select(n => n.NumberValue).SequenceEqual(new[] { 7.0 }), "spending rows: ✕ takes a row away");
+            SpendP().First(n => n.Kind == "number" && n.Label == "gp").OnChange!(0.0);
+            hb.Campaign["characters"]!["mira"] = keepMira;
+            hb.Campaign["spending_log"] = keepLog;
+            hb.Campaign["group_pot"] = 6;
+            RaiseAll();
+        }
+        {
             // the setting hides level up toasts after 10 s (off: they stay until closed)
             var keepMira = hb.Campaign["characters"]!["mira"]!.DeepClone();
             hb.ChangeSetting("level_toast_hide", System.Text.Json.Nodes.JsonValue.Create(true));

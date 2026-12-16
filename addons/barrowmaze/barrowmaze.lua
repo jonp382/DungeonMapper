@@ -401,7 +401,7 @@ dm.on("player_action", function(player, action, a)
   if action == "spend" then
     local t = type(a.char) == "string" and find_type(a.char)
     if not t or t.side ~= "Player" then return false, "that is not a player's character" end
-    return spend(a.char, a.gp, a.kind, player)
+    return spend(a.char, type(a.rows) == "table" and a.rows or { { gp = a.gp, kind = a.kind } }, player)
   end
   if action ~= "set" then return false, "it has no action " .. action end
   local t = type(a.char) == "string" and find_type(a.char)
@@ -1640,39 +1640,69 @@ end
 -- pot ----
 
 local SPEND_KINDS = { "spent", "frivolous", "to group", "from group" }
-local spend_forms = {} -- type id -> { gp, kind }
+local spend_forms = {} -- type id -> { rows = { { gp, kind } } }
 
-spend = function(type_id, gp, kind, who)
+-- a spend is rows, paid in order (user): a row from the group can pay for the
+-- rows after it. each row's bank and pot after it; a row of 0 gp is skipped.
+-- refused at the first row that can not be paid, naming it
+local function spend_plan(type_id, rows)
   local c = character(type_id)
-  if not c or c.follower then return false, "only a player character has a bank" end
-  if type(gp) ~= "number" or gp <= 0 then return false, "spend some gold" end
-  local ok_kind = false
-  for _, k in ipairs(SPEND_KINDS) do if k == kind then ok_kind = true end end
-  if not ok_kind then return false, "spent, frivolous, to group or from group" end
-  local bank = c.reserve or 0
-  local pot = dm.campaign.data().group_pot or 0
-  if kind == "from group" then
-    if gp > pot then return false, "the pot has " .. fmt(pot) .. " gp" end
-  elseif gp > bank then return false, name_of(type_id) .. " has " .. fmt(bank) .. " gp in the bank" end
+  if not c or c.follower then return nil, "only a player character has a bank" end
+  if type(rows) ~= "table" or #rows == 0 or #rows > 20 then return nil, "spend some gold" end
   local name = name_of(type_id)
-  local step = (who and (who .. ": ") or "") .. (kind == "to group" and (name .. " puts " .. fmt(gp) .. " gp in the group pot")
-    or kind == "from group" and (name .. " takes " .. fmt(gp) .. " gp from the group pot")
-    or kind == "frivolous" and (name .. " spends " .. fmt(gp) .. " gp frivolously (+" .. fmt(gp) .. " xp)")
-    or (name .. " spends " .. fmt(gp) .. " gp"))
-  local before = level_of(c)
+  local bank, pot, xp = c.reserve or 0, dm.campaign.data().group_pot or 0, 0
+  local out, any = {}, false
+  for i, r in ipairs(rows) do
+    local gp, kind = type(r) == "table" and r.gp, type(r) == "table" and r.kind
+    local at = #rows > 1 and ("row " .. i .. ": ") or ""
+    if type(gp) ~= "number" or gp < 0 then return nil, at .. "spend some gold", i end
+    local ok_kind = false
+    for _, k in ipairs(SPEND_KINDS) do if k == kind then ok_kind = true end end
+    if not ok_kind then return nil, at .. "spent, frivolous, to group or from group", i end
+    if gp > 0 then
+      any = true
+      if kind == "from group" then
+        if gp > pot then return nil, at .. "the pot has " .. fmt(pot) .. " gp", i end
+        pot, bank = pot - gp, bank + gp
+      else
+        if gp > bank then return nil, at .. name .. " has " .. fmt(bank) .. " gp in the bank", i end
+        bank = bank - gp
+        if kind == "to group" then pot = pot + gp end
+        if kind == "frivolous" then xp = xp + gp end
+      end
+    end
+    out[i] = { gp = gp, kind = kind, bank = bank, pot = pot }
+  end
+  if not any then return nil, "spend some gold" end
+  return { rows = out, bank = bank, pot = pot, xp = xp }
+end
+
+local function spend_words(gp, kind)
+  return kind == "to group" and ("puts " .. fmt(gp) .. " gp in the group pot")
+    or kind == "from group" and ("takes " .. fmt(gp) .. " gp from the group pot")
+    or kind == "frivolous" and ("spends " .. fmt(gp) .. " gp frivolously (+" .. fmt(gp) .. " xp)")
+    or ("spends " .. fmt(gp) .. " gp")
+end
+
+spend = function(type_id, rows, who)
+  local plan, why = spend_plan(type_id, rows)
+  if not plan then return false, why end
+  local name = name_of(type_id)
+  local words = {}
+  for _, r in ipairs(plan.rows) do if r.gp > 0 then words[#words + 1] = spend_words(r.gp, r.kind) end end
+  local step = (who and (who .. ": ") or "") .. name .. " " .. table.concat(words, ", then ")
+  local before = level_of(character(type_id))
   local today, day = dm.today(), current_day()
+  -- one undo step for every row
   dm.campaign.edit(step, function(d)
     local x = d.characters[type_id]
-    if kind == "from group" then
-      x.reserve = (x.reserve or 0) + gp
-      d.group_pot = (d.group_pot or 0) - gp
-    else
-      x.reserve = (x.reserve or 0) - gp
-    end
-    if kind == "frivolous" then x.xp = (x.xp or 0) + gp end
-    if kind == "to group" then d.group_pot = (d.group_pot or 0) + gp end
+    x.reserve = plan.bank
+    x.xp = (x.xp or 0) + plan.xp
+    d.group_pot = plan.pot
     d.spending_log = d.spending_log or {}
-    d.spending_log[#d.spending_log + 1] = { who = name, kind = kind, gp = gp, date = today, day = day }
+    for _, r in ipairs(plan.rows) do
+      if r.gp > 0 then d.spending_log[#d.spending_log + 1] = { who = name, kind = r.kind, gp = r.gp, date = today, day = day } end
+    end
     while #d.spending_log > 300 do table.remove(d.spending_log, 1) end
   end)
   local after = level_of(character(type_id))
@@ -1697,23 +1727,58 @@ local function draw_spending()
   end
   for _, m in ipairs(party()) do
     if not m.c.follower then
-      local f = spend_forms[m.id] or { gp = 0, kind = "spent" }
+      local f = spend_forms[m.id] or { rows = { { gp = 0, kind = "spent" } } }
       spend_forms[m.id] = f
       local lv, nxt = level_of(m.c)
       local to_next = nxt and (" · " .. fmt(nxt - (m.c.xp or 0)) .. " xp to level " .. (lv + 1)) or ""
       items[#items + 1] = { kind = "section", title = m.name .. (lv > 0 and (" (" .. lv .. ")") or ""),
         description = "bank " .. fmt(m.c.reserve or 0) .. " gp · " .. fmt(m.c.xp or 0) .. " xp" .. to_next }
       if editable(m.id) then
+        -- the rows worked out in order: the bank after each, up to a row that can not be paid
+        local plan, why, bad = spend_plan(m.id, f.rows)
+        local bank, pot = m.c.reserve or 0, d.group_pot or 0
+        for i, r in ipairs(f.rows) do
+          local after
+          if plan then after = plan.rows[i]
+          elseif not bad or i < bad then
+            -- the rows before the bad one still paid out: work them out alone
+            local part = {}
+            for j = 1, i do part[j] = f.rows[j] end
+            local pp = spend_plan(m.id, part)
+            after = pp and pp.rows[i] or nil
+          end
+          local row = { kind = "row",
+            { kind = "number", label = "gp", value = r.gp, min = 0, max = 99999999, on_change = function(v) r.gp = v; draw_spending() end },
+            { kind = "choice", options = SPEND_KINDS, value = r.kind, on_change = function(v) r.kind = v; draw_spending() end } }
+          if bad == i then row[#row + 1] = { kind = "text", text = "can not pay", style = "refusal" }
+          elseif after and r.gp > 0 then
+            row[#row + 1] = { kind = "text", text = fmt(after.bank) .. " gp remaining" .. (r.kind == "frivolous" and (" · +" .. fmt(r.gp) .. " xp") or "")
+              .. ((r.kind == "to group" or r.kind == "from group") and (" · pot → " .. fmt(after.pot)) or ""), style = "muted" }
+          end
+          if #f.rows > 1 then
+            row[#row + 1] = { kind = "button", label = "✕", style = "quiet", on_click = function() table.remove(f.rows, i); draw_spending() end }
+          end
+          if i == #f.rows then
+            -- where spend was (user)
+            row[#row + 1] = { kind = "button", label = "new row", style = "quiet", enabled = #f.rows < 20, on_click = function()
+              f.rows[#f.rows + 1] = { gp = 0, kind = "spent" }; draw_spending() end }
+          end
+          items[#items + 1] = row
+        end
+        -- spend on the last row: everything at once, one undo step
+        local summary = plan and ("bank " .. fmt(bank) .. " → " .. fmt(plan.bank) .. " gp" .. (plan.xp > 0 and (" · +" .. fmt(plan.xp) .. " xp") or "")
+          .. (plan.pot ~= pot and (" · pot " .. fmt(pot) .. " → " .. fmt(plan.pot)) or "")) or (bad and why or "")
         items[#items + 1] = { kind = "row",
-          { kind = "number", label = "gp", value = f.gp, min = 0, max = 99999999, on_change = function(v) f.gp = v end },
-          { kind = "choice", options = SPEND_KINDS, value = f.kind, on_change = function(v) f.kind = v; draw_spending() end },
-          { kind = "button", label = "spend", key = "spend-" .. m.id, style = "primary", on_click = function()
-            local ok, why
-            if is_dm then ok, why = spend(m.id, f.gp, f.kind)
-            else ok = dm.send("spend", { char = m.id, gp = f.gp, kind = f.kind }); why = ok and nil or "not joined" end
-            report(ok, why)
-            if ok then f.gp = 0 end
-          end } }
+          { kind = "button", label = "spend", key = "spend-" .. m.id, style = "primary", enabled = plan ~= nil, on_click = function()
+            local rows = {}
+            for i, r in ipairs(f.rows) do rows[i] = { gp = r.gp, kind = r.kind } end
+            local ok, why2
+            if is_dm then ok, why2 = spend(m.id, rows)
+            else ok = dm.send("spend", { char = m.id, rows = rows }); why2 = ok and nil or "not joined" end
+            report(ok, why2)
+            if ok then f.rows = { { gp = 0, kind = "spent" } }; draw_spending() end
+          end },
+          { kind = "text", text = summary, style = plan and "muted" or "refusal" } }
       end
     end
   end
