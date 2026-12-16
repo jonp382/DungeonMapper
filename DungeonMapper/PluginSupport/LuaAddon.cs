@@ -759,7 +759,7 @@ public sealed class LuaAddon
         {
             return kind switch
             {
-                "text" => new UiNode { Kind = kind, Text = OptText(t, "text") ?? "", Style = OptText(t, "style"), Tip = OptText(t, "tip") },
+                "text" => new UiNode { Kind = kind, Text = OptText(t, "text") ?? "", Style = OptText(t, "style"), Color = Hex(OptText(t, "color")), Tip = OptText(t, "tip") },
                 "tag" => new UiNode
                 {
                     Kind = kind, Text = OptText(t, "text") ?? "", Tip = OptText(t, "tip"),

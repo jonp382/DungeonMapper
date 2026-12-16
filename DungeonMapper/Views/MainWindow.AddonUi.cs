@@ -765,6 +765,7 @@ public partial class MainWindow
                 var style = n.Style is "muted" or "strong" or "label" or "refusal" or "hint" ? n.Style : "body";
                 tb.Classes.Add(style);
                 if (style == "strong") tb.Classes.Add("body");
+                if (n.Color is { } col) tb.Foreground = new SolidColorBrush(Color.Parse(col));
                 c = tb;
                 break;
             }

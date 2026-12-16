@@ -211,6 +211,20 @@ local function class_talents(class)
   return out
 end
 
+-- speed by load: under half the capacity 40', then 30', 20', 10', 0' at or
+-- over it; the weight where the next drop comes (nil at 0')
+local function speed_for(capacity, weight)
+  local load = capacity > 0 and weight / capacity or 99
+  if load < 0.5 then return 40, capacity * 0.5
+  elseif load < 0.75 then return 30, capacity * 0.75
+  elseif load < 0.875 then return 20, capacity * 0.875
+  elseif load < 1 then return 10, capacity end
+  return 0, nil
+end
+local function capacity_of(c)
+  return (stat(c, "str") + (c.class == "Fighter" and math.max(mod(stat(c, "con")), 0) or 0) + 3) * 10
+end
+
 local function numbers(type_id, c)
   local key = inv.key_of_type(type_id)
   local h = inv.holder(key) or { weight = 0, items = {} }
@@ -220,9 +234,8 @@ local function numbers(type_id, c)
   local strm, dexm, conm = mod(stat(c, "str")), mod(stat(c, "dex")), mod(stat(c, "con"))
   -- carrying: (STR + CON mod for a Fighter + 3) x 10; speed by load
   n.weight = h.weight
-  n.capacity = (stat(c, "str") + (c.class == "Fighter" and math.max(conm, 0) or 0) + 3) * 10
-  local load = n.capacity > 0 and n.weight / n.capacity or 99
-  if load < 0.5 then n.speed = 40 elseif load < 0.75 then n.speed = 30 elseif load < 0.875 then n.speed = 20 elseif load < 1 then n.speed = 10 else n.speed = 0 end
+  n.capacity = capacity_of(c)
+  n.speed = speed_for(n.capacity, n.weight)
   local steps = { [40] = { 0, 0.5 }, [30] = { 0.5, 0.75 }, [20] = { 0.75, 0.875 }, [10] = { 0.875, 1 }, [0] = { 1, nil } }
   n.band = { n.capacity * steps[n.speed][1], steps[n.speed][2] and n.capacity * steps[n.speed][2] or nil }
   n.load_steps = { { 40, n.capacity * 0.5 }, { 30, n.capacity * 0.75 }, { 20, n.capacity * 0.875 }, { 10, n.capacity } }
@@ -1372,6 +1385,7 @@ local function draw_import()
   if not import_panel then return end
   local hub = { kind = "row",
     { kind = "button", label = "sell loot", on_click = function() open_part("bank") end },
+    { kind = "button", label = "loot manager", on_click = function() open_part("loot") end },
     { kind = "button", label = "spending", on_click = function() open_part("spending") end },
     { kind = "button", label = "calendar", on_click = function() open_part("calendar") end },
     { kind = "button", label = "loot log", on_click = function() open_part("log") end },
@@ -1794,6 +1808,141 @@ local function draw_spending()
   items[#items + 1] = { kind = "section", title = "spent lately", collapsible = true, collapsed = true }
   items[#items + 1] = { kind = "list", items = list, empty = "nothing yet" }
   p.set(items)
+end
+
+-- ---- the loot manager: everyone's loot group, and adding loot (user). to
+-- anyone: the fastest of those who keep their speed with it, ties to the one
+-- with the most room before their next drop; nobody: a warning, nothing added
+-- (user: add it by hand). away characters and anyone at 0' are left out ----
+
+local draw_loot
+do
+local function trim(t) return (tostring(t or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+local loot_form = { name = "", qty = 1, weight = 0, cost = 0, to = "anyone" }
+local ANYONE = "anyone"
+-- a color per speed: 40' green, 30' yellow, 20' orange, 10' and 0' red
+local function speed_color(speed)
+  return ({ [40] = "#3cc85a", [30] = "#e8d23a", [20] = "#f0902a" })[speed] or "#e0403a"
+end
+
+-- the members with their load: PCs first, then followers, by name
+local function loot_members()
+  local out = {}
+  for _, m in ipairs(party()) do
+    local h = inv.holder(inv.key_of_type(m.id)) or { weight = 0, items = {} }
+    local loot = {}
+    for _, it in ipairs(h.items or {}) do if it.group == "loot" then loot[#loot + 1] = it end end
+    local cap = capacity_of(m.c)
+    local speed = speed_for(cap, h.weight or 0)
+    out[#out + 1] = { id = m.id, name = m.name, follower = m.c.follower == true, away = m.c.present == false,
+      weight = h.weight or 0, capacity = cap, speed = speed, loot = loot }
+  end
+  table.sort(out, function(a, b) if a.follower ~= b.follower then return not a.follower end return a.name < b.name end)
+  return out
+end
+
+-- what one of the form's loot weighs, all of it (a catalog item weighs the catalog's)
+local function loot_weight(f)
+  local e = inv.lookup(f.name)
+  local each = e and (e.weight or 0) or (f.weight or 0)
+  return each * math.max(1, f.qty or 1), e
+end
+
+-- who takes it: { m, after, room } or nil, why
+local function loot_target(members, f)
+  local w = loot_weight(f)
+  if f.to ~= ANYONE then
+    for _, m in ipairs(members) do
+      if m.name == f.to then
+        local after, drop = speed_for(m.capacity, m.weight + w)
+        return { m = m, after = after, room = drop and (drop - m.weight - w) or 0 }
+      end
+    end
+    return nil, "who?"
+  end
+  local best
+  for _, m in ipairs(members) do
+    if not m.away and m.speed > 0 then
+      local after, drop = speed_for(m.capacity, m.weight + w)
+      if after == m.speed then
+        local c = { m = m, after = after, room = drop - m.weight - w }
+        if not best or c.after > best.after or (c.after == best.after and c.room > best.room) then best = c end
+      end
+    end
+  end
+  if not best then return nil, "nobody keeps their speed with " .. fmt(w) .. " lb more: pick who carries it" end
+  return best
+end
+
+local function add_loot()
+  local f = loot_form
+  if trim(f.name or "") == "" then report(false, "the loot needs a name"); return end
+  local target, why = loot_target(loot_members(), f)
+  if not target then dm.status("barrowmaze: " .. why, "warning"); return end
+  local e = inv.lookup(f.name)
+  local qty = math.max(1, f.qty or 1)
+  local ok, why2 = inv.add(inv.key_of_type(target.m.id), { name = trim(f.name), qty = qty, group = "loot",
+    weight = (not e) and (f.weight or 0) or nil, cost = (not e) and (f.cost or 0) or nil })
+  report(ok, why2)
+  if ok then
+    dm.status(target.m.name .. " takes " .. (qty ~= 1 and (fmt(qty) .. " x ") or "") .. trim(f.name)
+      .. (target.after < target.m.speed and (" (" .. target.m.speed .. "' → " .. target.after .. "')") or ""), "success")
+    loot_form = { name = "", qty = 1, weight = 0, cost = 0, to = f.to }
+  end
+end
+
+draw_loot = function()
+  local p = panels.loot
+  if not p then return end
+  local members = loot_members()
+  local f = loot_form
+  local total, lb = 0, 0
+  local list = {}
+  for _, m in ipairs(members) do
+    local names = {}
+    for _, it in ipairs(m.loot) do
+      names[#names + 1] = (it.qty ~= 1 and (fmt(it.qty) .. " x ") or "") .. it.name
+      total, lb = total + it.qty * it.cost, lb + it.qty * it.weight
+    end
+    -- a click picks who gets the next loot; again: anyone
+    list[#list + 1] = { text = m.name .. (m.away and " (away)" or ""), sub = #names > 0 and table.concat(names, ", ") or "no loot", dim = m.away,
+      active = f.to == m.name,
+      tip = m.name .. ": " .. m.speed .. "', carrying " .. fmt(m.weight) .. " of " .. fmt(m.capacity) .. " lb",
+      right = { { kind = "text", text = m.speed .. "' · " .. fmt(m.weight) .. "/" .. fmt(m.capacity) .. " lb", color = speed_color(m.speed) } },
+      on_click = function() f.to = (f.to == m.name) and ANYONE or m.name; draw_loot() end }
+  end
+  p.set { { kind = "section", title = "everyone's loot", description = fmt(total) .. " gp · " .. fmt(lb) .. " lb · sold from sell loot" },
+    { kind = "list", items = list, empty = "no characters" } }
+
+  -- adding, pinned at the bottom
+  local e = inv.lookup(f.name or "")
+  local names = { ANYONE }
+  for _, m in ipairs(members) do names[#names + 1] = m.name end
+  local foot = { { kind = "section", title = "add loot" },
+    { kind = "row",
+      { kind = "textbox", label = "loot", placeholder = "a name, or one from the catalog", suggestions = inv.catalog(), value = f.name or "",
+        on_change = function(v) f.name = v; draw_loot() end },
+      { kind = "number", label = "how many", value = f.qty or 1, min = 1, max = 9999, on_change = function(v) f.qty = v; draw_loot() end } } }
+  if e then
+    foot[#foot + 1] = { kind = "text", text = "from the catalog: " .. fmt(e.weight or 0) .. " lb, " .. fmt(e.cost or 0) .. " gp each", style = "muted" }
+  else
+    foot[#foot + 1] = { kind = "row",
+      { kind = "number", label = "lb each", value = f.weight or 0, min = 0, max = 99999, on_change = function(v) f.weight = v; draw_loot() end },
+      { kind = "number", label = "gp each", value = f.cost or 0, min = 0, max = 99999999, on_change = function(v) f.cost = v; draw_loot() end } }
+  end
+  foot[#foot + 1] = { kind = "choice", label = "to", style = "dropdown", options = names, value = f.to, on_change = function(v) f.to = v; draw_loot() end }
+  local target, why = loot_target(members, f)
+  local note, style, color
+  if target then
+    note = target.m.name .. " takes it. After: " .. target.after .. " ft"
+      .. (target.after > 0 and (", " .. fmt(target.room) .. " lb remaining to the next threshold") or "")
+    color = speed_color(target.after)
+  else note, style = why, "refusal" end
+  foot[#foot + 1] = { kind = "row",
+    { kind = "button", label = "add", style = "primary", enabled = target ~= nil and trim(f.name or "") ~= "", on_click = add_loot },
+    { kind = "text", text = note, style = style, color = color } }
+  p.footer(foot)
+end
 end
 
 local log_all = false
@@ -2885,8 +3034,8 @@ draw_magic = function()
   p.set(items)
 end
 
-local DRAW = { magic = draw_magic, bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
-local TITLES = { magic = { "magic item", 420 }, bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
+local DRAW = { loot = draw_loot, magic = draw_magic, bank = draw_bank, log = draw_log, grave = draw_grave, calendar = draw_calendar, guild = draw_guild, spending = draw_spending }
+local TITLES = { loot = { "loot manager", 500 }, magic = { "magic item", 420 }, bank = { "sell loot", 520 }, spending = { "spending", 480 }, log = { "loot log", 440 }, grave = { "grave", 440 }, calendar = { "calendar", 460 }, guild = { "guild hall", 520 } }
 local function open(which)
   if not panels[which] then panels[which] = dm.panel { id = which, title = TITLES[which][1], width = TITLES[which][2] } end
   DRAW[which]()

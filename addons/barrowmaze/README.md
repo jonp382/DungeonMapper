@@ -18,6 +18,13 @@ The barrowmaze button opens the campaign's parts:
   untick "here" on a cell for anyone away. Followers take their part as XP;
   the rest is split between the player characters here, into their banks and
   as XP.
+- **loot manager**: everyone's loot (player characters, then followers), with
+  each one's speed and load, colored by speed (40' green, 30' yellow, 20'
+  orange, 10' and 0' red). Add loot to one character (pick them, or click
+  their row) or to anyone: the fastest of those who keep their speed with it,
+  ties to the one with the most room before their next speed drop. If nobody
+  keeps their speed it warns and adds nothing: pick who carries it. Characters
+  away and anyone already at 0' are left out of "anyone".
 - **spending**: a character spends from their own bank at any time, in rows
   (gp and a kind: spent, frivolous (XP, gp for gp), to group or from group),
   paid in order: a row from the group pot can pay for the rows after it. Each

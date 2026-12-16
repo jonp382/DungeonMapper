@@ -196,7 +196,7 @@ Pieces, for `panel.set`, `strip.set` and pawn menu sections:
 
 | kind | fields |
 |---|---|
-| `text` | `text`, `style` (`body`, `muted`, `strong`, `label`, `refusal`, `hint`) |
+| `text` | `text`, `style` (`body`, `muted`, `strong`, `label`, `refusal`, `hint`), `color` (`"#rrggbb"`, over the style's) |
 | `section` | `title`, `description`, `collapsible` (a click folds the pieces after it, up to the next section; remembered), `collapsed` (starts folded), `key` (its name, if the title changes) |
 | `button` | `label`, `style` (`primary`, `danger`, `quiet`), `enabled`, `on_click`, `key` (for `p.float`) |
 | `icon` | `icon` (crosshair, sword, shield, star, coin, skull, house, alert, heart, moon, flame, bolt, book, eye), `text` (after it, like `+10`), `color`, `tip` |

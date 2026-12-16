@@ -23,7 +23,7 @@ public sealed class UiNode
     public string? Sub { get; init; }
     /// text: body, muted, strong, label, refusal. button: primary, danger, quiet
     public string? Style { get; init; }
-    /// a tag's color, "#rrggbb"
+    /// a tag's or a text's color, "#rrggbb"
     public string? Color { get; init; }
     public string? Tip { get; init; }
     /// a button's or a field's label

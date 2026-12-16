@@ -11643,7 +11643,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         hb.Campaign["characters"]!["bo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"class\":\"Fighter\",\"xp\":0,\"hp\":5,\"max_hp\":5,\"follower\":true,\"share\":0.5}");
         RaiseAll();
         hb.Bar["barrowmaze"].OnClick!();
-        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(8).SequenceEqual(new[] { "sell loot", "spending", "calendar", "loot log", "grave", "guild hall", "magic item", "import from the workbook" }),
+        Check(All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null).Take(9).SequenceEqual(new[] { "sell loot", "loot manager", "spending", "calendar", "loot log", "grave", "guild hall", "magic item", "import from the workbook" }),
             $"barrowmaze: the hub opens sell loot, spending, calendar, loot log, grave and the guild hall ({string.Join(", ", All(hb.Panels["barrowmaze"].Content).Select(n => n.Label).Where(l => l is not null))})");
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "sell loot").OnClick!();
         var lootNow = hi.Campaign["holders"]!["t:mira"]!["items"]!.AsArray().Where(x => x?["group"]?.ToString() == "loot").Select(x => x!["name"]!.ToString()).ToList();
@@ -11849,6 +11849,77 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             RaiseAll();
         }
 
+        {
+            // --- the loot manager: everyone's loot, and adding loot to one character or anyone ---
+            var keepHolders = hi.Campaign["holders"]!.DeepClone();
+            All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "loot manager").OnClick!();
+            List<DungeonMapper.PluginSupport.UiNode> LootP() => All(hb.Panels["loot"].Content).ToList();
+            List<DungeonMapper.PluginSupport.UiNode> LootF() => All(hb.Panels["loot"].Footer!).ToList();
+            var rows = LootP().Where(n => n.Kind == "item").ToList();
+            Check(rows.All(n => n.Right[0].Color == "#3cc85a"), "loot manager: a load at 40' is green");
+            Check(rows.Select(n => n.Text + " | " + n.Sub + " | " + n.Right[0].Text).SequenceEqual(new[] { "Mira | no loot | 40' · 52/150 lb", "Bo | no loot | 40' · 0.1/130 lb" }),
+                $"loot manager: everyone, player characters first, with their loot, speed and load ({string.Join(" / ", rows.Select(n => n.Text + " | " + n.Sub + " | " + n.Right[0].Text))})");
+            void Form(string name, double qty, double lb, double gp)
+            {
+                LootF().First(n => n.Kind == "textbox" && n.Label == "loot").OnChange!(name);
+                LootF().First(n => n.Kind == "number" && n.Label == "how many").OnChange!(qty);
+                LootF().FirstOrDefault(n => n.Kind == "number" && n.Label == "lb each")?.OnChange!(lb); // gone for a catalog item
+                LootF().FirstOrDefault(n => n.Kind == "number" && n.Label == "gp each")?.OnChange!(gp);
+            }
+            string LootNote() => hb.Panels["loot"].Footer!.Last(n => n.Kind == "row").Items.Last().Text!;
+            DungeonMapper.PluginSupport.UiNode AddBtn() => LootF().First(n => n.Label == "add");
+            void AddLoot() { AddBtn().OnClick!(); RaiseAll(); }
+            System.Text.Json.Nodes.JsonArray Items(string who) => hi.Campaign["holders"]?["t:" + who]?["items"]?.AsArray() ?? new();
+            // anyone: both keep 40', Bo has more room before 30'
+            Form("Gold chalice", 2, 10, 50);
+            Check(LootNote() == "Bo takes it. After: 40 ft, 44.9 lb remaining to the next threshold" && AddBtn().Enabled && hb.Panels["loot"].Footer!.Last(n => n.Kind == "row").Items.Last().Color == "#3cc85a", $"loot manager: anyone: of those who keep their speed, the most room ({LootNote()})");
+            AddLoot();
+            var chalice = Items("bo").Last()!;
+            Check(chalice["name"]!.ToString() == "Gold chalice" && Dn(chalice["qty"]) == 2 && chalice["group"]!.ToString() == "loot" && Dn(chalice["weight"]) == 10 && Dn(chalice["cost"]) == 50
+                && said.Any(x => x.text == "Bo takes 2 x Gold chalice") && LootF().First(n => n.Kind == "textbox").StringValue == "",
+                $"loot manager: added to Bo's loot, the form emptied ({chalice.ToJsonString()})");
+            // a click on a character picks them; their speed may drop (warned in red, still allowed)
+            LootP().First(n => n.Kind == "item" && n.Text == "Mira").OnClick!();
+            Form("Statue", 1, 50, 100);
+            Check(LootP().First(n => n.Kind == "item" && n.Text == "Mira").Active && LootNote() == "Mira takes it. After: 30 ft, 10.5 lb remaining to the next threshold"
+                && hb.Panels["loot"].Footer!.Last(n => n.Kind == "row").Items.Last().Color == "#e8d23a",
+                $"loot manager: clicking a character gives them the next loot, colored by the speed after ({LootNote()})");
+            AddLoot();
+            Check(Items("mira").Last()!["name"]!.ToString() == "Statue" && said.Any(x => x.text == "Mira takes Statue (40' → 30')"), "loot manager: added to the picked one, saying the drop");
+            LootF().First(n => n.Kind == "choice" && n.Label == "to").OnChange!("Bo");
+            Form("Anvil", 1, 40, 5);
+            AddLoot();
+            // anyone again: the fastest first (Bo 40' with 3.9 lb to spare, before Mira 30' with 9.5)
+            LootF().First(n => n.Kind == "choice" && n.Label == "to").OnChange!("anyone");
+            Form("Pebble", 1, 1, 0);
+            Check(LootNote() == "Bo takes it. After: 40 ft, 3.9 lb remaining to the next threshold", $"loot manager: anyone: the fastest first, before the most room ({LootNote()})");
+            // nobody keeps their speed: a warning, nothing added
+            Form("Boulder", 1, 30, 0);
+            var before = Items("bo").Count + Items("mira").Count;
+            Check(LootNote() == "nobody keeps their speed with 30 lb more: pick who carries it" && !AddBtn().Enabled, $"loot manager: nobody keeps their speed: the add is off, saying why ({LootNote()})");
+            AddLoot();
+            Check(Items("bo").Count + Items("mira").Count == before && said.Last().text == "barrowmaze: nobody keeps their speed with 30 lb more: pick who carries it",
+                "loot manager: and nothing is added");
+            // someone away is left out
+            hb.Campaign["characters"]!["bo"]!["present"] = false;
+            RaiseAll();
+            Form("Pebble", 1, 1, 0);
+            Check(LootNote() == "Mira takes it. After: 30 ft, 9.5 lb remaining to the next threshold" && LootP().First(n => n.Kind == "item" && n.Text == "Bo (away)").Dim,
+                $"loot manager: anyone leaves out who is away ({LootNote()})");
+            hb.Campaign["characters"]!["bo"]!.AsObject().Remove("present");
+            RaiseAll();
+            // a catalog item weighs the catalog's
+            Form("Rope, hemp (50 ft.)", 1, 0, 0);
+            Check(Texts(hb.Panels["loot"].Footer!).Any(t => t.StartsWith("from the catalog: ") && t.EndsWith(" gp each")) && !LootF().Any(n => n.Label == "lb each"),
+                $"loot manager: a catalog item's weight and value are the catalog's ({string.Join(" / ", Texts(hb.Panels["loot"].Footer!))})");
+            rows = LootP().Where(n => n.Kind == "item").ToList();
+            Check(rows[0].Right[0].Color == "#e8d23a", $"loot manager: a load at 30' is yellow ({rows[0].Right[0].Text})");
+            Check(rows[1].Sub == "2 x Gold chalice, Anvil" && Texts(hb.Panels["loot"].Content).Contains("everyone's loot | 205 gp · 110 lb · sold from sell loot"),
+                $"loot manager: each one's loot, and everyone's worth and weight ({rows[1].Sub} / {string.Join(" / ", Texts(hb.Panels["loot"].Content))})");
+            LootF().First(n => n.Kind == "textbox" && n.Label == "loot").OnChange!("");
+            hi.Campaign["holders"] = keepHolders;
+            RaiseAll();
+        }
         // --- the calendar: in-game days (the workbook's date numbers: 883 is Sun Jun 1), a month at a time ---
         All(hb.Panels["barrowmaze"].Content).First(n => n.Label == "calendar").OnClick!();
         List<DungeonMapper.PluginSupport.UiNode> CalP() => All(hb.Panels["calendar"].Content).Concat(All(hb.Panels["calendar"].Footer ?? new())).ToList();
