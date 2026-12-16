@@ -10011,6 +10011,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(E("newer").State == DungeonMapper.PluginSupport.PluginState.Incompatible && E("major").State == DungeonMapper.PluginSupport.PluginState.Incompatible
             && E("major").Error!.Contains("2.0"), "plugins: written for a newer addon API (minor or major) is refused, saying which");
         Check(E("zdup").State == DungeonMapper.PluginSupport.PluginState.Failed && E("zdup").Error!.Contains("sample"), "plugins: a second plugin with the same id is refused");
+        Check(DungeonMapper.PluginSupport.AddonApi.Version == "1.1" && DungeonMapper.PluginSupport.PluginManager.Compatible("1.1") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1.2"),
+            "plugins: the addon API is 1.1 (toasts, the pinned header, grid cell styles, widths and checkboxes, colored text, greyed out options, the color piece); 1.2 is refused");
         Check(DungeonMapper.PluginSupport.PluginManager.Compatible("1.0") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1")
             && !DungeonMapper.PluginSupport.PluginManager.Compatible("0.9") && !DungeonMapper.PluginSupport.PluginManager.Compatible("x.y"), "plugins: addon API versions");
 

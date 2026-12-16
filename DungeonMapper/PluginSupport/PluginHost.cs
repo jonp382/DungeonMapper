@@ -11,7 +11,7 @@ namespace DungeonMapper.PluginSupport;
 /// adds things
 public static class AddonApi
 {
-    public const int Major = 1, Minor = 0;
+    public const int Major = 1, Minor = 1;
     public static string Version => $"{Major}.{Minor}";
 }
 

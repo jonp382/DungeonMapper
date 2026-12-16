@@ -1,1 +1,1 @@
-{ "id": "combat", "name": "combat", "version": "1.0.0", "api": "1.0", "main": "combat.lua", "optional": ["pf2e", "barrowmaze"], "author": "DungeonMapper" }
+{ "id": "combat", "name": "combat", "version": "1.1.0", "api": "1.1", "main": "combat.lua", "optional": ["pf2e", "barrowmaze"], "author": "DungeonMapper" }

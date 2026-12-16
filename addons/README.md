@@ -9,12 +9,15 @@ an edited addon, switch it off and on again; no restart is needed.
 ## plugin.json
 
 ```json
-{ "id": "my-addon", "name": "my addon", "version": "1.0.0", "api": "1.0", "main": "main.lua", "author": "you" }
+{ "id": "my-addon", "name": "my addon", "version": "1.0.0", "api": "1.1", "main": "main.lua", "author": "you" }
 ```
 
 - `id`: lowercase letters, digits and dashes, up to 40 characters, unique.
 - `api`: the addon API it was written for. The app runs the same major
-  version, with a minor version up to its own.
+  version, with a minor version up to its own. 1.1 added `dm.toast`,
+  `p.header`, grid cell `style` / `cell_style` / `on_move`, grid `widths` and
+  `check` cells, a text's `color`, a choice's `disabled` and the `color`
+  piece: an addon that uses any of them says `"api": "1.1"`.
 - `main`: the Lua file that runs when the addon starts.
 - `requires` (optional): ids of addons it can not run without, like
   `"requires": ["pf2e"]`. They start first; switching one on in settings
