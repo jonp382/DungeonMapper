@@ -16,8 +16,8 @@
 --     reserve (the character's own bank, gp), present (at the table, for
 --     selling loot)
 --   spending_log = { { who, kind = "spent" | "frivolous" | "to group", gp, date, day } }
---   player_shares: how many player characters the loot is split against
---     (the workbook's 3); group_pot: the party's pot
+--   group_pot: the party's pot (an old player_shares is no longer read:
+--     each player character here is a share of 1)
 --   loot_log = { { date, day, name, weight, cost, who } }: loot sold at banking
 --   grave = { { name, level, class, race, days, death_day, cause, method, hp, stats } }
 --   calendar = { { day, ended, lodging, characters = { "Ana Day 3" }, followers = { }, notes = { } } }
@@ -1433,9 +1433,10 @@ local function party()
   return out
 end
 
--- the loot is everyone's loot group. followers take share / (their shares +
--- the player shares) of it each, as XP; the rest is split between the player
--- characters at the table, into their banks and as XP (the workbook's XP is
+-- the loot is everyone's loot group. each player character here is a share
+-- of 1, each follower here its own share (user: no player shares box).
+-- followers take their part as XP; the rest is split between the player
+-- characters here, into their banks and as XP (the workbook's XP is
 -- earned + frivolous spending, at most earned + bank: spending is its own
 -- panel now, so selling gives the earned part and spending the rest)
 local panels = {}
@@ -1456,7 +1457,7 @@ end
 
 local function bank_numbers()
   local d = dm.campaign.data()
-  local b = { players = d.player_shares or 3, loot = 0, found = {}, pcs = {}, followers = {}, pot = d.group_pot or 0, ids = {} }
+  local b = { loot = 0, found = {}, pcs = {}, followers = {}, pot = d.group_pot or 0, ids = {} }
   local members = party()
   local shares, present = 0, 0
   for _, m in ipairs(members) do
@@ -1474,8 +1475,9 @@ local function bank_numbers()
       if m.c.present ~= false then shares = shares + (m.c.share or 0.5) end
     elseif m.c.present ~= false then present = present + 1 end
   end
-  local whole = shares + b.players
+  local whole = shares + present
   b.shares = shares
+  b.whole = whole
   b.merc_share = whole > 0 and b.loot * shares / whole or 0
   b.revenue = b.loot - b.merc_share
   for _, m in ipairs(members) do
@@ -1486,7 +1488,7 @@ local function bank_numbers()
         xp = (here and whole > 0) and round(b.loot * (c.share or 0.5) / whole) or 0 }
     else
       local here = c.present ~= false
-      local p = { id = m.id, name = m.name, present = here, reserve = c.reserve or 0 }
+      local p = { id = m.id, name = m.name, present = here, reserve = c.reserve or 0, share = 1 }
       p.earned = (here and present > 0) and round(b.revenue / present) or 0
       p.xp = p.earned
       p.total = p.reserve + p.earned
@@ -1530,7 +1532,7 @@ local function bank()
   dm.status("sold " .. fmt(b.loot) .. " gp of loot" .. (#up > 0 and (". leveled up: " .. table.concat(up, ", ") .. "!") or ""), "success")
 end
 
-local bank_pick = nil -- { kind = "loot" | "follower", key }
+local bank_pick = nil -- { kind = "loot" | "pc" | "follower", key }
 -- clicking the picked one again unpicks it
 local function pick_toggle(cur, kind, key)
   if cur and cur.kind == kind and cur.key == key then return nil end
@@ -1557,15 +1559,20 @@ local function draw_bank()
   if #cells > 0 then items[#items + 1] = { kind = "grid", columns = 5, items = cells }
   else items[#items + 1] = { kind = "text", text = "no loot (put found valuables in a character's loot)", style = "muted" } end
 
-  items[#items + 1] = { kind = "section", title = "shares", description = "each player character's share is 1, each follower's its own" }
-  if is_dm then
-    items[#items + 1] = { kind = "number", label = "player shares", value = b.players, min = 0, max = 50,
-      tip = "how many player characters the loot is split against (3 in the workbook)",
-      on_change = function(v) dm.campaign.edit("player shares " .. fmt(v), function(d) d.player_shares = v end) end }
-  else
-    items[#items + 1] = { kind = "text", text = "player shares " .. fmt(b.players) }
+  -- player characters: a cell each, above the followers, like them (user)
+  items[#items + 1] = { kind = "section", title = "player characters", description = "a share of 1 each; the ones here split what the followers do not take, into their banks and as XP" }
+  local pcells = {}
+  for _, pc in ipairs(b.pcs) do
+    pcells[#pcells + 1] = { text = pc.name, sub = pc.present and ("+" .. fmt(pc.earned) .. " gp") or "away", dim = not pc.present,
+      tip = pc.present and ("share 1 · +" .. fmt(pc.earned) .. " gp and " .. fmt(pc.xp) .. " xp · bank " .. fmt(pc.reserve) .. " → " .. fmt(pc.total)) or "not here: no share",
+      active = bank_pick and bank_pick.kind == "pc" and bank_pick.key == pc.id,
+      on_click = function() bank_pick = pick_toggle(bank_pick, "pc", pc.id); draw_bank() end }
   end
+  if #pcells > 0 then items[#items + 1] = { kind = "grid", columns = 4, items = pcells }
+  else items[#items + 1] = { kind = "text", text = "no player characters", style = "muted" } end
+
   -- followers: a cell each, the share under the name; click to change (user)
+  items[#items + 1] = { kind = "section", title = "followers", description = "each follower's share is its own, taken as XP" }
   local fcells = {}
   for _, f in ipairs(b.followers) do
     fcells[#fcells + 1] = { text = f.name, sub = f.present and ("share " .. fmt(f.share)) or "away", dim = not f.present,
@@ -1575,23 +1582,12 @@ local function draw_bank()
   end
   if #fcells > 0 then items[#items + 1] = { kind = "grid", columns = 4, items = fcells }
   else items[#items + 1] = { kind = "text", text = "no followers", style = "muted" } end
-  items[#items + 1] = { kind = "text", text = "followers take " .. fmt(round(b.merc_share)) .. " gp (as XP) · the rest is " .. fmt(round(b.revenue)) .. " gp", style = "muted" }
+  items[#items + 1] = { kind = "text", text = fmt(b.whole) .. " shares · followers take " .. fmt(round(b.merc_share)) .. " gp (as XP) · player characters " .. fmt(round(b.revenue)) .. " gp", style = "muted" }
 
-  items[#items + 1] = { kind = "section", title = "player characters", description = "each one at the table gets an even part, in their bank and as XP" }
-  local pcs = {}
-  for _, pc in ipairs(b.pcs) do
-    local right = nil
-    if is_dm then
-      right = { { kind = "toggle", label = "here", value = pc.present, tip = "at the table this session: shares the loot",
-        on_change = function(v) report(set(pc.id, "present", v)) end } }
-    end
-    pcs[#pcs + 1] = { text = pc.name .. (pc.present and "" or " (away)"),
-      sub = "earns " .. fmt(pc.earned) .. " gp and " .. fmt(pc.xp) .. " xp · bank " .. fmt(pc.reserve) .. " → " .. fmt(pc.total), right = right }
-  end
-  items[#items + 1] = { kind = "list", items = pcs, empty = "no player characters" }
   if is_dm then
     items[#items + 1] = { kind = "divider" }
-    items[#items + 1] = { kind = "button", label = "sell the loot", key = "sell", style = "primary", enabled = b.loot > 0, on_click = bank }
+    items[#items + 1] = { kind = "button", label = "sell the loot", key = "sell", style = "primary", enabled = b.loot > 0 and b.whole > 0, on_click = bank }
+    if b.loot > 0 and b.whole == 0 then items[#items + 1] = { kind = "text", text = "nobody is here to share it", style = "refusal" } end
     items[#items + 1] = { kind = "text", text = "the loot goes into the loot log; banks and XP go up. undo takes it back (two steps)", style = "hint" }
   end
   p.set(items)
@@ -1606,6 +1602,18 @@ local function draw_bank()
           { kind = "text", text = "worth " .. fmt(f.cost) .. " gp" .. (f.qty ~= 1 and (" (" .. fmt(f.each_cost) .. " each)") or "")
             .. " · weighs " .. fmt(f.weight) .. " lb" .. (f.qty ~= 1 and (" (" .. fmt(f.each_weight) .. " each)") or ""), style = "body" },
         }
+      end
+    end
+  elseif bank_pick and bank_pick.kind == "pc" then
+    for _, pc in ipairs(b.pcs) do
+      if pc.id == bank_pick.key then
+        foot = { { kind = "section", title = pc.name, description = pc.present and ("+" .. fmt(pc.earned) .. " gp and " .. fmt(pc.xp) .. " xp from this loot · bank " .. fmt(pc.reserve) .. " → " .. fmt(pc.total)) or "not here: no share of this loot" } }
+        if is_dm then
+          foot[#foot + 1] = { kind = "toggle", label = "here", value = pc.present, tip = "at the table this session: a share of 1",
+            on_change = function(v) report(set(pc.id, "present", v)) end }
+        else
+          foot[#foot + 1] = { kind = "text", text = pc.present and "share 1" or "away", style = "body" }
+        end
       end
     end
   elseif bank_pick and bank_pick.kind == "follower" then

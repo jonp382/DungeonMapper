@@ -13,10 +13,11 @@ shows a character's hp from the sheet.
 
 The barrowmaze button opens the campaign's parts:
 
-- **sell loot**: the DM sells everyone's loot at once. Followers take their
-  share as XP (each follower's share against the player shares, a number the
-  DM sets); the rest is split between the player characters at the table, into
-  their banks and as XP.
+- **sell loot**: the DM sells everyone's loot at once. Each player character
+  here is a share of 1, each follower here its own share (0.5 by default);
+  untick "here" on a cell for anyone away. Followers take their part as XP;
+  the rest is split between the player characters here, into their banks and
+  as XP.
 - **spending**: a character spends from their own bank at any time: spent,
   frivolous (XP, gp for gp) or to the group pot.
 - **loot log**: what was sold, and when.
