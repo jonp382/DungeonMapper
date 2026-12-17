@@ -7623,7 +7623,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         typeof(MapCanvas).GetField("_selectStart", flags)!.SetValue(canvas, new CellKey(0, 0));
         typeof(MapCanvas).GetField("_selectEnd", flags)!.SetValue(canvas, new CellKey(3, 3));
         var rm = MenuAt(new Point(2.5, 2.5));
-        Check(rm.Select(H).SequenceEqual(new[] { "copy", "cut", "delete...", "reveal floor to players", "hide floor from players", "show items to players", "hide items from players", "doors", "open all", "close all", "new formation from its pawns", "clear selection" }),
+        Check(rm.Select(H).SequenceEqual(new[] { "copy", "cut", "delete...", "reveal floor to players", "hide floor from players", "reveal all items...", "hide all items...", "doors", "open all", "close all", "new formation from its pawns", "clear selection" }),
             "context menu: inside the selection (even on a pawn) the region's menu opens");
         Check(rm.First(i => H(i) == "doors").IsHitTestVisible == false && !rm.First(i => H(i) == "open all").IsEnabled && !rm.First(i => H(i) == "close all").IsEnabled,
             "context menu: a doors label, open all and close all are off with no doors in the area");
@@ -7666,8 +7666,55 @@ try { Directory.Delete(imgDir, true); } catch { }
         CallOn(w, "DoUndo");
         PickAt(new Point(2.5, 2.5), "reveal floor to players");
         Check(cdoc.Revealed.Contains(new CellKey(1, 1)) && !cdoc.Revealed.Contains(new CellKey(5, 5)), "context menu: reveal floor reveals the selection's floor only");
-        PickAt(new Point(2.5, 2.5), "show items to players");
-        Check(!cdoc.Pawns[new CellKey(2, 2)].DmOnly, "context menu: show items marks the selection's items visible");
+        // the item picker (reveal overhaul step 1): the area's hidden items by
+        // type, all ticked; a type's box ticks or clears its items
+        var rdoors = cdoc.Doors.Values.Where(d => d.DmOnly).ToList();
+        Check(cdoc.Pawns[new CellKey(2, 2)].DmOnly && rdoors.Count == 2, "item picker: the area holds a hidden pawn and two hidden doors");
+        Check(!MenuAt(new Point(2.5, 2.5)).First(i => H(i) == "hide all items...").IsEnabled, "item picker: hide all items is off when nothing there is visible");
+        PickAt(new Point(2.5, 2.5), "reveal all items...");
+        var rov = (Avalonia.Controls.Control)FieldOf(w, "ModalOverlay")!;
+        rov.UpdateLayout();
+        List<Avalonia.Controls.CheckBox> RBoxes() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rov).OfType<Avalonia.Controls.CheckBox>().ToList();
+        string RSummary() => string.Join("|", Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rov).OfType<Avalonia.Controls.TextBlock>().Select(b => b.Text ?? ""));
+        var rb = RBoxes();
+        Check(rov.IsVisible && (string?)FieldOf(w, "_modalKind") == "reveal-items"
+            && rb.Select(b => b.Tag as string).Where(x => x is not null).SequenceEqual(new[] { "kind:pawns", "kind:doors" })
+            && rb.Count(b => b.Tag is Pawn) == 1 && rb.Count(b => b.Tag is Door) == 2 && rb.All(b => b.IsChecked == true) && RSummary().Contains("reveals 3 items."),
+            "item picker: pawns then doors, a box per type and per item, all ticked");
+        var dhead = rb.First(b => (b.Tag as string) == "kind:doors");
+        dhead.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(RBoxes().Where(b => b.Tag is Door).All(b => b.IsChecked == false) && RSummary().Contains("reveals 1 item."), "item picker: a type's box clears its items");
+        RBoxes().First(b => b.Tag is Door).IsChecked = true;
+        Check(dhead.IsChecked == null, "item picker: one of a type ticked shows the type part ticked");
+        dhead.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(RBoxes().Where(b => b.Tag is Door).All(b => b.IsChecked == true) && dhead.IsChecked == true, "item picker: a part ticked type's box ticks them all");
+        var dfold = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rov).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == "fold:doors");
+        var dbody = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rov).OfType<Avalonia.Controls.StackPanel>().First(b => (b.Tag as string) == "items:doors");
+        dfold.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(!dbody.IsVisible && dhead.IsChecked == true && RSummary().Contains("reveals 3 items."), "item picker: the arrow folds a type away, its items stay ticked");
+        dfold.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(dbody.IsVisible, "item picker: the arrow shows them again");
+        void RPress(string tag) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rov).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == tag)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        RPress("reveal-items-none");
+        Check(RBoxes().All(b => b.IsChecked == false) && RSummary().Contains("nothing ticked."), "item picker: select none clears every box");
+        RPress("reveal-items-all");
+        Check(RBoxes().All(b => b.IsChecked == true), "item picker: select all ticks every box");
+        RBoxes().First(b => (b.Tag as string) == "kind:doors").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        RPress("reveal-items-apply");
+        Check(!rov.IsVisible && !cdoc.Pawns[new CellKey(2, 2)].DmOnly && rdoors.All(d => d.DmOnly), "item picker: only the ticked items are revealed");
+        CallOn(w, "DoUndo");
+        Check(cdoc.Pawns[new CellKey(2, 2)].DmOnly, "item picker: it is one undo step");
+        PickAt(new Point(2.5, 2.5), "reveal all items...");
+        rov.UpdateLayout();
+        RPress("reveal-items-apply");
+        Check(!cdoc.Pawns[new CellKey(2, 2)].DmOnly && cdoc.Doors.Values.All(d => !d.DmOnly), "item picker: reveal with everything ticked reveals them all");
+        Check(!MenuAt(new Point(2.5, 2.5)).First(i => H(i) == "reveal all items...").IsEnabled, "item picker: reveal all items is off when nothing there is hidden");
+        PickAt(new Point(2.5, 2.5), "hide all items...");
+        rov.UpdateLayout();
+        Check(RBoxes().Count(b => b.Tag is Pawn || b.Tag is Door) == 3 && RSummary().Contains("hides 3 items."), "item picker: hide lists the visible items");
+        CallOn(w, "CloseModals");
+        Check(!cdoc.Pawns[new CellKey(2, 2)].DmOnly, "item picker: cancel changes nothing");
         var flib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
         int before = flib.Formations.Count;
         PickAt(new Point(2.5, 2.5), "new formation from its pawns");

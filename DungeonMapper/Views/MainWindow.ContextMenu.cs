@@ -410,7 +410,7 @@ public partial class MainWindow
     {
         var floor = _doc.FloorCells().Where(c => c.X >= x0 && c.X <= x1 && c.Y >= y0 && c.Y <= y1).ToList();
         bool pawns = _doc.Pawns.Keys.Any(c => c.X >= x0 && c.X <= x1 && c.Y >= y0 && c.Y <= y1);
-        bool items = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.All).Count > 0;
+        var items = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.All);
         var doors = _doc.ItemsIn(x0, y0, x1, y1, RevealItems.Doors).OfType<IDoorConfig>().ToList();
         // open all opens closed doors only; locked doors stay locked either
         // way. doors of more than one type ask which types first
@@ -436,16 +436,9 @@ public partial class MainWindow
                 int n = _doc.SetRevealed(floor, false);
                 MenuCommit(n == 0 ? "that floor was already hidden" : $"hid {Plural(n, "cell")}");
             }, floor.Count > 0),
-            MenuAction("show items to players", () =>
-            {
-                int n = _doc.SetDmOnly(x0, y0, x1, y1, RevealItems.All, false);
-                MenuCommit($"{Plural(n, "item")} shown to players");
-            }, items),
-            MenuAction("hide items from players", () =>
-            {
-                int n = _doc.SetDmOnly(x0, y0, x1, y1, RevealItems.All, true);
-                MenuCommit($"{Plural(n, "item")} hidden from players");
-            }, items),
+            // which ones: the item picker (MainWindow.RevealItems.cs)
+            MenuAction("reveal all items...", () => ShowRevealItems(true, items, "in the selected area"), ItemsToChange(items, true).Count > 0),
+            MenuAction("hide all items...", () => ShowRevealItems(false, items, "in the selected area"), ItemsToChange(items, false).Count > 0),
             new Separator(),
             MenuLabel("doors"),
             MenuAction("open all", () => SetDoors(true), doors.Any(d => d.State == DoorState.Closed)),
