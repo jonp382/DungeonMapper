@@ -4260,6 +4260,61 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     Check(h.Doc.Pawns.TryGetValue(new CellKey(1, 2), out var moved) && !moved.DmOnly, "reveal: a moved pawn keeps its flag");
 }
 
+// --- regions on drawn maps (reveal overhaul step 3): outlines from rooms,
+// traced on cell corners, revealed by the floor cells whose center is inside ---
+{
+    // an L of cells: one ring, corners only
+    var lcells = new List<CellKey> { new(0, 0), new(1, 0), new(2, 0), new(0, 1), new(0, 2) };
+    var ring = MapDocument.OutlineOf(lcells)!;
+    Check(ring.Count == 6 && ring.Contains(new Pt(0, 0)) && ring.Contains(new Pt(3, 0)) && ring.Contains(new Pt(1, 3)) && !ring.Contains(new Pt(2, 0)),
+        $"drawn regions: an L of cells outlines as its 6 corners ({string.Join(" ", ring.Select(p => $"{p.X},{p.Y}"))})");
+    // a ring of cells around a hole: the outer outline only
+    var donut = new List<CellKey>();
+    for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) if (!(x == 1 && y == 1)) donut.Add(new CellKey(x, y));
+    var outer = MapDocument.OutlineOf(donut)!;
+    Check(outer.Count == 4 && outer.Contains(new Pt(3, 3)), "drawn regions: a room around a pillar outlines its outer edge");
+    Check(MapDocument.OutlineOf(new List<CellKey>()) is null, "drawn regions: no cells, no outline");
+
+    using var h = new CanvasHarness();
+    var c = h.Canvas;
+    AddRoom(h.Doc, 0, 0, 3, 3);
+    AddRoom(h.Doc, 5, 0, 7, 3);
+    c.Mode = ToolMode.Reveal;
+    c.RevealShape = RevealShape.Region;
+    c.ResetReveal();
+    RevealRegion? opened = null;
+    c.PictureRegionRequested += r => opened = r;
+    // trace the first room's corners, close on the first one
+    h.ClickW(0, 0); h.ClickW(4, 0); h.ClickW(4, 4); h.ClickW(0, 4);
+    Check(c.PicturePolygonOpen && h.Doc.PictureRegions.Count == 0, "drawn regions: clicks add corners while tracing");
+    int commits = h.CommitCount;
+    h.ClickW(0.1, 0.1);
+    var reg = h.Doc.PictureRegions.SingleOrDefault();
+    Check(reg is not null && reg.Ring.Count == 4 && reg.Ring.Contains(new Pt(4, 4)) && !c.PicturePolygonOpen && h.CommitCount == commits + 1 && opened == reg,
+        "drawn regions: a click on the first corner finishes the region in one undo step and opens it");
+    Check(h.Doc.RegionFloorCells(reg!).Count == 16 && h.Doc.RegionShownOf(reg!) == RegionShown.Hidden, "drawn regions: its cells are the floor inside, all hidden");
+    Check(c.PictureRegionAtWorld(new Point(1.5, 1.5)) == reg && c.PictureRegionAtWorld(new Point(6.5, 1.5)) is null, "drawn regions: found under a point inside it");
+    opened = null;
+    h.ClickW(2.5, 2.5);
+    Check(opened == reg && !c.PicturePolygonOpen, "drawn regions: a click inside a region opens it instead of tracing");
+    c.ApplyPictureRegion(reg!, true);
+    Check(h.Doc.RegionShownOf(reg!) == RegionShown.Shown && !h.Doc.Revealed.Contains(new CellKey(5, 1)), "drawn regions: revealing it reveals its floor, nothing else");
+    h.Doc.SetRevealed(new[] { new CellKey(0, 0) }, false);
+    Check(h.Doc.RegionShownOf(reg!) == RegionShown.Partly, "drawn regions: part of it hidden reads as partly");
+    // trace keys: backspace drops a corner, esc drops the trace
+    h.ClickW(5, 0); h.ClickW(8, 0);
+    Check(c.PicturePolygonBack() && c.PicturePolygonOpen && c.CancelPictureReveal() && !c.PicturePolygonOpen, "drawn regions: backspace and esc work on a trace");
+    // the select tool: a ghost over a region on bare floor, a click opens it
+    c.Mode = ToolMode.Select;
+    h.MoveTo(1, 2);
+    Check(c.SelectHoverRegionId == reg!.Id, "drawn regions: the select tool shows a ghost over a region");
+    opened = null;
+    h.Click(1, 2);
+    Check(opened == reg, "drawn regions: the select tool opens a region on a click on bare floor");
+    var pv = PlayerView.Build(h.Doc);
+    Check(pv.PictureRegions.Count == 0, "drawn regions: players are never sent regions");
+}
+
 // --- multiplayer: reveal tool window smoke test ---
 {
     _ = new CanvasHarness();
@@ -7819,14 +7874,34 @@ try { Directory.Delete(imgDir, true); } catch { }
         flib.NoteRecent("gob");
         var mm = MenuAt(new Point(5.5, 5.5)).Select(H).ToList();
         Check(mm.SequenceEqual(new[] { "paste here", "place Gob here", "deploy last formation here", "ping here", "sight from here",
-            "reveal this room to players", "hide this room from players", "zoom to fit", "player view preview" }),
+            "reveal this room to players", "hide this room from players", "make this room a region", "zoom to fit", "player view preview" }),
             "context menu: the map's menu names the last pawn placed");
         PickAt(new Point(5.5, 5.5), "place Gob here");
         Check(cdoc.Pawns.TryGetValue(new CellKey(5, 5), out var placedGob) && placedGob.TemplateId == "gob", "context menu: place ... here puts the last pawn there");
+        // the room's items go through the item picker, like the reveal tool's room
+        void ConfirmPicker()
+        {
+            var ov = (Avalonia.Controls.Control)FieldOf(w, "ModalOverlay")!;
+            if (!ov.IsVisible || (string?)FieldOf(w, "_modalKind") != "reveal-items") return;
+            ov.UpdateLayout();
+            Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(ov).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == "reveal-items-apply")
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        }
         PickAt(new Point(0.5, 5.5), "hide this room from players");
+        ConfirmPicker();
         Check(!cdoc.Revealed.Contains(new CellKey(1, 1)), "context menu: hide this room hides the room's floor");
         PickAt(new Point(0.5, 5.5), "reveal this room to players");
+        ConfirmPicker();
         Check(cdoc.Revealed.Contains(new CellKey(6, 6)), "context menu: reveal this room reveals the whole room");
+        int regionsBefore = cdoc.PictureRegions.Count;
+        PickAt(new Point(0.5, 5.5), "make this room a region");
+        var madeRegion = cdoc.PictureRegions.LastOrDefault();
+        Check(cdoc.PictureRegions.Count == regionsBefore + 1 && madeRegion is not null
+            && cdoc.RegionFloorCells(madeRegion).ToHashSet().SetEquals(cdoc.RevealRoomCells(new CellKey(0, 5)))
+            && canvas.SelectedPictureRegionId == madeRegion.Id,
+            "context menu: make this room a region outlines the room as a region and opens it");
+        CallOn(w, "DoUndo");
+        Check(cdoc.PictureRegions.Count == regionsBefore, "context menu: making a region is one undo step");
         canvas.CopyPawn(new CellKey(5, 5));
         PickAt(new Point(0.5, 0.5), "paste here");
         Check(cdoc.Pawns.ContainsKey(new CellKey(0, 0)), "context menu: paste here pastes at the clicked cell");

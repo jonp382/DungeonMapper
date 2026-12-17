@@ -156,6 +156,106 @@ public sealed partial class MapDocument
         return list;
     }
 
+    // ---- prepared regions on both map kinds (reveal overhaul step 3) ----
+    // a region's outline is in picture pixels on a picture map and in grid
+    // points (cell corners) on a drawn map; a map never changes kind
+
+    /// a drawn map's region: the floor cells whose center is inside it
+    public List<CellKey> RegionFloorCells(RevealRegion r)
+    {
+        var list = new List<CellKey>();
+        if (r.Ring.Count < 3) return list;
+        var b = r.Bounds;
+        for (int y = (int)Math.Floor(b.Y); y < (int)Math.Ceiling(b.Y + b.H); y++)
+            for (int x = (int)Math.Floor(b.X); x < (int)Math.Ceiling(b.X + b.W); x++)
+            {
+                var c = new CellKey(x, y);
+                if (r.Contains(new Pt(x + 0.5, y + 0.5)) && IsFloorCell(c)) list.Add(c);
+            }
+        return list;
+    }
+
+    /// how much of a region players see, on either map kind
+    public RegionShown RegionShownOf(RevealRegion r)
+    {
+        if (Backdrop is not null) return RegionState.Of(r, PictureReveal);
+        var cells = RegionFloorCells(r);
+        int shown = cells.Count(Revealed.Contains);
+        return cells.Count == 0 || shown == 0 ? RegionShown.Hidden : shown == cells.Count ? RegionShown.Shown : RegionShown.Partly;
+    }
+
+    /// the outline of a set of cells in grid points, as one ring: the outer
+    /// boundary (holes inside are left out), corners only (no points along
+    /// a straight side). null for no cells
+    public static List<Pt>? OutlineOf(IReadOnlyCollection<CellKey> cells)
+    {
+        if (cells.Count == 0) return null;
+        var set = cells as IReadOnlySet<CellKey> ?? cells.ToHashSet();
+        // the boundary as directed unit edges, the cells on their right
+        // (clockwise with y down), from corner to corner
+        var next = new Dictionary<(int x, int y), List<(int x, int y)>>();
+        void Edge((int, int) a, (int, int) b)
+        {
+            if (!next.TryGetValue(a, out var l)) next[a] = l = new();
+            l.Add(b);
+        }
+        foreach (var c in set)
+        {
+            int x = c.X, y = c.Y;
+            if (!set.Contains(new CellKey(x, y - 1))) Edge((x, y), (x + 1, y));
+            if (!set.Contains(new CellKey(x + 1, y))) Edge((x + 1, y), (x + 1, y + 1));
+            if (!set.Contains(new CellKey(x, y + 1))) Edge((x + 1, y + 1), (x, y + 1));
+            if (!set.Contains(new CellKey(x - 1, y))) Edge((x, y + 1), (x, y));
+        }
+        // chain the edges into loops; the outer one has the largest area
+        List<(int x, int y)>? best = null;
+        double bestArea = 0;
+        while (next.Count > 0)
+        {
+            var start = next.Keys.OrderBy(k => k.y).ThenBy(k => k.x).First();
+            var loop = new List<(int x, int y)>();
+            var at = start;
+            (int x, int y)? from = null;
+            while (next.TryGetValue(at, out var outs) && outs.Count > 0)
+            {
+                // two ways out of one corner (cells touching at a corner): keep
+                // turning right, so each loop stays simple
+                var pick = outs[0];
+                if (outs.Count > 1 && from is { } f)
+                {
+                    var (dx, dy) = (at.x - f.x, at.y - f.y);
+                    var right = (at.x - dy, at.y + dx);
+                    pick = outs.Contains(right) ? right : outs[0];
+                }
+                outs.Remove(pick);
+                if (outs.Count == 0) next.Remove(at);
+                loop.Add(at);
+                from = at;
+                at = pick;
+                if (at == start) break;
+            }
+            double area = 0;
+            for (int i = 0; i < loop.Count; i++)
+            {
+                var (ax, ay) = loop[i];
+                var (bx, by) = loop[(i + 1) % loop.Count];
+                area += ax * by - bx * ay;
+            }
+            if (Math.Abs(area) > bestArea) { bestArea = Math.Abs(area); best = loop; }
+        }
+        if (best is null || best.Count < 3) return null;
+        // corners only: drop points in the middle of a straight run
+        var ring = new List<Pt>();
+        for (int i = 0; i < best.Count; i++)
+        {
+            var p = best[(i + best.Count - 1) % best.Count];
+            var c = best[i];
+            var n = best[(i + 1) % best.Count];
+            if ((c.x - p.x) * (n.y - c.y) - (c.y - p.y) * (n.x - c.x) != 0) ring.Add(new Pt(c.x, c.y));
+        }
+        return ring.Count >= 3 ? ring : null;
+    }
+
     public static bool IsDmOnly(object item) => item switch
     {
         MapLabel l => l.DmOnly, IDoorConfig d => d.DmOnly, MapObject o => o.DmOnly, Pawn p => p.DmOnly, MapImage im => im.DmOnly, _ => false,

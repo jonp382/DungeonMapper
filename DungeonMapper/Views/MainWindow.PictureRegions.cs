@@ -9,11 +9,13 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Views;
 
-// a picture map's prepared regions (upgrade.md step 5b, user Dec 8): no list.
-// A region is opened from the map (a click with the reveal tool's region
-// shape, or the select tool on an empty spot) or changed from its right
-// click menu. Its view: name, notes (DM only), the visible / hidden badge,
-// reveal / hide, delete
+// prepared regions (upgrade.md step 5b, user Dec 8; drawn maps too since the
+// reveal overhaul step 3, Dec 17). A region is opened from the map (a click
+// with the reveal tool's region shape, or the select tool on an empty spot)
+// or changed from its right click menu. Its view: name, notes (DM only), the
+// visible / hidden badge, reveal / hide, delete. reveal and hide go through
+// the canvas (Canvas.ApplyPictureRegion): the item picker asks about the
+// items in it, like any area
 public partial class MainWindow
 {
     private void InitPictureRegions()
@@ -34,25 +36,10 @@ public partial class MainWindow
         ToolPanel.ClearItem("prepared region");
         Canvas.SelectedPictureRegionId = id;
         Canvas.Refresh();
-        var state = RegionState.Of(region, _doc.PictureReveal);
-
-        void Changed(string status)
-        {
-            CommitStep(status);
-            Canvas.Refresh();
-            RefreshToolInfo();
-            SetStatus(status);
-            if (_doc.PictureRegions.Contains(region)) ShowPictureRegionConfig(region);
-            FocusCanvas();
-        }
+        var state = _doc.RegionShownOf(region);
 
         // the visible / hidden badge: shows the whole region, or hides it
-        ToolPanel.SetBadge(state != RegionShown.Shown, () =>
-        {
-            bool show = RegionState.Of(region, _doc.PictureReveal) != RegionShown.Shown;
-            _doc.PictureReveal.Add(region.ToOp(show ? RevealMode.Reveal : RevealMode.Hide));
-            Changed($"{(show ? "revealed" : "hid")} {region.Name}");
-        });
+        ToolPanel.SetBadge(state != RegionShown.Shown, () => Canvas.ApplyPictureRegion(region, _doc.RegionShownOf(region) != RegionShown.Shown));
 
         // the name: one undo step when the edit ends (enter or focus leaving)
         string start = region.Name;
@@ -103,8 +90,8 @@ public partial class MainWindow
 
         ToolPanel.AddInfo(RegionShownText(state));
         AddActions(
-            ("reveal", false, () => { _doc.PictureReveal.Add(region.ToOp(RevealMode.Reveal)); Changed($"revealed {region.Name}"); }),
-            ("hide", false, () => { _doc.PictureReveal.Add(region.ToOp(RevealMode.Hide)); Changed($"hid {region.Name}"); }),
+            ("reveal", false, () => Canvas.ApplyPictureRegion(region, true)),
+            ("hide", false, () => Canvas.ApplyPictureRegion(region, false)),
             ("back", false, () => { Canvas.SelectedPictureRegionId = null; BackToToolView(); Canvas.Refresh(); FocusCanvas(); }),
             ("delete", true, () => DeletePictureRegion(region)));
         ToolPanel.AddHint("delete removes the outline only: what players see stays as it is.");
@@ -129,7 +116,7 @@ public partial class MainWindow
     /// the right click menu of a prepared region
     private List<Control> PictureRegionMenu(RevealRegion region)
     {
-        var state = RegionState.Of(region, _doc.PictureReveal);
+        var state = _doc.RegionShownOf(region);
         return new List<Control>
         {
             MenuLabel(region.Name),

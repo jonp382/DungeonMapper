@@ -76,7 +76,7 @@ public sealed partial class MapCanvas
                 if (LabelAt(cell) is not null || Document.ImageAt(cell) is not null || Document.ObjectAt(cell) is not null) return move;
                 // what a click opens (SelectClick)
                 if (SelectDoorAt(world) is not null || Document.Stairs.ContainsKey(cell)) return hand;
-                return Document.Backdrop is not null && PictureRegionAtWorld(world) is not null ? hand : null;
+                return PictureRegionAtWorld(world) is not null ? hand : null;
             case ToolMode.Pawn:
                 if (shift) return null;
                 if (SelectionMovable(cell)) return move;
@@ -94,6 +94,9 @@ public sealed partial class MapCanvas
                 // a click on a door opens it
                 return DoorAt(world) is not null ? hand : null;
             case ToolMode.Reveal:
+                // the region shape: a click on a region opens it (not while tracing)
+                if (Document.Backdrop is null && RevealShape == RevealShape.Region)
+                    return !PicturePolygonOpen && PictureRegionAtWorld(world) is not null ? hand : null;
                 // a click on an item flips it visible / DM only
                 return RevealItemAt(world, cell) is not null ? hand : null;
             default:

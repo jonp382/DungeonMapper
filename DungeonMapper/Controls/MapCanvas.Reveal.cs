@@ -8,14 +8,15 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Controls;
 
-public enum RevealShape { Box, Room, Circle }
+public enum RevealShape { Box, Room, Circle, Region }
 
 // the reveal tool (multiplayer, see Agent.md "Multiplayer Design" and
 // "Reveal Overhaul Design"). the DM decides what players see. the tool
 // changes areas: floor cells by box (a click is one cell), room (a click
 // fills to the walls, doors count as walls) or circle (drag out from a
-// center that snaps to the closest cell center, corner or pawn); picture
-// maps their own shapes (MapCanvas.PictureReveal). shift while pressing
+// center that snaps to the closest cell center, corner or pawn) or region
+// (click cell corners to trace a prepared region, click one to open it);
+// picture maps their own shapes (MapCanvas.PictureReveal). shift while pressing
 // flips reveal / hide. a click on an item (pawn, door, label, image,
 // object) without a drag flips that item between visible and DM only.
 // the items of an area are the window's (AreaRevealed: the item picker).
@@ -71,6 +72,7 @@ public sealed partial class MapCanvas
     private bool RevealPressed(PointerPressedEventArgs e, Point world, CellKey cell)
     {
         if (Mode != ToolMode.Reveal) return false;
+        if (Document.Backdrop is null && RevealShape == RevealShape.Region) { RegionTracePressed(e, world); return true; }
         // an item under the press: released without a drag, it flips
         _revealItemPress = RevealItemAt(world, cell);
         _revealItemCell = cell;
@@ -101,6 +103,12 @@ public sealed partial class MapCanvas
     {
         if (Mode != ToolMode.Reveal) return false;
         if (PictureRevealing) return PictureRevealMoved(e, world);
+        // a drawn map's regions: the hovered one fills, a trace follows the mouse
+        if (Document.PictureRegions.Count > 0 || RevealShape == RevealShape.Region)
+        {
+            _picHover = new Pt(world.X, world.Y);
+            InvalidateVisual();
+        }
         var cell = new CellKey((int)Math.Floor(world.X), (int)Math.Floor(world.Y));
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!_revealDragging)
@@ -147,6 +155,33 @@ public sealed partial class MapCanvas
         _revealDragging = false;
         ApplyReveal(cells, RevealShape == RevealShape.Circle ? "circle" : "area", _revealShowNow);
         return true;
+    }
+
+    /// the region shape on a drawn map: a click on a region (not tracing)
+    /// opens it; else each click adds the nearest cell corner. a click on the
+    /// first point, a double click or Enter finishes (FinishPicturePolygon)
+    private void RegionTracePressed(PointerPressedEventArgs e, Point world)
+    {
+        if (_picPoly.Count == 0 && PictureRegionAtWorld(world) is { } hit)
+        {
+            SelectedPictureRegionId = hit.Id;
+            PictureRegionRequested?.Invoke(hit);
+            InvalidateVisual();
+            return;
+        }
+        var q = new Pt(Math.Round(world.X), Math.Round(world.Y));
+        if (_picPoly.Count >= 3)
+        {
+            var first = WorldToScreen(_picPoly[0].X, _picPoly[0].Y);
+            var d = e.GetPosition(this) - first;
+            if (e.ClickCount >= 2 || q == _picPoly[0] || Math.Sqrt(d.X * d.X + d.Y * d.Y) <= 10)
+            {
+                FinishPicturePolygon();
+                return;
+            }
+        }
+        if (_picPoly.Count == 0 || q != _picPoly[^1]) _picPoly.Add(q);
+        InvalidateVisual();
     }
 
     private CellKey CellOf(PointerEventArgs e)
@@ -322,6 +357,20 @@ public sealed partial class MapCanvas
         bool show = _revealDragging ? _revealShowNow : RevealShow != _revealShiftHover;
         var tint = show ? Color.FromRgb(90, 220, 120) : Color.FromRgb(235, 80, 80);
         if (PictureRevealing && Document.Backdrop is { } rb) DrawPictureRevealPreview(ctx, rb);
+        else if (RevealShape == RevealShape.Region)
+        {
+            // a region being traced, in the region color, to the snapped corner
+            var tracePen = RegionSelectedPen;
+            Point S(Pt p) => WorldToScreen(p.X, p.Y);
+            for (int i = 1; i < _picPoly.Count; i++) ctx.DrawLine(tracePen, S(_picPoly[i - 1]), S(_picPoly[i]));
+            var corner = _picHover is { } hv ? new Pt(Math.Round(hv.X), Math.Round(hv.Y)) : (Pt?)null;
+            if (_picPoly.Count > 0)
+            {
+                if (corner is { } c) ctx.DrawLine(tracePen, S(_picPoly[^1]), S(c));
+                ctx.DrawEllipse(null, tracePen, S(_picPoly[0]), 6, 6);
+            }
+            if (corner is { } cc && HoveredPictureRegion is null) ctx.DrawEllipse(tracePen.Brush, null, S(cc), 3.5, 3.5);
+        }
         else
         {
             var cells = RevealPreviewCells();

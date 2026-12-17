@@ -479,20 +479,37 @@ public partial class MainWindow
             MenuAction("ping here", () => DoPingAt(cell)),
             MenuAction("sight from here", () => { SetTool(ToolMode.Sight); Canvas.ShowSight(cell); FocusCanvas(); }),
             new Separator(),
-            MenuAction("reveal this room to players", () =>
-            {
-                int n = _doc.SetRevealed(_doc.RevealRoomCells(cell), true);
-                MenuCommit(n == 0 ? "that room was already revealed" : $"revealed {Plural(n, "cell")}");
-            }, floor),
-            MenuAction("hide this room from players", () =>
-            {
-                int n = _doc.SetRevealed(_doc.RevealRoomCells(cell), false);
-                MenuCommit(n == 0 ? "that room was already hidden" : $"hid {Plural(n, "cell")}");
-            }, floor),
+            // like the reveal tool's room: the items in it go through the item picker
+            MenuAction("reveal this room to players", () => RoomReveal(cell, true), floor),
+            MenuAction("hide this room from players", () => RoomReveal(cell, false), floor),
+            MenuAction("make this room a region", () => RoomToRegion(cell), floor && _doc.Backdrop is null),
             new Separator(),
             MenuAction("zoom to fit", () => { Canvas.AutoFit(animate: true); FocusCanvas(); }),
             MenuAction(Canvas.PlayerPreview ? "leave player view preview" : "player view preview", () => SetPlayerPreview(!Canvas.PlayerPreview)),
         };
+    }
+
+    private void RoomReveal(CellKey cell, bool show)
+    {
+        var cells = _doc.RevealRoomCells(cell).ToList();
+        HandleAreaReveal(show, cells, () =>
+        {
+            int n = _doc.SetRevealed(cells, show);
+            return (n == 0 ? $"that room was already {(show ? "revealed" : "hidden")}" : $"{(show ? "revealed" : "hid")} {Plural(n, "cell")}", n > 0);
+        });
+    }
+
+    /// a prepared region from a room's outline (reveal overhaul step 3; drawn
+    /// maps): named like a traced one, its view opens
+    private void RoomToRegion(CellKey cell)
+    {
+        if (MapDocument.OutlineOf(_doc.RevealRoomCells(cell).ToList()) is not { } ring) return;
+        int n = 1;
+        while (_doc.PictureRegions.Any(r => r.Name == $"region {n}")) n++;
+        var reg = new RevealRegion { Name = $"region {n}", Ring = ring };
+        _doc.PictureRegions.Add(reg);
+        MenuCommit($"made {reg.Name} from the room");
+        ShowPictureRegionConfig(reg);
     }
 
     // ---------- a joined player ----------

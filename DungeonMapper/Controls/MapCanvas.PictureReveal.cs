@@ -67,9 +67,17 @@ public sealed partial class MapCanvas
     public event Action<RevealRegion>? PictureRegionRequested;
     /// the region whose view is open: drawn highlighted in every tool
     public string? SelectedPictureRegionId { get; set; }
-    /// the region under the cursor (reveal tool), filled on the map
+    /// the region under the cursor (reveal tool), filled on the map. on a
+    /// drawn map _picHover and _picPoly are in grid units (MapCanvas.Reveal)
     public RevealRegion? HoveredPictureRegion =>
-        PictureRevealing && _picHover is { } h && _picPoly.Count == 0 ? Document.PictureRegionAt(h) : null;
+        Mode == ToolMode.Reveal && _picHover is { } h && _picPoly.Count == 0 ? Document.PictureRegionAt(h) : null;
+
+    /// tracing a new region: the region shape of either map kind
+    private bool TracingRegion => Document.Backdrop is null ? RevealShape == RevealShape.Region : PictureShape == PictureRevealShape.Region;
+
+    /// a region outline point on screen: picture pixels on a picture map,
+    /// grid units on a drawn one
+    private Point RegionScreen(Pt p) => Document.Backdrop is { } b ? PicScreen(b, p) : WorldToScreen(p.X, p.Y);
 
     // the select tool: the region under the mouse when nothing else is on
     // that spot (what a click would open), drawn as a dotted ghost (user, Dec 8)
@@ -78,7 +86,7 @@ public sealed partial class MapCanvas
     private void SelectRegionHover(Point? world)
     {
         string? id = null;
-        if (world is { } w && Mode == ToolMode.Select && !ReadOnlyView && Document.Backdrop is not null
+        if (world is { } w && Mode == ToolMode.Select && !ReadOnlyView
             && PictureRegionAtWorld(w) is { } r && !SomethingElseAt(w))
             id = r.Id;
         if (id == _selectHoverRegionId) return;
@@ -97,15 +105,27 @@ public sealed partial class MapCanvas
     /// the region the select tool would open, under the mouse (tests)
     public string? SelectHoverRegionId => _selectHoverRegionId;
 
-    /// the prepared region under a world point on a picture map, or null
+    /// the prepared region under a world point, or null (either map kind)
     public RevealRegion? PictureRegionAtWorld(Point world) =>
-        Document.Backdrop is { } b ? Document.PictureRegionAt(b.ToPicture(world.X, world.Y)) : null;
+        Document.PictureRegionAt(Document.Backdrop is { } b ? b.ToPicture(world.X, world.Y) : new Pt(world.X, world.Y));
 
-    /// reveal or hide a prepared region: one undo step
+    /// reveal or hide a prepared region: one undo step (with the items in it,
+    /// the item picker). a drawn map's region reveals its floor cells
     public void ApplyPictureRegion(RevealRegion r, bool show)
     {
+        string status = $"{(show ? "revealed" : "hid")} {r.Name}";
+        if (Document.Backdrop is null)
+        {
+            var cells = Document.RegionFloorCells(r);
+            AreaChange(show, cells, () =>
+            {
+                int n = Document.SetRevealed(cells, show);
+                return (n > 0 ? status : $"{r.Name} was already {(show ? "revealed" : "hidden")}", n > 0);
+            });
+            return;
+        }
         var op = r.ToOp(show ? RevealMode.Reveal : RevealMode.Hide);
-        AreaChange(show, PictureOpCells(op), () => { Document.PictureReveal.Add(op); return ($"{(show ? "revealed" : "hid")} {r.Name}", true); });
+        AreaChange(show, PictureOpCells(op), () => { Document.PictureReveal.Add(op); return (status, true); });
     }
 
     /// the cells a picture shape covers: those whose center it holds (items
@@ -272,7 +292,7 @@ public sealed partial class MapCanvas
         if (_picPoly.Count < 3) { Status("a polygon needs at least 3 points", StatusKind.Warning); return; }
         var ring = _picPoly.ToList();
         _picPoly.Clear();
-        if (PictureShape == PictureRevealShape.Region)
+        if (TracingRegion)
         {
             int n = 1;
             while (Document.PictureRegions.Any(r => r.Name == $"region {n}")) n++;
@@ -376,8 +396,8 @@ public sealed partial class MapCanvas
     /// target), the hovered one filled; in any tool the open one stands out
     private void DrawPictureRegions(DrawingContext ctx)
     {
-        if (Document.Backdrop is not { } b || Document.PictureRegions.Count == 0) return;
-        bool all = PictureRevealing;
+        if (Document.PictureRegions.Count == 0) return;
+        bool all = Mode == ToolMode.Reveal;
         var hover = HoveredPictureRegion;
         foreach (var r in Document.PictureRegions)
         {
@@ -387,8 +407,8 @@ public sealed partial class MapCanvas
             var geo = new StreamGeometry();
             using (var g = geo.Open())
             {
-                g.BeginFigure(PicScreen(b, r.Ring[0]), true);
-                foreach (var p in r.Ring.Skip(1)) g.LineTo(PicScreen(b, p));
+                g.BeginFigure(RegionScreen(r.Ring[0]), true);
+                foreach (var p in r.Ring.Skip(1)) g.LineTo(RegionScreen(p));
                 g.EndFigure(true);
             }
             ctx.DrawGeometry(ReferenceEquals(r, hover) ? RegionHoverFill : null, selected ? RegionSelectedPen : ghost ? RegionGhostPen : RegionPen, geo);
@@ -396,7 +416,7 @@ public sealed partial class MapCanvas
             var t = new FormattedText(r.Name, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 Typeface.Default, 12, Brushes.White);
             var bx = r.Bounds;
-            var c = PicScreen(b, new Pt(bx.X + bx.W / 2, bx.Y + bx.H / 2));
+            var c = RegionScreen(new Pt(bx.X + bx.W / 2, bx.Y + bx.H / 2));
             var back = new Rect(c.X - t.Width / 2 - 4, c.Y - t.Height / 2 - 1, t.Width + 8, t.Height + 2);
             ctx.DrawRectangle(RegionNameBack, null, back, 3, 3);
             ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2));

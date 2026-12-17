@@ -82,14 +82,16 @@ public partial class MainWindow
         }
         else
         {
-            ToolPanel.AddChips(new[] { "box", "room", "circle" }, Canvas.RevealShape.ToString().ToLowerInvariant(),
+            ToolPanel.AddChips(new[] { "box", "room", "circle", "region" }, Canvas.RevealShape.ToString().ToLowerInvariant(),
                 v =>
                 {
-                    Canvas.RevealShape = v switch { "room" => RevealShape.Room, "circle" => RevealShape.Circle, _ => RevealShape.Box };
-                    Canvas.ResetReveal(); Canvas.Refresh(); FocusCanvas();
+                    Canvas.RevealShape = v switch { "room" => RevealShape.Room, "circle" => RevealShape.Circle, "region" => RevealShape.Region, _ => RevealShape.Box };
+                    Canvas.ResetReveal(); BuildRevealPanel(); Canvas.Refresh(); FocusCanvas();
                 },
                 "shape");
-            ToolPanel.AddHint("click an item to make it visible or DM only.");
+            if (Canvas.RevealShape == RevealShape.Region)
+                ToolPanel.AddHint("click cell corners to trace a new region, click the first one or press enter to finish. click a region to open it. right-click a room for \"make this room a region\".");
+            else ToolPanel.AddHint("click an item to make it visible or DM only.");
             _toolInfo = ToolPanel.AddInfo("");
             ToolPanel.AddButton("reveal whole map", () => { int n = Canvas.RevealAll(true); SetStatus($"revealed {Plural(n, "cell")}"); FocusCanvas(); });
             ToolPanel.AddButton("hide whole map", () => { int n = Canvas.RevealAll(false); SetStatus($"hid {Plural(n, "cell")}"); FocusCanvas(); });
@@ -115,6 +117,8 @@ public partial class MainWindow
             foreach (var i in picked) if (MapDocument.IsDmOnly(i) == show) { MapDocument.SetDmOnly(i, !show); n++; }
             if (!changed && n == 0) { SetStatus(status, StatusKind.Warning); return; }
             MenuCommit(n == 0 ? status : changed ? $"{status}, {Plural(n, "item")} {(show ? "revealed" : "hidden")}" : $"{Plural(n, "item")} {(show ? "revealed to players" : "hidden from players")}");
+            // an open view (a region's badge and counts) shows the change
+            if (ToolPanel.ItemView) ReopenConfigView();
         }
         if (items.Count == 0 || mode == AppSettings.RevealItemsNever) { Apply([]); return; }
         if (mode == AppSettings.RevealItemsAlways) { Apply(items); return; }
