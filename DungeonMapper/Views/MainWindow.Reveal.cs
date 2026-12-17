@@ -8,8 +8,8 @@ using DungeonMapper.Models;
 namespace DungeonMapper.Views;
 
 // reveal tool side panel (multiplayer): reveal or hide, the shape, counts and
-// whole map buttons. the tool changes areas; a click flips one item, and the
-// items of a revealed or hidden area go through the item picker
+// the manage reveal button (the whole map buttons are in that dialog). the
+// tool changes areas; a click flips one item, and the items of a revealed or hidden area go through the item picker
 // (HandleAreaReveal, the "items with an area reveal" setting). the canvas
 // half is Controls/MapCanvas.Reveal.cs.
 public partial class MainWindow
@@ -77,8 +77,6 @@ public partial class MainWindow
                 });
             ToolPanel.AddHint("click an item to make it visible or DM only.");
             _toolInfo = ToolPanel.AddInfo("");
-            AddConfirmButton("reveal whole map", "Reveal the whole picture to players?", "reveal", () => Canvas.PictureWholeMap(true));
-            AddConfirmButton("hide whole map", "Hide the whole picture from players?", "hide", () => Canvas.PictureWholeMap(false));
         }
         else
         {
@@ -93,9 +91,9 @@ public partial class MainWindow
                 ToolPanel.AddHint("click cell corners to trace a new region, click the first one or press enter to finish. click a region to open it. right-click a room for \"make this room a region\".");
             else ToolPanel.AddHint("click an item to make it visible or DM only.");
             _toolInfo = ToolPanel.AddInfo("");
-            ToolPanel.AddButton("reveal whole map", () => { int n = Canvas.RevealAll(true); SetStatus($"revealed {Plural(n, "cell")}"); FocusCanvas(); });
-            ToolPanel.AddButton("hide whole map", () => { int n = Canvas.RevealAll(false); SetStatus($"hid {Plural(n, "cell")}"); FocusCanvas(); });
         }
+        // the whole map buttons live in the manage reveal dialog (step 4)
+        ToolPanel.AddButton("manage reveal...", () => { CloseModals(); ShowRevealManagement(); });
         ToolPanel.AddButton("preview player view", () => SetPlayerPreview(true));
         RefreshToolInfo();
     }
@@ -124,18 +122,6 @@ public partial class MainWindow
         if (mode == AppSettings.RevealItemsAlways) { Apply(items); return; }
         ShowRevealItems(show, items, show ? "in the area to reveal" : "in the area to hide", picked => Apply(picked),
             () => SetStatus($"{(show ? "reveal" : "hide")} cancelled", StatusKind.Warning));
-    }
-
-    // a panel button that asks yes or no first (whole map reveal / hide on picture maps)
-    private void AddConfirmButton(string label, string question, string yes, System.Action onYes)
-    {
-        var b = Ui.Btn(label);
-        b.Click += (_, _) =>
-        {
-            ToolPanel.ButtonHook?.Invoke();
-            Ui.ConfirmFlyout(b, question, () => { onYes(); FocusCanvas(); }, yes);
-        };
-        ToolPanel.AddButtonRaw(b);
     }
 
     /// the reveal panel's info box: revealed floor (or picture cells) and DM-only counts

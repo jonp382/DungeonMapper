@@ -88,6 +88,7 @@
                             <MenuItem x:Name="MenuMaps" Header="_Maps..." />
                             <MenuItem x:Name="MenuPawns" Header="_Pawns..." />
                             <MenuItem x:Name="MenuObjects" Header="_Objects..." />
+                            <MenuItem x:Name="MenuReveal" Header="_Reveal..." />
                             <MenuItem x:Name="MenuDoorPresets" Header="_Door presets..." />
                             <MenuItem x:Name="MenuHotkeys" Header="_Hotkeys..." />
                         </MenuItem>

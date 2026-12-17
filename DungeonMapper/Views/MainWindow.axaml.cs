@@ -241,6 +241,7 @@ public partial class MainWindow : Window
         MenuSettings.Click += (_, _) => { CloseModals(); ShowSettings(); };
         MenuPawns.Click += (_, _) => { CloseModals(); ShowPawnManagement(); };
         MenuObjects.Click += (_, _) => { CloseModals(); ShowObjectManagement(); };
+        MenuReveal.Click += (_, _) => { CloseModals(); ShowRevealManagement(); };
         MenuDoorPresets.Click += (_, _) => { CloseModals(); ShowDoorPresets(); };
         MenuHotkeys.Click += (_, _) => { CloseModals(); ShowHotkeys(); };
 
@@ -384,6 +385,7 @@ public partial class MainWindow : Window
             if (ModalOverlay.IsVisible && _modalKind is "close-doors" or "add-status" or "delete-region" or "door-region" or "reveal-items" or "about" or "updates") { CloseModals(); FocusCanvas(); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind is "host" or "join") { CloseModals(); FocusCanvas(); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind == "objects") { CloseManage(); e.Handled = true; return; }
+            if (ModalOverlay.IsVisible && _modalKind == "reveal-manage") { CloseRevealManage(); e.Handled = true; return; }
             if (DoorPresetsOverlay.IsVisible) { CloseDoorPresets(); e.Handled = true; return; }
             if (ModalOverlay.IsVisible && _modalKind == "preset-import" && _presetImportBack is { } back) { back(); e.Handled = true; return; }
             if (SettingsOverlay.IsVisible && !string.IsNullOrEmpty(SettingsSearch.Text)) { SettingsSearch.Text = ""; e.Handled = true; return; }

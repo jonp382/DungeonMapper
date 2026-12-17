@@ -156,6 +156,74 @@ public sealed partial class MapDocument
         return list;
     }
 
+    /// every item with a DM only flag (the manage reveal dialog, whole map
+    /// reveal): pawns, objects, doors of all three kinds, labels, images
+    public List<object> RevealableItems()
+    {
+        var list = new List<object>();
+        list.AddRange(Pawns.Values);
+        list.AddRange(Objects);
+        list.AddRange(Doors.Values);
+        list.AddRange(VertexDoors.Values);
+        foreach (var doors in AngledDoors.Values) list.AddRange(doors);
+        list.AddRange(Labels);
+        list.AddRange(Images);
+        return list;
+    }
+
+    /// the cells players see (revealed floor; on a picture map the cells whose
+    /// center is revealed), as PlayerView counts them for the items on them
+    public HashSet<CellKey> PlayerShownCells()
+    {
+        var shown = new HashSet<CellKey>(Revealed.Where(IsFloorCell));
+        if (Backdrop is { } b) shown.UnionWith(PlayerView.PictureShownCells(this, b));
+        return shown;
+    }
+
+    /// whether the area under an item lets players see it (its flag aside),
+    /// by PlayerView's rules: images and player-made labels need no area
+    public bool AreaShows(object item, IReadOnlySet<CellKey> shown)
+    {
+        bool Covers(int x, int y, int w, int h)
+        {
+            for (int yy = y; yy < y + h; yy++)
+                for (int xx = x; xx < x + w; xx++)
+                    if (shown.Contains(new CellKey(xx, yy))) return true;
+            return false;
+        }
+        bool Around(double x, double y)
+        {
+            int fx = (int)Math.Floor(x), fy = (int)Math.Floor(y);
+            for (int dy = -1; dy <= 0; dy++)
+                for (int dx = -1; dx <= 0; dx++)
+                {
+                    int cx = fx + dx, cy = fy + dy;
+                    if (x >= cx && x <= cx + 1 && y >= cy && y <= cy + 1 && shown.Contains(new CellKey(cx, cy))) return true;
+                }
+            return false;
+        }
+        switch (item)
+        {
+            case Pawn p: return shown.Contains(p.Cell);
+            case MapObject o: return Covers(o.X, o.Y, o.W, o.H);
+            case MapLabel l: return l.CreatedBy is not null || Covers(l.Cell.X, l.Cell.Y, l.W, l.H);
+            case MapImage: return true;
+            case Door d:
+                foreach (var (e, dd) in Doors)
+                    if (ReferenceEquals(dd, d)) return shown.Contains(e.Cell) || shown.Contains(e.NeighborCell());
+                return false;
+            case VertexDoor vd:
+                foreach (var (k, dd) in VertexDoors)
+                    if (ReferenceEquals(dd, vd)) return VertexStraddles(k).Any(e => shown.Contains(e.Cell) || shown.Contains(e.NeighborCell()));
+                return false;
+            case AngledDoor ad:
+                foreach (var (w, doors) in AngledDoors)
+                    if (doors.Contains(ad)) { var (x, y) = AngledDoorPoint(w, ad); return Around(x, y); }
+                return false;
+        }
+        return false;
+    }
+
     // ---- prepared regions on both map kinds (reveal overhaul step 3) ----
     // a region's outline is in picture pixels on a picture map and in grid
     // points (cell corners) on a drawn map; a map never changes kind

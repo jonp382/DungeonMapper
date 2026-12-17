@@ -4406,6 +4406,97 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         Check(AppSettings.ParseImport("{\"reveal_items_with_area\": \"sometimes\"}")!.RevealItemsWithArea == AppSettings.RevealItemsAsk
             && AppSettings.ParseImport("{\"reveal_items_with_area\": \"never\"}")!.RevealItemsWithArea == AppSettings.RevealItemsNever,
             "area items: the setting is saved and an unknown value reads as ask");
+
+        // the manage reveal dialog (reveal overhaul step 4)
+        step = "manage reveal";
+        Call("CloseModals");
+        var mdoc = canvas.Document;
+        mdoc.SetRevealed(mdoc.FloorCells(), false);
+        foreach (var i in mdoc.RevealableItems()) MapDocument.SetDmOnly(i, true);
+        mdoc.PictureRegions.Add(new RevealRegion { Name = "hall", Ring = MapDocument.OutlineOf(mdoc.RevealRoomCells(new CellKey(0, 0)).ToList())! });
+        Call("CommitStep", "manage start", null);
+        Call("ShowRevealManagement");
+        overlay.UpdateLayout();
+        List<Avalonia.Controls.Border> Rows() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.Border>()
+            .Where(b => b.Tag is not null and not string).ToList();
+        Avalonia.Controls.Border RowOf(object thing) => Rows().First(b => ReferenceEquals(b.Tag, thing));
+        void Eye(object thing)
+        {
+            overlay.UpdateLayout();
+            Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(RowOf(thing)).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == "eye")
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        }
+        void Pick(object thing, Avalonia.Input.KeyModifiers mods)
+        {
+            overlay.UpdateLayout();
+            var rowsNow = t.GetMethod("ShownRevealRows", flags)!.Invoke(w, null)!;
+            t.GetMethod("SelectRevealRow", flags)!.Invoke(w, new object[] { thing, mods, rowsNow });
+        }
+        var things = Rows().Select(b => b.Tag!).ToList();
+        Check((string?)t.GetField("_modalKind", flags)!.GetValue(w) == "reveal-manage" && things.Count == 4
+            && things[0] is RevealRegion && things.Contains(P()) && things.Contains(L()) && things.Contains(D()),
+            $"manage reveal: lists the region, the pawn, the door and the label, regions first ({things.Count} rows)");
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(RowOf(P())).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "DM only"),
+            "manage reveal: a hidden item reads DM only");
+        Eye(P());
+        Check(!P().DmOnly && !mdoc.Revealed.Contains(new CellKey(1, 1)), "manage reveal: the eye makes an item visible, the floor stays");
+        overlay.UpdateLayout();
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(RowOf(P())).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "visible · area hidden"),
+            "manage reveal: a visible item on hidden floor says so");
+        // filters: revealed lists what players see, hidden the rest
+        t.GetField("_revealManageShow", flags)!.SetValue(w, "revealed");
+        Call("RefreshRevealManage");
+        overlay.UpdateLayout();
+        Check(Rows().Count == 0, "manage reveal: revealed lists nothing while the floor is hidden");
+        t.GetField("_revealManageShow", flags)!.SetValue(w, "hidden");
+        t.GetField("_revealManageKind", flags)!.SetValue(w, "doors");
+        Call("RefreshRevealManage");
+        overlay.UpdateLayout();
+        Check(Rows().Count == 1 && ReferenceEquals(Rows()[0].Tag, D()), "manage reveal: the kind chips leave one kind");
+        t.GetField("_revealManageShow", flags)!.SetValue(w, "all");
+        t.GetField("_revealManageKind", flags)!.SetValue(w, "all");
+        t.GetField("_revealManageSearch", flags)!.SetValue(w, "hal");
+        Call("RefreshRevealManage");
+        overlay.UpdateLayout();
+        Check(Rows().Count == 1 && Rows()[0].Tag is RevealRegion, "manage reveal: search by name");
+        t.GetField("_revealManageSearch", flags)!.SetValue(w, "");
+        Call("RefreshRevealManage");
+        // the region's eye reveals its floor, not its items
+        var hall = mdoc.PictureRegions[0];
+        Eye(hall);
+        Check(mdoc.Revealed.Contains(new CellKey(1, 1)) && L().DmOnly, "manage reveal: a region's eye reveals its area, its items stay");
+        overlay.UpdateLayout();
+        Check(Rows().Count(b => b.Classes.Contains("faded")) == 2, "manage reveal: the rows players do not see are faded");
+        // multi select: ctrl adds, shift picks a range; the eye flips them all
+        Pick(D(), Avalonia.Input.KeyModifiers.None);
+        Pick(L(), Avalonia.Input.KeyModifiers.Control);
+        var sel = (System.Collections.IEnumerable)t.GetField("_revealManageSel", flags)!.GetValue(w)!;
+        Check(sel.Cast<object>().Count() == 2, "manage reveal: ctrl+click adds a row");
+        Eye(L());
+        Check(!L().DmOnly && !D().DmOnly, "manage reveal: the eye on a selected row flips every selected row");
+        Call("DoUndo");
+        Check(canvas.Document.Labels[0].DmOnly && canvas.Document.Doors[dKey].DmOnly, "manage reveal: and that is one undo step");
+        overlay.UpdateLayout();
+        Check(overlay.IsVisible && Rows().Count == 4, "manage reveal: the list follows an undo");
+        var region0 = canvas.Document.PictureRegions[0];
+        Pick(region0, Avalonia.Input.KeyModifiers.None);
+        Pick(canvas.Document.Labels[0], Avalonia.Input.KeyModifiers.Shift);
+        sel = (System.Collections.IEnumerable)t.GetField("_revealManageSel", flags)!.GetValue(w)!;
+        Check(sel.Cast<object>().Count() == 4, "manage reveal: shift+click picks the range between");
+        // the whole map: map only, items only, both
+        mdoc = canvas.Document;
+        Call("WholeMapReveal", false, "map");
+        Check(mdoc.Revealed.Count == 0 && !mdoc.Pawns[new CellKey(1, 1)].DmOnly, "manage reveal: hide whole map, map only, leaves the items");
+        Call("WholeMapReveal", true, "items");
+        Check(mdoc.Revealed.Count == 0 && mdoc.RevealableItems().All(i => !MapDocument.IsDmOnly(i)), "manage reveal: items only reveals every item, not the floor");
+        Call("WholeMapReveal", false, "both");
+        Check(mdoc.Revealed.Count == 0 && mdoc.RevealableItems().All(MapDocument.IsDmOnly), "manage reveal: map and items hides both");
+        Call("WholeMapReveal", true, "both");
+        Check(mdoc.Revealed.Count == 16 && mdoc.RevealableItems().All(i => !MapDocument.IsDmOnly(i)), "manage reveal: map and items reveals both");
+        Call("DoUndo");
+        Check(canvas.Document.Revealed.Count == 0 && canvas.Document.RevealableItems().All(MapDocument.IsDmOnly), "manage reveal: a whole map change is one undo step");
+        Call("CloseRevealManage");
+        Check(!overlay.IsVisible, "manage reveal: closes");
     }
     catch (Exception ex)
     {

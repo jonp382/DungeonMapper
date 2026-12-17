@@ -196,6 +196,7 @@ public partial class MainWindow
         RefreshMeasureInfo(); // kept measurements and caught pawns follow the map
         RefreshGridPanel(); // undo, map switch and load change the numbers
         RefreshRevealPanel();
+        RefreshRevealManage(); // the manage reveal list follows every change
         RefreshToolVisibility(); // a picture map may leave tools out
         if (_toolInfo?.Parent is not Border box || !ToolPanel.Target.Children.Contains(box)) return;
         _toolInfo.Text = ToolInfoText(Canvas.Mode, _doc, Canvas.DefaultDoorType);
