@@ -42,7 +42,7 @@ public sealed partial class MapCanvas
     public event Action? BrushChanged;
 
     /// a picture map with the reveal tool changing the picture (not items)
-    private bool PictureRevealing => Mode == ToolMode.Reveal && RevealTarget == RevealTarget.Cells && Document.Backdrop is not null;
+    private bool PictureRevealing => Mode == ToolMode.Reveal && Document.Backdrop is not null;
 
     private Pt? _picFrom;
     private Point _picFromScreen;
@@ -104,11 +104,26 @@ public sealed partial class MapCanvas
     /// reveal or hide a prepared region: one undo step
     public void ApplyPictureRegion(RevealRegion r, bool show)
     {
-        Document.PictureReveal.Add(r.ToOp(show ? RevealMode.Reveal : RevealMode.Hide));
-        Status($"{(show ? "revealed" : "hid")} {r.Name}");
-        Commit();
-        RevealChanged?.Invoke();
-        InvalidateVisual();
+        var op = r.ToOp(show ? RevealMode.Reveal : RevealMode.Hide);
+        AreaChange(show, PictureOpCells(op), () => { Document.PictureReveal.Add(op); return ($"{(show ? "revealed" : "hid")} {r.Name}", true); });
+    }
+
+    /// the cells a picture shape covers: those whose center it holds (items
+    /// show where their cell's center is revealed, PlayerView)
+    public List<CellKey> PictureOpCells(RevealOp op)
+    {
+        var list = new List<CellKey>();
+        if (Document.Backdrop is not { } b) return list;
+        var (wx, wy, ww, wh) = b.WorldRect;
+        for (int y = (int)Math.Floor(wy); y < (int)Math.Ceiling(wy + wh); y++)
+            for (int x = (int)Math.Floor(wx); x < (int)Math.Ceiling(wx + ww); x++)
+            {
+                var c = new CellKey(x, y);
+                var p = b.CellCenter(c);
+                if (p.X < 0 || p.Y < 0 || p.X > b.Width || p.Y > b.Height) continue;
+                if (op.Contains(p)) list.Add(c);
+            }
+        return list;
     }
 
     public void StepBrush(int dir)
@@ -284,10 +299,8 @@ public sealed partial class MapCanvas
     private void AddRevealOp(RevealOp op, string what)
     {
         if (op.IsEmpty) return;
-        Document.PictureReveal.Add(op);
-        Status($"{(op.Mode == RevealMode.Reveal ? "revealed" : "hid")} a {what}");
-        Commit();
-        RevealChanged?.Invoke();
+        bool show = op.Mode == RevealMode.Reveal;
+        AreaChange(show, PictureOpCells(op), () => { Document.PictureReveal.Add(op); return ($"{(show ? "revealed" : "hid")} a {what}", true); });
     }
 
     /// reveal / hide the whole picture (the panel asks yes or no first)

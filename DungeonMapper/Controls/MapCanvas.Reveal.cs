@@ -8,30 +8,41 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Controls;
 
-public enum RevealTarget { Cells, Items }
 public enum RevealShape { Box, Room, Circle }
 
-// the reveal tool (multiplayer, see Agent.md "Multiplayer Design"). the DM
-// decides what players see:
-//  - cells: show or hide floor cells by box (a click is one cell), room (a
-//    click fills to the walls, doors count as walls) or circle (drag out from
-//    a center that snaps to the closest cell center, corner or pawn)
-//  - items: a box marks labels, doors, objects and pawns (filtered by kind)
-//    DM-only or visible
+// the reveal tool (multiplayer, see Agent.md "Multiplayer Design" and
+// "Reveal Overhaul Design"). the DM decides what players see. the tool
+// changes areas: floor cells by box (a click is one cell), room (a click
+// fills to the walls, doors count as walls) or circle (drag out from a
+// center that snaps to the closest cell center, corner or pawn); picture
+// maps their own shapes (MapCanvas.PictureReveal). shift while pressing
+// flips reveal / hide. a click on an item (pawn, door, label, image,
+// object) without a drag flips that item between visible and DM only.
+// the items of an area are the window's (AreaRevealed: the item picker).
 // every change is one undo step. while the tool is selected, unrevealed floor
 // is dimmed (dim color and darkness) and DM-only items get a dashed outline.
 public sealed partial class MapCanvas
 {
-    public RevealTarget RevealTarget { get; set; } = RevealTarget.Cells;
     public RevealShape RevealShape { get; set; } = RevealShape.Box;
     /// true shows (reveal / visible), false hides (unreveal / DM-only)
     public bool RevealShow { get; set; } = true;
-    public RevealItems RevealKinds { get; set; } = RevealItems.All;
 
     /// a reveal or visibility change landed (panel counts)
     public event Action? RevealChanged;
 
+    /// an area is to be revealed (true) or hidden: the cells its shape covers
+    /// and the change itself, not made yet (it returns the status line and
+    /// whether anything changed). the window asks about the items there and
+    /// makes the change with them, or not at all when the ask is cancelled
+    /// (user: one action, nothing before the confirm). unset, the canvas
+    /// makes the change and commits it itself
+    public Action<bool, IReadOnlyCollection<CellKey>, Func<(string status, bool changed)>>? AreaRevealed { get; set; }
+
     private bool _revealDragging;
+    private bool _revealShowNow = true;        // this drag's action (shift flips the panel's)
+    private bool _revealShiftHover;            // shift held while hovering (the room preview's tint)
+    private object? _revealItemPress;          // the item under the press: a click flips it
+    private CellKey _revealItemCell;
     private CellKey _revealStart, _revealEnd;
     private Point _revealCenter;
     private int _revealRadius;
@@ -42,10 +53,11 @@ public sealed partial class MapCanvas
     /// the cells the current drag (or hover, for room) would change
     public List<CellKey> RevealPreviewCells()
     {
-        if (RevealTarget != RevealTarget.Cells) return new();
         if (RevealShape == RevealShape.Room)
             return _revealHover is CellKey h ? Document.RevealRoomCells(h).ToList() : new();
         if (!_revealDragging) return new();
+        // a press on an item shows nothing until it drags (a click flips the item)
+        if (_revealItemPress is not null && (RevealShape == RevealShape.Circle ? _revealRadius == 0 : _revealEnd == _revealStart)) return new();
         if (RevealShape == RevealShape.Circle) return CellsInRadius(_revealCenter, _revealRadius);
         var (x0, y0, x1, y1) = NormRect(_revealStart, _revealEnd);
         var list = new List<CellKey>();
@@ -59,10 +71,21 @@ public sealed partial class MapCanvas
     private bool RevealPressed(PointerPressedEventArgs e, Point world, CellKey cell)
     {
         if (Mode != ToolMode.Reveal) return false;
-        if (PictureRevealPressed(e, world)) return true;
-        if (RevealTarget == RevealTarget.Cells && RevealShape == RevealShape.Room)
+        // an item under the press: released without a drag, it flips
+        _revealItemPress = RevealItemAt(world, cell);
+        _revealItemCell = cell;
+        // on a picture map or with the room shape a press on an item only
+        // waits for its release (RevealReleased)
+        if (_revealItemPress is not null && (PictureRevealing || RevealShape == RevealShape.Room))
         {
-            ApplyReveal(Document.RevealRoomCells(cell), "room");
+            e.Pointer.Capture(this);
+            return true;
+        }
+        if (PictureRevealPressed(e, world)) return true;
+        _revealShowNow = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? !RevealShow : RevealShow;
+        if (RevealShape == RevealShape.Room)
+        {
+            ApplyReveal(Document.RevealRoomCells(cell), "room", _revealShowNow);
             return true;
         }
         _revealDragging = true;
@@ -79,12 +102,14 @@ public sealed partial class MapCanvas
         if (Mode != ToolMode.Reveal) return false;
         if (PictureRevealing) return PictureRevealMoved(e, world);
         var cell = new CellKey((int)Math.Floor(world.X), (int)Math.Floor(world.Y));
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!_revealDragging)
         {
             // room mode previews the room under the cursor
-            if (RevealTarget == RevealTarget.Cells && RevealShape == RevealShape.Room && _revealHover != cell)
+            if (RevealShape == RevealShape.Room && (_revealHover != cell || _revealShiftHover != shift))
             {
                 _revealHover = cell;
+                _revealShiftHover = shift;
                 InvalidateVisual();
             }
             return false; // let hover handling elsewhere run
@@ -97,35 +122,95 @@ public sealed partial class MapCanvas
 
     private bool RevealReleased(PointerReleasedEventArgs e)
     {
-        if (PictureRevealReleased(e)) return true;
-        if (Mode != ToolMode.Reveal || !_revealDragging) return false;
-        e.Pointer.Capture(null);
-        if (RevealTarget == RevealTarget.Items)
+        if (Mode != ToolMode.Reveal) return false;
+        if (_revealItemPress is { } item && !_revealDragging)
         {
-            var (x0, y0, x1, y1) = NormRect(_revealStart, _revealEnd);
+            // room shape: the press waited for the release
+            _revealItemPress = null;
+            e.Pointer.Capture(null);
+            if (CellOf(e) == _revealItemCell) FlipRevealItem(item);
+            return true;
+        }
+        if (PictureRevealReleased(e)) return true;
+        if (!_revealDragging) return false;
+        e.Pointer.Capture(null);
+        var clicked = _revealItemPress;
+        _revealItemPress = null;
+        // a click on an item (no box drawn, no circle pulled out) flips it
+        if (clicked is not null && (RevealShape == RevealShape.Circle ? _revealRadius == 0 : _revealEnd == _revealStart))
+        {
             _revealDragging = false;
-            int n = Document.SetDmOnly(x0, y0, x1, y1, RevealKinds, !RevealShow);
-            if (n > 0) Commit();
-            Status(n == 0
-                ? "no items changed in that area"
-                : $"{n} {(n == 1 ? "item" : "items")} now {(RevealShow ? "visible to players" : "DM only")}", n == 0 ? StatusKind.Warning : StatusKind.Info);
-            RevealChanged?.Invoke();
-            InvalidateVisual();
+            FlipRevealItem(clicked);
             return true;
         }
         var cells = RevealPreviewCells();
         _revealDragging = false;
-        ApplyReveal(cells, RevealShape == RevealShape.Circle ? "circle" : "area");
+        ApplyReveal(cells, RevealShape == RevealShape.Circle ? "circle" : "area", _revealShowNow);
         return true;
     }
 
-    private void ApplyReveal(IEnumerable<CellKey> cells, string what)
+    private CellKey CellOf(PointerEventArgs e)
     {
-        int n = Document.SetRevealed(cells, RevealShow);
-        if (n > 0) Commit();
-        Status(n == 0
-            ? $"nothing to {(RevealShow ? "reveal" : "hide")} in that {what}"
-            : $"{(RevealShow ? "revealed" : "hid")} {n} {(n == 1 ? "cell" : "cells")}", n == 0 ? StatusKind.Warning : StatusKind.Info);
+        var w = ScreenToWorld(e.GetPosition(this));
+        return new CellKey((int)Math.Floor(w.X), (int)Math.Floor(w.Y));
+    }
+
+    /// what a reveal tool click flips: a door near the point, else the pawn,
+    /// image, label or object on the cell (the topmost drawn first)
+    private object? RevealItemAt(Point world, CellKey cell)
+    {
+        if (DoorAt(world) is { } d) return d;
+        if (Document.Pawns.TryGetValue(cell, out var p)) return p;
+        if (Document.ImageAt(cell) is { } im) return im;
+        if (LabelAt(cell) is { } l) return l;
+        if (Document.ObjectAt(cell) is { } o) return o;
+        return null;
+    }
+
+    /// what a status line calls an item
+    private string RevealItemWord(object item) => item switch
+    {
+        Pawn p => Library.Find(p.TemplateId)?.Name is { Length: > 0 } n ? n : "pawn",
+        IDoorConfig => "door",
+        MapLabel => "label",
+        MapImage => "image",
+        MapObject o => o.DisplayName(ObjectTypes) is { Length: > 0 } n ? n : "object",
+        _ => "item",
+    };
+
+    private void FlipRevealItem(object item)
+    {
+        bool dmOnly = !MapDocument.IsDmOnly(item);
+        MapDocument.SetDmOnly(item, dmOnly);
+        Status($"{RevealItemWord(item)} now {(dmOnly ? "DM only" : "visible to players")}");
+        Commit();
+        RevealChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    private void ApplyReveal(IEnumerable<CellKey> cells, string what, bool show)
+    {
+        var shape = cells as IReadOnlyCollection<CellKey> ?? cells.ToList();
+        AreaChange(show, shape, () =>
+        {
+            int n = Document.SetRevealed(shape, show);
+            return (n == 0
+                ? $"nothing to {(show ? "reveal" : "hide")} in that {what}"
+                : $"{(show ? "revealed" : "hid")} {n} {(n == 1 ? "cell" : "cells")}", n > 0);
+        });
+    }
+
+    /// an area change to make: the window takes it from here (the items
+    /// there, then the change), or the canvas makes and commits it
+    private void AreaChange(bool show, IReadOnlyCollection<CellKey> cells, Func<(string status, bool changed)> change)
+    {
+        if (AreaRevealed is { } handler && _remote is null && _preview is null) handler(show, cells, change);
+        else
+        {
+            var (status, changed) = change();
+            if (changed) Commit();
+            Status(status, changed ? StatusKind.Info : StatusKind.Warning);
+        }
         RevealChanged?.Invoke();
         InvalidateVisual();
     }
@@ -141,23 +226,12 @@ public sealed partial class MapCanvas
         return n;
     }
 
-    /// whole map: marks every item of the chosen kinds DM-only or visible
-    public int SetAllDmOnly(bool dmOnly)
-    {
-        int n = 0;
-        foreach (var item in Document.AllItems(RevealKinds))
-            if (MapDocument.IsDmOnly(item) != dmOnly) { MapDocument.SetDmOnly(item, dmOnly); n++; }
-        if (n > 0) Commit();
-        RevealChanged?.Invoke();
-        InvalidateVisual();
-        return n;
-    }
-
     /// a tool switch drops a drag in progress
     public void ResetReveal()
     {
         _revealDragging = false;
         _revealHover = null;
+        _revealItemPress = null;
         CancelPictureReveal();
         _picHover = null;
     }
@@ -245,9 +319,10 @@ public sealed partial class MapCanvas
                 if (d.DmOnly) { var (px, py) = MapDocument.AngledDoorPoint(w, d); Dot(px, py); }
 
         // what the drag (or room hover) will change: green shows, red hides
-        var tint = RevealShow ? Color.FromRgb(90, 220, 120) : Color.FromRgb(235, 80, 80);
+        bool show = _revealDragging ? _revealShowNow : RevealShow != _revealShiftHover;
+        var tint = show ? Color.FromRgb(90, 220, 120) : Color.FromRgb(235, 80, 80);
         if (PictureRevealing && Document.Backdrop is { } rb) DrawPictureRevealPreview(ctx, rb);
-        else if (RevealTarget == RevealTarget.Cells)
+        else
         {
             var cells = RevealPreviewCells();
             if (cells.Count > 0)
@@ -257,14 +332,6 @@ public sealed partial class MapCanvas
                 var ctr = WorldToScreen(_revealCenter.X, _revealCenter.Y);
                 ctx.DrawEllipse(null, new Pen(new SolidColorBrush(tint), 1.5), ctr, _revealRadius * _scale, _revealRadius * _scale);
             }
-        }
-        else if (_revealDragging)
-        {
-            var (x0, y0, x1, y1) = NormRect(_revealStart, _revealEnd);
-            var a = WorldToScreen(x0, y0);
-            var b = WorldToScreen(x1 + 1, y1 + 1);
-            ctx.DrawRectangle(new SolidColorBrush(tint, 0.15), new Pen(new SolidColorBrush(tint), 1.5, new DashStyle(new double[] { 4, 3 }, 0)),
-                new Rect(a, b));
         }
     }
 

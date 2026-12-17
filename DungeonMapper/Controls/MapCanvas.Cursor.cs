@@ -93,6 +93,9 @@ public sealed partial class MapCanvas
             case ToolMode.Door:
                 // a click on a door opens it
                 return DoorAt(world) is not null ? hand : null;
+            case ToolMode.Reveal:
+                // a click on an item flips it visible / DM only
+                return RevealItemAt(world, cell) is not null ? hand : null;
             default:
                 return null;
         }

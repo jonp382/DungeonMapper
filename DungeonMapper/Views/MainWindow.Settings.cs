@@ -20,6 +20,13 @@ namespace DungeonMapper.Views;
 public partial class MainWindow
 {
     private static readonly AppSettings SettingDefaults = new();
+    // the "items in the area" choices (settings > reveal; the manage reveal dialog will show them too)
+    private static readonly (string value, string label)[] RevealItemsChoices =
+    [
+        (AppSettings.RevealItemsAsk, "ask every time"),
+        (AppSettings.RevealItemsAlways, "always change them too"),
+        (AppSettings.RevealItemsNever, "leave them as they are"),
+    ];
     private const int MaxGridSpacing = AppSettings.MaxGridSpacing, MaxAutosaveMinutes = AppSettings.MaxAutosaveMinutes;
 
     private sealed record ColorSetting(ContentControl Host, Button Reset,
@@ -230,6 +237,13 @@ public partial class MainWindow
         RouteToggle(SetRoutePawns, v => _settings.RoutePawns = v);
         RouteToggle(SetRoutePathfinder, v => _settings.RoutePathfinderDiagonals = v);
         RouteToggle(SetRevealFade, v => _settings.RevealFade = v);
+        SetRevealItems.ItemsSource = RevealItemsChoices.Select(c => c.label).ToList();
+        SetRevealItems.SelectionChanged += (_, _) =>
+        {
+            if (_settingsLoading || SetRevealItems.SelectedIndex < 0) return;
+            _settings.RevealItemsWithArea = RevealItemsChoices[SetRevealItems.SelectedIndex].value;
+            SettingChanged();
+        };
         SetShowPermanentTimers.IsCheckedChanged += (_, _) =>
         {
             if (_settingsLoading) return;
@@ -322,6 +336,7 @@ public partial class MainWindow
         SetRoutePawns.IsChecked = _settings.RoutePawns;
         SetRoutePathfinder.IsChecked = _settings.RoutePathfinderDiagonals;
         SetRevealFade.IsChecked = _settings.RevealFade;
+        SetRevealItems.SelectedIndex = Math.Max(0, Array.FindIndex(RevealItemsChoices, c => c.value == _settings.RevealItemsWithArea));
         foreach (var (slider, number) in SliderSettings()) slider.Value = number.Get(_settings);
         SetLabelText.Text = _settings.DefaultLabelText;
         SetLabelText.Classes.Remove("invalid");
@@ -468,6 +483,7 @@ public partial class MainWindow
         if (on(SetRoutePawns)) _settings.RoutePawns = SettingDefaults.RoutePawns;
         if (on(SetRoutePathfinder)) _settings.RoutePathfinderDiagonals = SettingDefaults.RoutePathfinderDiagonals;
         if (on(SetRevealFade)) _settings.RevealFade = SettingDefaults.RevealFade;
+        if (on(SetRevealItems)) _settings.RevealItemsWithArea = SettingDefaults.RevealItemsWithArea;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
         if (_toastPositionBox is not null && on(_toastPositionBox)) _settings.AddonToastPosition = SettingDefaults.AddonToastPosition;

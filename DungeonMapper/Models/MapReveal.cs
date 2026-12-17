@@ -113,6 +113,49 @@ public sealed partial class MapDocument
         return list;
     }
 
+    /// every item on the given cells (an area of any shape): pawns on them,
+    /// labels, objects and images covering one, doors with a cell on either
+    /// side of their edge in it, vertex and angled doors whose point is in or
+    /// on one of the cells
+    public List<object> ItemsOnCells(IEnumerable<CellKey> cells)
+    {
+        var set = cells as IReadOnlySet<CellKey> ?? cells.ToHashSet();
+        var list = new List<object>();
+        if (set.Count == 0) return list;
+        bool Covers(int x, int y, int w, int h)
+        {
+            for (int yy = y; yy < y + h; yy++)
+                for (int xx = x; xx < x + w; xx++)
+                    if (set.Contains(new CellKey(xx, yy))) return true;
+            return false;
+        }
+        bool PtOn(double x, double y)
+        {
+            // a point on a cell's edge or corner touches every cell around it
+            int fx = (int)Math.Floor(x), fy = (int)Math.Floor(y);
+            for (int dy = -1; dy <= 0; dy++)
+                for (int dx = -1; dx <= 0; dx++)
+                {
+                    int cx = fx + dx, cy = fy + dy;
+                    if (x >= cx && x <= cx + 1 && y >= cy && y <= cy + 1 && set.Contains(new CellKey(cx, cy))) return true;
+                }
+            return set.Contains(new CellKey(fx, fy));
+        }
+        foreach (var (c, p) in Pawns) if (set.Contains(c)) list.Add(p);
+        foreach (var o in Objects) if (Covers(o.X, o.Y, o.W, o.H)) list.Add(o);
+        foreach (var (e, d) in Doors) if (set.Contains(e.Cell) || set.Contains(e.NeighborCell())) list.Add(d);
+        foreach (var (k, d) in VertexDoors) if (PtOn(k.X, k.Y)) list.Add(d);
+        foreach (var (w, doors) in AngledDoors)
+            foreach (var d in doors)
+            {
+                var (px, py) = AngledDoorPoint(w, d);
+                if (PtOn(px, py)) list.Add(d);
+            }
+        foreach (var l in Labels) if (Covers(l.Cell.X, l.Cell.Y, l.W, l.H)) list.Add(l);
+        foreach (var im in Images) if (Covers(im.X, im.Y, im.W, im.H)) list.Add(im);
+        return list;
+    }
+
     public static bool IsDmOnly(object item) => item switch
     {
         MapLabel l => l.DmOnly, IDoorConfig d => d.DmOnly, MapObject o => o.DmOnly, Pawn p => p.DmOnly, MapImage im => im.DmOnly, _ => false,

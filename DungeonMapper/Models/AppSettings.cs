@@ -257,6 +257,10 @@ public sealed class AppSettings
     [JsonPropertyName("reveal_fade")] public bool RevealFade { get; set; } = true;
     [JsonPropertyName("reveal_fade_ms")] public int RevealFadeMs { get; set; } = 400;
     public const int MinRevealFadeMs = 50, MaxRevealFadeMs = 3000;
+    // the items of an area the reveal tool reveals or hides (reveal overhaul):
+    // ask with the item picker, always change them too, or leave them
+    public const string RevealItemsAsk = "ask", RevealItemsAlways = "always", RevealItemsNever = "never";
+    [JsonPropertyName("reveal_items_with_area")] public string RevealItemsWithArea { get; set; } = RevealItemsAsk;
     // sight tool: the tint colors (clear, behind one pawn, behind two or
     // more), how see-through the tint is and how dim everything outside the
     // visible region is (percent, 0 to 100; the dim uses the dim color)
@@ -561,6 +565,7 @@ public sealed class AppSettings
         s.GridToolOpacity = Math.Clamp(s.GridToolOpacity, 0, MaxGridToolOpacity);
         s.DimOpacity = Math.Clamp(s.DimOpacity, 0, MaxDimOpacity);
         s.RevealFadeMs = Math.Clamp(s.RevealFadeMs, MinRevealFadeMs, MaxRevealFadeMs);
+        if (s.RevealItemsWithArea is not (RevealItemsAsk or RevealItemsAlways or RevealItemsNever)) s.RevealItemsWithArea = RevealItemsAsk;
         s.SightOpacity = Math.Clamp(s.SightOpacity, 0, MaxSightOpacity);
         s.SightDim = Math.Clamp(s.SightDim, 0, MaxSightDim);
         s.SightDoorPadding = Math.Clamp(s.SightDoorPadding, 0, MaxSightDoorPadding);

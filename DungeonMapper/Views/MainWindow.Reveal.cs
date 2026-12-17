@@ -7,15 +7,18 @@ using DungeonMapper.Models;
 
 namespace DungeonMapper.Views;
 
-// reveal tool side panel (multiplayer): what it changes (cells or items),
-// show or hide, the shape for cells or the item kinds for items, counts, and
-// whole map buttons. the canvas half is Controls/MapCanvas.Reveal.cs.
+// reveal tool side panel (multiplayer): reveal or hide, the shape, counts and
+// whole map buttons. the tool changes areas; a click flips one item, and the
+// items of a revealed or hidden area go through the item picker
+// (HandleAreaReveal, the "items with an area reveal" setting). the canvas
+// half is Controls/MapCanvas.Reveal.cs.
 public partial class MainWindow
 {
     // wired once from the constructor
     private void InitReveal()
     {
         Canvas.RevealChanged += RefreshToolInfo;
+        Canvas.AreaRevealed = HandleAreaReveal;
         Canvas.BrushChanged += () =>
         {
             if (_brushSlider is null) return;
@@ -44,22 +47,15 @@ public partial class MainWindow
     private void BuildRevealPanel()
     {
         ToolPanel.Clear("reveal tool");
-        bool cells = Canvas.RevealTarget == RevealTarget.Cells;
         bool picture = _doc.Backdrop is not null;
         _revealPanelPicture = picture;
         _revealPanelDoc = _doc;
         _brushSlider = null;
-        // a picture map changes the picture where a drawn map changes cells
-        string what = picture ? "picture" : "cells";
-        AddToolHint(ToolMode.Reveal, !cells ? "hint_items" : picture ? "hint_picture" : null);
-        ToolPanel.AddChips(new[] { what, "items" }, cells ? what : "items",
-            v => { Canvas.RevealTarget = v == what ? RevealTarget.Cells : RevealTarget.Items; Canvas.ResetReveal(); BuildRevealPanel(); Canvas.Refresh(); FocusCanvas(); },
-            "changes");
-        string[] actions = cells ? new[] { "reveal", "hide" } : new[] { "visible", "DM only" };
-        ToolPanel.AddChips(actions, Canvas.RevealShow ? actions[0] : actions[1],
-            v => { Canvas.RevealShow = v == actions[0]; Canvas.Refresh(); FocusCanvas(); },
-            "action");
-        if (cells && picture)
+        AddToolHint(ToolMode.Reveal, picture ? "hint_picture" : null);
+        ToolPanel.AddChips(new[] { "reveal", "hide" }, Canvas.RevealShow ? "reveal" : "hide",
+            v => { Canvas.RevealShow = v == "reveal"; Canvas.Refresh(); FocusCanvas(); },
+            "action (shift flips it)");
+        if (picture)
         {
             ToolPanel.AddChips(new[] { "box", "circle", "polygon", "brush", "region" }, Canvas.PictureShape.ToString().ToLowerInvariant(),
                 v =>
@@ -79,11 +75,12 @@ public partial class MainWindow
                     Canvas.BrushCells = v;
                     Canvas.Refresh();
                 });
+            ToolPanel.AddHint("click an item to make it visible or DM only.");
             _toolInfo = ToolPanel.AddInfo("");
             AddConfirmButton("reveal whole map", "Reveal the whole picture to players?", "reveal", () => Canvas.PictureWholeMap(true));
             AddConfirmButton("hide whole map", "Hide the whole picture from players?", "hide", () => Canvas.PictureWholeMap(false));
         }
-        else if (cells)
+        else
         {
             ToolPanel.AddChips(new[] { "box", "room", "circle" }, Canvas.RevealShape.ToString().ToLowerInvariant(),
                 v =>
@@ -92,30 +89,37 @@ public partial class MainWindow
                     Canvas.ResetReveal(); Canvas.Refresh(); FocusCanvas();
                 },
                 "shape");
+            ToolPanel.AddHint("click an item to make it visible or DM only.");
             _toolInfo = ToolPanel.AddInfo("");
             ToolPanel.AddButton("reveal whole map", () => { int n = Canvas.RevealAll(true); SetStatus($"revealed {Plural(n, "cell")}"); FocusCanvas(); });
             ToolPanel.AddButton("hide whole map", () => { int n = Canvas.RevealAll(false); SetStatus($"hid {Plural(n, "cell")}"); FocusCanvas(); });
         }
-        else
-        {
-            void Kind(string label, RevealItems k) =>
-                ToolPanel.AddCheck(label, Canvas.RevealKinds.HasFlag(k), v =>
-                {
-                    Canvas.RevealKinds = v ? Canvas.RevealKinds | k : Canvas.RevealKinds & ~k;
-                    FocusCanvas();
-                });
-            ToolPanel.AddHint("the box changes these:");
-            Kind("labels", RevealItems.Labels);
-            Kind("doors", RevealItems.Doors);
-            Kind("objects", RevealItems.Objects);
-            Kind("pawns", RevealItems.Pawns);
-            Kind("images", RevealItems.Images);
-            _toolInfo = ToolPanel.AddInfo("");
-            ToolPanel.AddButton("make all ticked visible", () => { int n = Canvas.SetAllDmOnly(false); SetStatus($"{Plural(n, "item")} now visible to players"); FocusCanvas(); });
-            ToolPanel.AddButton("make all ticked DM only", () => { int n = Canvas.SetAllDmOnly(true); SetStatus($"{Plural(n, "item")} now DM only"); FocusCanvas(); });
-        }
         ToolPanel.AddButton("preview player view", () => SetPlayerPreview(true));
         RefreshToolInfo();
+    }
+
+    /// an area is to be revealed or hidden (change makes it): the items
+    /// there whose flag would change follow the "items in the area" setting:
+    /// the item picker (ask), all of them (always) or none (never). nothing
+    /// changes before the picker's confirm, and its cancel changes nothing
+    /// (user). the area and the items are one undo step
+    private void HandleAreaReveal(bool show, IReadOnlyCollection<CellKey> cells, Func<(string status, bool changed)> change)
+    {
+        var items = ItemsToChange(_doc.ItemsOnCells(cells), show);
+        string mode = _settings.RevealItemsWithArea;
+        // makes the area change and the picked items' change, one undo step
+        void Apply(IEnumerable<object> picked)
+        {
+            var (status, changed) = change();
+            int n = 0;
+            foreach (var i in picked) if (MapDocument.IsDmOnly(i) == show) { MapDocument.SetDmOnly(i, !show); n++; }
+            if (!changed && n == 0) { SetStatus(status, StatusKind.Warning); return; }
+            MenuCommit(n == 0 ? status : changed ? $"{status}, {Plural(n, "item")} {(show ? "revealed" : "hidden")}" : $"{Plural(n, "item")} {(show ? "revealed to players" : "hidden from players")}");
+        }
+        if (items.Count == 0 || mode == AppSettings.RevealItemsNever) { Apply([]); return; }
+        if (mode == AppSettings.RevealItemsAlways) { Apply(items); return; }
+        ShowRevealItems(show, items, show ? "in the area to reveal" : "in the area to hide", picked => Apply(picked),
+            () => SetStatus($"{(show ? "reveal" : "hide")} cancelled", StatusKind.Warning));
     }
 
     // a panel button that asks yes or no first (whole map reveal / hide on picture maps)

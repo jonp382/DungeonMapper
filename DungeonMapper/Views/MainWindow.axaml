@@ -637,6 +637,12 @@
                                                     <TextBox x:Name="SetDimOpacity" Grid.Column="2" Classes="field number" />
                                                     <Button x:Name="ResetDimOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
                                                 </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="when the reveal tool reveals or hides an area with items in it (pawns, doors, objects, labels, images) whose visibility would change: ask which with a list, always change them too, or leave them as they are.">
+                                                        <TextBlock Classes="body" Text="items in the area" />
+                                                    </StackPanel>
+                                                    <ComboBox x:Name="SetRevealItems" Grid.Column="1" MinWidth="170" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                </Grid>
                                             </StackPanel>
                                         </Border>
                                         <TextBlock Classes="section" Text="fade in" />

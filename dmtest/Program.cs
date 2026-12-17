@@ -4215,20 +4215,43 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     hidden = h.PixelAt(bmp, (int)h.ScreenOf(5, 2).X + 8, (int)h.ScreenOf(5, 2).Y + 8);
     Check(Lum(shown) == Lum(hidden), "reveal tool: no dimming in other tools");
 
-    // items: a box flips the ticked kinds
+    // items (reveal overhaul step 2): a click on one flips it, in any shape
     h.Doc.Labels.Add(new MapLabel { Cell = new CellKey(1, 1), Text = "x" });
     h.Doc.Pawns[new CellKey(2, 2)] = new Pawn { Cell = new CellKey(2, 2), TemplateId = "p" };
     c.Mode = ToolMode.Reveal;
-    c.RevealTarget = RevealTarget.Items;
     c.RevealShow = true;
-    c.RevealKinds = RevealItems.Pawns | RevealItems.Doors;
-    commits = h.CommitCount;
-    h.Drag(0, 0, 3, 3);
-    Check(!h.Doc.Pawns[new CellKey(2, 2)].DmOnly && !door.DmOnly && h.Doc.Labels[0].DmOnly, "reveal tool: items box marks ticked kinds visible, leaves others");
-    Check(h.CommitCount == commits + 1, "reveal tool: in one undo step");
-    c.RevealKinds = RevealItems.All;
-    c.SetAllDmOnly(true);
-    Check(h.Doc.AllItems(RevealItems.All).All(MapDocument.IsDmOnly), "reveal tool: make all DM only");
+    foreach (var shape in new[] { RevealShape.Box, RevealShape.Room, RevealShape.Circle })
+    {
+        c.RevealShape = shape;
+        c.RevealAll(false);
+        commits = h.CommitCount;
+        h.Click(2, 2);
+        Check(!h.Doc.Pawns[new CellKey(2, 2)].DmOnly && h.CommitCount == commits + 1 && !h.Doc.Revealed.Contains(new CellKey(2, 2)),
+            $"reveal tool ({shape}): a click on a pawn makes it visible in one undo step, the floor stays as it was");
+        h.Click(2, 2);
+        Check(h.Doc.Pawns[new CellKey(2, 2)].DmOnly, $"reveal tool ({shape}): a second click makes it DM only again");
+    }
+    c.RevealShape = RevealShape.Box;
+    h.Click(1, 1);
+    Check(!h.Doc.Labels[0].DmOnly, "reveal tool: a click on a label flips it");
+    h.MoveTo(2, 2);
+    Check(c.HoverCursor == Avalonia.Input.StandardCursorType.Hand, "reveal tool: a hand over an item a click flips");
+    h.MoveTo(0, 2);
+    Check(c.HoverCursor is null, "reveal tool: no hand over bare floor");
+    h.Press(2, 2);
+    Check(c.RevealPreviewCells().Count == 0, "reveal tool: a press on an item shows no cell square before it drags");
+    h.MoveTo(3, 3);
+    Check(c.RevealPreviewCells().Count == 4, "reveal tool: dragging from it shows the box");
+    h.Release(3, 3);
+    Check(h.Doc.Pawns[new CellKey(2, 2)].DmOnly && h.Doc.Revealed.Contains(new CellKey(3, 3)), "reveal tool: a box drawn from a pawn reveals the floor, the pawn stays as it was");
+    // shift flips the panel's action for one drag
+    c.RevealShow = true;
+    h.DragMods(2, 0, 3, 0, Avalonia.Input.RawInputModifiers.Shift);
+    Check(!h.Doc.Revealed.Contains(new CellKey(2, 0)), "reveal tool: shift flips reveal to hide on a drawn map");
+    c.RevealShow = false;
+    h.DragMods(2, 0, 3, 0, Avalonia.Input.RawInputModifiers.Shift);
+    Check(h.Doc.Revealed.Contains(new CellKey(2, 0)) && h.Doc.Revealed.Contains(new CellKey(3, 0)), "reveal tool: and hide to reveal");
+    c.RevealShow = true;
 
     // a dragged pawn keeps its flag
     h.Doc.Pawns[new CellKey(2, 2)].DmOnly = false;
@@ -4252,9 +4275,6 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         var canvas = (MapCanvas)t.GetField("Canvas", flags)!.GetValue(w)!;
         AddRoom(canvas.Document, 0, 0, 3, 3);
         step = "cells panel"; Call("SetTool", ToolMode.Reveal);
-        canvas.RevealTarget = RevealTarget.Items;
-        step = "items panel"; Call("BuildRevealPanel");
-        canvas.RevealTarget = RevealTarget.Cells;
         Call("BuildRevealPanel");
         var p = new Pawn { Cell = new CellKey(1, 1), TemplateId = "none" };
         canvas.Document.Pawns[p.Cell] = p;
@@ -4268,6 +4288,69 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         Check(info.StartsWith("0 of 16 floor cells revealed") && info.Contains("1 label, 1 door") && info.Contains("1 pawn"),
             $"reveal: panel info counts ({info.Replace('\n', ' ')})");
         Check(true, "reveal: window views build without errors");
+
+        // an area reveal with hidden items in it (reveal overhaul step 2):
+        // the item picker, or always / never as the setting says; the area
+        // and the items are one undo step
+        step = "area items";
+        var settings = (AppSettings)t.GetField("_settings", flags)!.GetValue(w)!;
+        var overlay = (Avalonia.Controls.Control)t.GetField("ModalOverlay", flags)!.GetValue(w)!;
+        var applyReveal = typeof(MapCanvas).GetMethod("ApplyReveal", flags)!;
+        var room = canvas.Document.RevealRoomCells(new CellKey(0, 0)).ToList();
+        // an undo puts back a fresh copy of the map: read the items from it each time
+        var dKey = EdgeKey.Normalize(new CellKey(3, 1), Side.East);
+        Pawn P() => canvas.Document.Pawns[new CellKey(1, 1)];
+        MapLabel L() => canvas.Document.Labels[0];
+        Door D() => canvas.Document.Doors[dKey];
+        void Area(bool show) => applyReveal.Invoke(canvas, new object[] { room, "room", show });
+        void PressTag(string tag) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == tag)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Call("CommitStep", "start", null);
+        Check(settings.RevealItemsWithArea == AppSettings.RevealItemsAsk && P().DmOnly && L().DmOnly, "area items: ask is the default, the room's items start hidden");
+        Area(true);
+        overlay.UpdateLayout();
+        var boxes = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.CheckBox>().ToList();
+        Check(overlay.IsVisible && (string?)t.GetField("_modalKind", flags)!.GetValue(w) == "reveal-items" && !canvas.Document.Revealed.Contains(new CellKey(1, 1))
+            && boxes.Any(b => b.Tag == P()) && boxes.Any(b => b.Tag == L()) && boxes.Any(b => b.Tag == D()),
+            "area items: revealing the room opens the item picker with its pawn, label and door; nothing is revealed yet");
+        boxes.First(b => b.Tag == L()).IsChecked = false;
+        PressTag("reveal-items-apply");
+        Check(!overlay.IsVisible && !P().DmOnly && L().DmOnly && !D().DmOnly && canvas.Document.Revealed.Contains(new CellKey(1, 1)), "area items: the confirm reveals the room and the ticked items");
+        Call("DoUndo");
+        Check(!canvas.Document.Revealed.Contains(new CellKey(1, 1)) && P().DmOnly && D().DmOnly, "area items: one undo takes back the room and its items");
+        Area(true);
+        Call("CloseModals");
+        Check(!canvas.Document.Revealed.Contains(new CellKey(1, 1)) && P().DmOnly, "area items: closing the picker (cancel, esc) changes nothing");
+        Area(true);
+        overlay.UpdateLayout();
+        PressTag("reveal-items-none");
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == "reveal-items-apply").IsEnabled,
+            "area items: with nothing ticked the confirm still reveals the area");
+        PressTag("reveal-items-apply");
+        Check(canvas.Document.Revealed.Contains(new CellKey(1, 1)) && P().DmOnly && D().DmOnly, "area items: the room alone, its items left hidden");
+        Call("DoUndo");
+        settings.RevealItemsWithArea = AppSettings.RevealItemsAlways;
+        Area(true);
+        Check(!overlay.IsVisible && !P().DmOnly && !L().DmOnly && !D().DmOnly, "area items: always reveals every item with the room, no picker");
+        settings.RevealItemsWithArea = AppSettings.RevealItemsAsk;
+        Area(false);
+        overlay.UpdateLayout();
+        Check(overlay.IsVisible && canvas.Document.Revealed.Contains(new CellKey(1, 1))
+            && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overlay).OfType<Avalonia.Controls.TextBlock>().Any(b => b.Text == "hides 3 items with the area."),
+            "area items: hiding the room asks about its visible items too");
+        PressTag("reveal-items-apply");
+        Check(P().DmOnly && L().DmOnly && D().DmOnly && !canvas.Document.Revealed.Contains(new CellKey(1, 1)), "area items: and hides the ticked ones");
+        settings.RevealItemsWithArea = AppSettings.RevealItemsNever;
+        Area(true);
+        Check(!overlay.IsVisible && P().DmOnly && canvas.Document.Revealed.Contains(new CellKey(1, 1)), "area items: never reveals the room only");
+        settings.RevealItemsWithArea = AppSettings.RevealItemsAsk;
+        Area(true);
+        Check(overlay.IsVisible, "area items: an already revealed room still offers its hidden items");
+        Call("DoUndo");
+        Check(!overlay.IsVisible, "area items: an undo closes the picker");
+        Check(AppSettings.ParseImport("{\"reveal_items_with_area\": \"sometimes\"}")!.RevealItemsWithArea == AppSettings.RevealItemsAsk
+            && AppSettings.ParseImport("{\"reveal_items_with_area\": \"never\"}")!.RevealItemsWithArea == AppSettings.RevealItemsNever,
+            "area items: the setting is saved and an unknown value reads as ask");
     }
     catch (Exception ex)
     {
@@ -7868,8 +7951,8 @@ try { Directory.Delete(imgDir, true); } catch { }
     Check(tools.All(file.ContainsKey) && tools.All(t => file[t].GetValueOrDefault("tooltip", "").Length > 0),
         "tool text: the file has every tool, each with a tooltip");
     Check(tools.Where(t => t != "pawn").All(t => file[t].GetValueOrDefault("hint", "").Length > 0)
-        && file["label"].ContainsKey("hint_player") && file["image"].ContainsKey("hint_player") && file["pawn"].ContainsKey("hint_player") && file["reveal"].ContainsKey("hint_items"),
-        "tool text: hints for the tools' panels, with the player and reveal items variants");
+        && file["label"].ContainsKey("hint_player") && file["image"].ContainsKey("hint_player") && file["pawn"].ContainsKey("hint_player") && file["reveal"].ContainsKey("hint_picture"),
+        "tool text: hints for the tools' panels, with the player and picture map variants");
     // the format: comments, lists of lines, {key}
     var parsed = ToolText.Parse("// a comment\n{ \"door\": { \"hint\": [\"line one\", \"line two\"], \"tooltip\": \"Door ({key})\", }, }");
     Check(parsed["door"]["hint"] == "line one\nline two", "tool text: a list of strings is several lines (comments and trailing commas allowed)");

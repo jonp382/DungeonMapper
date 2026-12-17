@@ -603,6 +603,7 @@ public partial class MainWindow : Window
         if (_modalKind == "undo") AnswerStep(false);
         if (_modalKind == "join") StopBrowsing();
         if (_modalKind == "updates") _updateCts?.Cancel();
+        if (_modalKind == "reveal-items" && _revealItemsCancel is { } revealCancel) { _revealItemsCancel = null; revealCancel(); }
         ModalOverlay.IsVisible = false;
         _modalKind = null;
         _presetImportBack = null;

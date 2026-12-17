@@ -79,9 +79,16 @@ public partial class MainWindow
         if (n > 0) MenuCommit(reveal ? $"{Plural(n, "item")} revealed to players" : $"{Plural(n, "item")} hidden from players");
     }
 
+    // what closing the picker without its button does (the reveal tool: the
+    // area change alone is committed). run once by CloseModals
+    private Action? _revealItemsCancel;
+
     /// the picker for the items of an area. items: everything in the area
-    /// (those already as asked are left out). where: the box's subtitle
-    private void ShowRevealItems(bool reveal, IEnumerable<object> items, string where)
+    /// (those already as asked are left out). where: the box's subtitle.
+    /// onApply gets the ticked items in place of revealing them here (the
+    /// reveal tool commits them with its area); onCancel runs on cancel, esc
+    /// or anything else that closes the box
+    private void ShowRevealItems(bool reveal, IEnumerable<object> items, string where, Action<List<object>>? onApply = null, Action? onCancel = null)
     {
         var change = ItemsToChange(items, reveal);
         string verb = reveal ? "reveal" : "hide";
@@ -134,8 +141,10 @@ public partial class MainWindow
                 head.IsChecked = rows.All(r => r.box.IsChecked == true) ? true : rows.All(r => r.box.IsChecked != true) ? false : null;
             syncing = false;
             int n = Picked().Count;
-            summary.Text = n == 0 ? "nothing ticked." : $"{(reveal ? "reveals" : "hides")} {Plural(n, "item")}.";
-            confirm.IsEnabled = n > 0;
+            summary.Text = n == 0 ? (onApply is null ? "nothing ticked." : $"nothing ticked: only the area is {(reveal ? "revealed" : "hidden")}.")
+                : $"{(reveal ? "reveals" : "hides")} {Plural(n, "item")}{(onApply is null ? "" : " with the area")}.";
+            // the reveal tool's area changes even with no item ticked
+            confirm.IsEnabled = n > 0 || onApply is not null;
         }
         void SetAll(bool on)
         {
@@ -202,14 +211,17 @@ public partial class MainWindow
         confirm.Click += (_, _) =>
         {
             var picked = Picked();
+            _revealItemsCancel = null;
             CloseModals();
-            ApplyRevealItems(reveal, picked);
+            if (onApply is not null) onApply(picked);
+            else ApplyRevealItems(reveal, picked);
             FocusCanvas();
         };
         cancel.Click += (_, _) => { CloseModals(); FocusCanvas(); };
 
         ShowModal(440, 600, reveal ? "Reveal items" : "Hide items", where, dock);
         _modalKind = "reveal-items";
+        _revealItemsCancel = onCancel;
         Avalonia.Threading.Dispatcher.UIThread.Post(() => confirm.Focus());
     }
 }
