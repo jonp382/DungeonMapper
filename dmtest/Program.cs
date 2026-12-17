@@ -1387,6 +1387,102 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     win.Close();
 }
 
+// --- fade in (user, Dec 17): newly revealed cells fade in, in the players'
+// view only, with everything on them; doors crossfade to a new state ---
+{
+    var a0 = new AppSettings();
+    Check(a0.RevealFade && a0.RevealFadeMs == 400 && a0.ExportJson().Contains("\"reveal_fade_ms\"")
+        && AppSettings.ParseImport("{\"reveal_fade_ms\": 99999}")!.RevealFadeMs == AppSettings.MaxRevealFadeMs
+        && AppSettings.ParseImport("{\"reveal_fade_ms\": 1}")!.RevealFadeMs == AppSettings.MinRevealFadeMs
+        && AppSettings.ParseImport("{\"reveal_fade\": false}")!.RevealFade == false,
+        "fade in: on by default, 400 ms, saved, the time kept to its limits");
+    var h = new CanvasHarness();
+    h.Doc.AddRoom(0, 0, 9, 5);
+    h.Canvas.Settings.WallShadow = 0;
+    h.Canvas.Settings.RevealFadeMs = AppSettings.MaxRevealFadeMs; // slow, so a render right away sees the cover
+    for (int x = 0; x <= 4; x++) for (int y = 0; y <= 5; y++) h.Doc.SetRevealed(new[] { new CellKey(x, y) }, true);
+    h.Canvas.PlayerPreview = true;
+    var bg = (r: (byte)h.Canvas.Settings.BackgroundR, g: (byte)h.Canvas.Settings.BackgroundG, b: (byte)h.Canvas.Settings.BackgroundB);
+    (byte r, byte g, byte b, byte a) Center(int cx, int cy) { var p = h.ScreenOf(cx, cy); return h.PixelAt(h.Render(), (int)p.X, (int)p.Y); }
+    bool Near((byte r, byte g, byte b, byte a) p, (byte r, byte g, byte b) q, int tol) => Math.Abs(p.r - q.r) <= tol && Math.Abs(p.g - q.g) <= tol && Math.Abs(p.b - q.b) <= tol;
+    var floor = Center(2, 2);
+    Check(!h.Canvas.IsFading(new CellKey(2, 2)), "fade in: nothing fades when the players' view first shows");
+    h.Doc.SetRevealed(new[] { new CellKey(7, 2) }, true);
+    h.Canvas.Refresh();
+    var fresh = Center(7, 2);
+    Check(h.Canvas.IsFading(new CellKey(7, 2)) && !h.Canvas.IsFading(new CellKey(2, 2)), "fade in: a newly revealed cell fades in, the others stay");
+    Check(Near(fresh, bg, 12) && !Near(floor, bg, 12), $"fade in: it starts covered with the background ({fresh} vs floor {floor})");
+    h.Canvas.FinishFades();
+    var done = Center(7, 2);
+    Check(Near(done, (floor.r, floor.g, floor.b), 2), "fade in: once done the cell is floor like the rest");
+    h.Canvas.Settings.RevealFade = false;
+    h.Doc.SetRevealed(new[] { new CellKey(8, 2) }, true);
+    h.Canvas.Refresh();
+    Center(8, 2);
+    Check(!h.Canvas.IsFading(new CellKey(8, 2)), "fade in: switched off, revealed cells appear at once");
+    h.Canvas.Settings.RevealFade = true;
+    // the DM's own view draws every cell: nothing to fade in
+    h.Canvas.PlayerPreview = false;
+    h.Render();
+    h.Doc.SetRevealed(new[] { new CellKey(9, 2) }, true);
+    h.Render();
+    Check(!h.Canvas.IsFading(new CellKey(9, 2)), "fade in: the DM's own view does not fade revealed cells");
+    // a door changing state crossfades, in the DM's view too
+    var edge = EdgeKey.Normalize(new CellKey(3, 2), Side.East);
+    h.Doc.SetWall(edge, true);
+    h.Doc.Doors[edge] = new Door { State = DoorState.Closed, DmOnly = false };
+    h.Render();
+    Check(!h.Canvas.IsDoorFading(edge), "fade in: a new door just appears");
+    h.Doc.Doors[edge].State = DoorState.Open;
+    h.Render();
+    Check(h.Canvas.IsDoorFading(edge), "fade in: a door that opens fades to its new look");
+    h.Canvas.FinishFades();
+    h.Dispose();
+
+    // a session: each update is a new copy; another map (name) fades nothing
+    var cv = new MapCanvas();
+    var win = new Avalonia.Controls.Window { Width = 800, Height = 600, Content = cv };
+    win.Show(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); win.UpdateLayout();
+    var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(800, 600));
+    MapDocument Sent(int revealedTo)
+    {
+        var d = new MapDocument();
+        d.AddRoom(0, 0, 9, 5);
+        for (int x = 0; x <= revealedTo; x++) d.SetRevealed(new[] { new CellKey(x, 1) }, true);
+        return PlayerView.Build(d);
+    }
+    cv.RemoteMapName = "crypt"; cv.RemoteDocument = Sent(2); rtb.Render(cv);
+    cv.RemoteDocument = Sent(4); rtb.Render(cv);
+    Check(cv.IsFading(new CellKey(4, 1)) && !cv.IsFading(new CellKey(1, 1)), "fade in: a session update reveals a cell, it fades in");
+    cv.RemoteMapName = "tower"; cv.RemoteDocument = Sent(6); rtb.Render(cv);
+    Check(!cv.IsFading(new CellKey(6, 1)) && !cv.IsFading(new CellKey(4, 1)), "fade in: the DM switching maps fades nothing in");
+    // items the DM makes visible fade in; a visible pawn that moves only slides
+    var door = EdgeKey.Normalize(new CellKey(1, 1), Side.East);
+    MapDocument Items(bool shown, int elfAt)
+    {
+        var d = new MapDocument();
+        d.AddRoom(0, 0, 9, 5);
+        for (int x = 0; x <= 6; x++) d.SetRevealed(new[] { new CellKey(x, 1) }, true);
+        d.Pawns[new CellKey(1, 1)] = new Pawn { Id = "orc1", Cell = new CellKey(1, 1), TemplateId = "orc", DmOnly = !shown };
+        d.Pawns[new CellKey(elfAt, 1)] = new Pawn { Id = "elf1", Cell = new CellKey(elfAt, 1), TemplateId = "elf", DmOnly = false };
+        d.Objects.Add(new MapObject { Id = "chest1", X = 2, Y = 1, W = 1, H = 1, DmOnly = !shown });
+        d.Labels.Add(new MapLabel { Cell = new CellKey(3, 1), W = 1, H = 1, Text = "altar", DmOnly = !shown });
+        d.SetWall(door, true);
+        d.Doors[door] = new Door { State = DoorState.Closed, DmOnly = !shown };
+        return PlayerView.Build(d);
+    }
+    cv.FinishFades();
+    cv.RemoteDocument = Items(false, 5); rtb.Render(cv);
+    cv.FinishFades(); // the elf just turned up (fading in); only the next change counts
+    var after = Items(true, 6);
+    cv.RemoteDocument = after; rtb.Render(cv);
+    Check(cv.IsItemFading(after.Pawns[new CellKey(1, 1)]) && cv.IsItemFading(after.Objects[0]) && cv.IsItemFading(after.Labels[0]) && cv.IsNewDoorFading(door),
+        "fade in: a pawn, object, label and door the DM makes visible fade in");
+    Check(!cv.IsItemFading(after.Pawns[new CellKey(6, 1)]), "fade in: a pawn that moves slides and does not fade");
+    cv.FinishFades();
+    win.Close();
+}
+
 // --- toolbar size (user, Dec 5): button size scales the buttons and icons,
 // the bar is at least the height setting and grows to fit ---
 {
@@ -2909,6 +3005,7 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     Check(Blue(dh.PixelAt(db, 200, 140)) && Blue(dh.PixelAt(db, 200, 138)), "door: open wall door shows floor inside");
     Check(Blue(dh.PixelAt(db, 280, 120)) && Blue(dh.PixelAt(db, 280, 116)), "door: open vertex door shows floor inside");
     dh.Doc.Doors[EdgeKey.Normalize(new CellKey(3, 2), Side.East)].State = DoorState.Closed;
+    dh.Render(400, 260); dh.Canvas.FinishFades(); // past the crossfade from open (MapCanvas.Fade)
     Check(!Blue(dh.PixelAt(dh.Render(400, 260), 200, 140)), "door: closed door stays solid");
 }
 

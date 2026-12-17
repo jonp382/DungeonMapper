@@ -639,6 +639,28 @@
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
+                                        <TextBlock Classes="section" Text="fade in" />
+                                        <Border Classes="group">
+                                            <StackPanel Spacing="8">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="in the players' view, newly revealed cells fade in with everything on them (a picture map's picture too) instead of appearing at once, and so do pawns, objects, images, labels and doors you make visible. a door that opens, closes or locks fades to its new look, on your screen too.">
+                                                        <TextBlock Classes="body" Text="fade in" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="SetRevealFade" Grid.Column="1" Classes="toggle" Content="on" Margin="0,0,10,0" />
+                                                </Grid>
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
+                                                    <StackPanel VerticalAlignment="Center" Background="Transparent">
+                                                        <TextBlock Classes="body" Text="fade time" />
+                                                        <TextBlock x:Name="SetRevealFadeMsError" Classes="refusal" IsVisible="False" />
+                                                    </StackPanel>
+                                                    <Slider x:Name="SetRevealFadeMsSlider" Grid.Column="1" Width="110"
+                                                            SmallChange="50" LargeChange="250" IsSnapToTickEnabled="True" TickFrequency="50"
+                                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <TextBox x:Name="SetRevealFadeMs" Grid.Column="2" Classes="field number" />
+                                                    <Button x:Name="ResetRevealFadeMs" Grid.Column="3" Classes="btn quiet" Content="reset" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                     <StackPanel Tag="hotkeys" Spacing="6">
                                         <TextBlock Classes="title" Text="hotkeys" Tag="cat-title" Margin="0,8,0,0" />

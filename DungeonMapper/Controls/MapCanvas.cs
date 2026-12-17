@@ -1103,6 +1103,9 @@ public sealed partial class MapCanvas : Control
             if (ViewChanged is { } vc) Avalonia.Threading.Dispatcher.UIThread.Post(vc);
         }
         ctx.FillRectangle(Background, new Rect(Bounds.Size));
+        // newly revealed cells and doors that changed state (MapCanvas.Fade)
+        var fadeNow = DateTime.Now;
+        UpdateFades(fadeNow);
         // a picture map's picture, under everything
         DrawBackdrop(ctx, Document);
 
@@ -1257,7 +1260,7 @@ public sealed partial class MapCanvas : Control
         }
 
         // objects sit on the floor, under walls, doors, labels and pawns
-        DrawObjects(ctx, topLeft, bottomRight);
+        DrawObjects(ctx, topLeft, bottomRight, fadeNow);
 
         DrawWallShadow(ctx, topLeft, bottomRight);
 
@@ -1282,7 +1285,10 @@ public sealed partial class MapCanvas : Control
             var seg = EdgeSegment(e);
             if (Math.Max(seg.a.X, seg.b.X) + 1 < topLeft.X || Math.Min(seg.a.X, seg.b.X) - 1 > bottomRight.X
                 || Math.Max(seg.a.Y, seg.b.Y) + 1 < topLeft.Y || Math.Min(seg.a.Y, seg.b.Y) - 1 > bottomRight.Y) continue;
-            DrawDoor(ctx, e, WorldToScreen(seg.a.X, seg.a.Y), WorldToScreen(seg.b.X, seg.b.Y), door);
+            var (da, db) = (WorldToScreen(seg.a.X, seg.a.Y), WorldToScreen(seg.b.X, seg.b.Y));
+            // a door fading in shows the wall under it fading out
+            using (ItemFade(ctx, FadeDoorKey(e), fadeNow)) DrawDoor(ctx, e, da, db, door);
+            DrawDoorFade(ctx, e, da, db, door, fadeNow);
         }
 
         // Angled walls: line segments between lattice vertices, drawn with the
@@ -1305,25 +1311,12 @@ public sealed partial class MapCanvas : Control
         foreach (var (k, d) in Document.VertexDoors)
         {
             if (k.X + 1 < topLeft.X || k.X - 1 > bottomRight.X || k.Y + 1 < topLeft.Y || k.Y - 1 > bottomRight.Y) continue;
-            var v = WorldToScreen(k.X, k.Y);
-            double gw = WallWidth + 1; // a pixel over the wall to cover its anti-aliased edge
-            // a vertex door spans two edges, so the door wall gap stays on them
-            double reach = _scale * (DoorLength / 2 + DoorWallGap);
-            var whole = k.Horizontal
-                ? new Rect(v.X - reach, v.Y - gw / 2, reach * 2, gw)
-                : new Rect(v.X - gw / 2, v.Y - reach, gw, reach * 2);
-            ctx.FillRectangle(CellFill, whole);
-            double gap = _scale * DoorLength;
-            var gapRect = k.Horizontal
-                ? new Rect(v.X - gap / 2, v.Y - gw / 2, gap, gw)
-                : new Rect(v.X - gw / 2, v.Y - gap / 2, gw, gap);
-            ctx.FillRectangle(GapFill(d.State), gapRect);
-            ShadeDoorGap(ctx, whole, gapRect, k.Horizontal);
-            DrawDoorGlyph(ctx, v, k.Horizontal ? 0 : Math.PI / 2, DoorBrush(d.Type), d.State);
+            using (ItemFade(ctx, FadeVertexKey(k), fadeNow)) DrawVertexDoor(ctx, k, d);
+            DrawVertexDoorFade(ctx, k, d, fadeNow);
         }
 
         // images, like labels: over doors, under labels and pawns
-        DrawImages(ctx, topLeft, bottomRight);
+        DrawImages(ctx, topLeft, bottomRight, fadeNow);
 
         // Labels: centered vertically in their range, aligned across it
         foreach (var l in Document.Labels)
@@ -1331,6 +1324,7 @@ public sealed partial class MapCanvas : Control
             if (l.Cell.X + l.W < topLeft.X || l.Cell.X > bottomRight.X || l.Cell.Y + l.H < topLeft.Y || l.Cell.Y > bottomRight.Y) continue;
             // the label being edited in place is drawn by the edit box instead
             if (ReferenceEquals(l, EditingLabel)) continue;
+            using var labelFade = ItemFade(ctx, FadeLabelKey(l), fadeNow);
             var p0 = WorldToScreen(l.Cell.X, l.Cell.Y);
             double fs = LabelRenderSize(l);
             var brush = LabelTextBrush(l);
@@ -1367,6 +1361,7 @@ public sealed partial class MapCanvas : Control
         {
             if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
             using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
+            using (ItemFade(ctx, FadePawnKey(p), fadeNow))
             {
                 // an addon's glow (the combat addon: whose turn it is)
                 if (_preview is null && PawnMarks.Count > 0 && PawnMarks.TryGetValue(p.Id, out var mark)) DrawMarkGlow(ctx, c, MarkBrush(mark));
@@ -1399,10 +1394,12 @@ public sealed partial class MapCanvas : Control
                 var t = Library.Find(p.TemplateId);
                 if (t is null || string.IsNullOrWhiteSpace(t.Name)) continue;
                 using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
+                using (ItemFade(ctx, FadePawnKey(p), fadeNow))
                     DrawNamePill(ctx, c, t.Name, fs);
             }
             if (hovered is { } hp && Library.Find(Document.Pawns[hp].TemplateId) is { } ht && !string.IsNullOrWhiteSpace(ht.Name))
                 using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(hp, slideNow))))
+                using (ItemFade(ctx, FadePawnKey(Document.Pawns[hp]), fadeNow))
                     DrawNamePill(ctx, hp, ht.Name, fs, full: true);
         }
 
@@ -1416,9 +1413,13 @@ public sealed partial class MapCanvas : Control
                 if (!PawnBadges.TryGetValue(p.Id, out var badge)) continue;
                 if (!_slides.ContainsKey(c) && (c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y)) continue;
                 using (ctx.PushTransform(Matrix.CreateTranslation(PawnShift(c, slideNow))))
+                using (ItemFade(ctx, FadePawnKey(p), fadeNow))
                     DrawBadge(ctx, c, badge.Text, badge.Color, fs);
             }
         }
+
+        // newly revealed cells fade in over everything on them (MapCanvas.Fade)
+        DrawRevealFade(ctx, topLeft, bottomRight, fadeNow);
 
         // locate ring: a yellow ring that shrinks onto the located cell and fades
         if (_locateCell is CellKey lc)
@@ -2920,6 +2921,25 @@ public sealed partial class MapCanvas : Control
             : Document.HasWall(new EdgeKey(new CellKey(vx, towardLow ? vy - 1 : vy), Side.West));
         double limit = perpendicular ? 0.5 - WallWidth / 2 / _scale : continues ? 1.0 : 0.5;
         return Math.Max(DoorLength / 2, Math.Min(want, limit));
+    }
+
+    private void DrawVertexDoor(DrawingContext ctx, VertexDoorKey k, VertexDoor d)
+    {
+        var v = WorldToScreen(k.X, k.Y);
+        double gw = WallWidth + 1; // a pixel over the wall to cover its anti-aliased edge
+        // a vertex door spans two edges, so the door wall gap stays on them
+        double reach = _scale * (DoorLength / 2 + DoorWallGap);
+        var whole = k.Horizontal
+            ? new Rect(v.X - reach, v.Y - gw / 2, reach * 2, gw)
+            : new Rect(v.X - gw / 2, v.Y - reach, gw, reach * 2);
+        ctx.FillRectangle(CellFill, whole);
+        double gap = _scale * DoorLength;
+        var gapRect = k.Horizontal
+            ? new Rect(v.X - gap / 2, v.Y - gw / 2, gap, gw)
+            : new Rect(v.X - gw / 2, v.Y - gap / 2, gw, gap);
+        ctx.FillRectangle(GapFill(d.State), gapRect);
+        ShadeDoorGap(ctx, whole, gapRect, k.Horizontal);
+        DrawDoorGlyph(ctx, v, k.Horizontal ? 0 : Math.PI / 2, DoorBrush(d.Type), d.State);
     }
 
     private void DrawDoor(DrawingContext ctx, EdgeKey e, Point a, Point b, Door door)

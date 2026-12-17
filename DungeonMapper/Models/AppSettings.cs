@@ -252,6 +252,11 @@ public sealed class AppSettings
     [JsonPropertyName("fog_b")] public int DimB { get; set; } = 0;
     [JsonPropertyName("fog_opacity")] public int DimOpacity { get; set; } = 30;
     public const int MaxDimOpacity = 100;
+    // fade in (MapCanvas.Fade): newly revealed cells in the players' view and
+    // doors changing state fade instead of popping, over this many milliseconds
+    [JsonPropertyName("reveal_fade")] public bool RevealFade { get; set; } = true;
+    [JsonPropertyName("reveal_fade_ms")] public int RevealFadeMs { get; set; } = 400;
+    public const int MinRevealFadeMs = 50, MaxRevealFadeMs = 3000;
     // sight tool: the tint colors (clear, behind one pawn, behind two or
     // more), how see-through the tint is and how dim everything outside the
     // visible region is (percent, 0 to 100; the dim uses the dim color)
@@ -555,6 +560,7 @@ public sealed class AppSettings
         s.MeasureShadeOpacity = Math.Clamp(s.MeasureShadeOpacity, 0, MaxMeasureShadeOpacity);
         s.GridToolOpacity = Math.Clamp(s.GridToolOpacity, 0, MaxGridToolOpacity);
         s.DimOpacity = Math.Clamp(s.DimOpacity, 0, MaxDimOpacity);
+        s.RevealFadeMs = Math.Clamp(s.RevealFadeMs, MinRevealFadeMs, MaxRevealFadeMs);
         s.SightOpacity = Math.Clamp(s.SightOpacity, 0, MaxSightOpacity);
         s.SightDim = Math.Clamp(s.SightDim, 0, MaxSightDim);
         s.SightDoorPadding = Math.Clamp(s.SightDoorPadding, 0, MaxSightDoorPadding);

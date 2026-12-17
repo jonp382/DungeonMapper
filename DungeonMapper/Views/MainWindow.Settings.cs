@@ -107,6 +107,8 @@ public partial class MainWindow
                 s => s.MeasureShadeOpacity, (s, v) => s.MeasureShadeOpacity = v),
             new(SetDimOpacity, SetDimOpacityError, ResetDimOpacity, 0, AppSettings.MaxDimOpacity,
                 s => s.DimOpacity, (s, v) => s.DimOpacity = v),
+            new(SetRevealFadeMs, SetRevealFadeMsError, ResetRevealFadeMs, AppSettings.MinRevealFadeMs, AppSettings.MaxRevealFadeMs,
+                s => s.RevealFadeMs, (s, v) => s.RevealFadeMs = v),
             new(SetSightOpacity, SetSightOpacityError, ResetSightOpacity, 0, AppSettings.MaxSightOpacity,
                 s => s.SightOpacity, (s, v) => s.SightOpacity = v),
             new(SetSightDim, SetSightDimError, ResetSightDim, 0, AppSettings.MaxSightDim,
@@ -123,6 +125,7 @@ public partial class MainWindow
         ToolTip.SetTip((Control)SetAutosaveKeepError.Parent!, $"how many autosaves to keep, 0 to {AppSettings.MaxAutosaveKeep}. after each autosave the oldest past this number are deleted. 0 keeps them all. only autosaves are ever deleted, never your saved maps or backups.");
         ToolTip.SetTip((Control)SetUndoMemoryError.Parent!,
             $"megabytes, {AppSettings.MinUndoMemoryMb} to {AppSettings.MaxUndoMemoryMb}. the oldest undo steps are dropped past this.");
+        ToolTip.SetTip((Control)SetRevealFadeMsError.Parent!, $"how long a fade in takes, milliseconds, {AppSettings.MinRevealFadeMs} to {AppSettings.MaxRevealFadeMs}.");
 
         foreach (var c in _colorSettings)
             c.Reset.Click += (_, _) =>
@@ -226,6 +229,7 @@ public partial class MainWindow
         RouteToggle(SetRouteOn, v => _settings.RouteOn = v);
         RouteToggle(SetRoutePawns, v => _settings.RoutePawns = v);
         RouteToggle(SetRoutePathfinder, v => _settings.RoutePathfinderDiagonals = v);
+        RouteToggle(SetRevealFade, v => _settings.RevealFade = v);
         SetShowPermanentTimers.IsCheckedChanged += (_, _) =>
         {
             if (_settingsLoading) return;
@@ -317,6 +321,7 @@ public partial class MainWindow
         SetRouteOn.IsChecked = _settings.RouteOn;
         SetRoutePawns.IsChecked = _settings.RoutePawns;
         SetRoutePathfinder.IsChecked = _settings.RoutePathfinderDiagonals;
+        SetRevealFade.IsChecked = _settings.RevealFade;
         foreach (var (slider, number) in SliderSettings()) slider.Value = number.Get(_settings);
         SetLabelText.Text = _settings.DefaultLabelText;
         SetLabelText.Classes.Remove("invalid");
@@ -342,6 +347,7 @@ public partial class MainWindow
             else if (n.Box == SetTimerDistance) yield return (SetTimerDistanceSlider, n);
             else if (n.Box == SetMeasureShade) yield return (SetMeasureShadeSlider, n);
             else if (n.Box == SetDimOpacity) yield return (SetDimOpacitySlider, n);
+            else if (n.Box == SetRevealFadeMs) yield return (SetRevealFadeMsSlider, n);
             else if (n.Box == SetSightOpacity) yield return (SetSightOpacitySlider, n);
             else if (n.Box == SetSightDim) yield return (SetSightDimSlider, n);
             else if (n.Box == SetSightDoorPadding) yield return (SetSightDoorPaddingSlider, n);
@@ -461,6 +467,7 @@ public partial class MainWindow
         if (on(SetRouteOn)) _settings.RouteOn = SettingDefaults.RouteOn;
         if (on(SetRoutePawns)) _settings.RoutePawns = SettingDefaults.RoutePawns;
         if (on(SetRoutePathfinder)) _settings.RoutePathfinderDiagonals = SettingDefaults.RoutePathfinderDiagonals;
+        if (on(SetRevealFade)) _settings.RevealFade = SettingDefaults.RevealFade;
         if (on(SetLabelText)) _settings.DefaultLabelText = SettingDefaults.DefaultLabelText;
         if (on(PictureToolRows)) _settings.PictureMapHiddenTools = new();
         if (_toastPositionBox is not null && on(_toastPositionBox)) _settings.AddonToastPosition = SettingDefaults.AddonToastPosition;

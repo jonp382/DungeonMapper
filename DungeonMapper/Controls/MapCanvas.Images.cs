@@ -108,13 +108,13 @@ public sealed partial class MapCanvas
 
     // ---- drawing ----
 
-    private void DrawImages(DrawingContext ctx, Point topLeft, Point bottomRight)
+    private void DrawImages(DrawingContext ctx, Point topLeft, Point bottomRight, DateTime now)
     {
         foreach (var im in Document.Images)
         {
             if (im.X + im.W < topLeft.X || im.X > bottomRight.X || im.Y + im.H < topLeft.Y || im.Y > bottomRight.Y) continue;
             var tl = WorldToScreen(im.X, im.Y);
-            DrawImageIn(ctx, im, new Rect(tl.X, tl.Y, im.W * _scale, im.H * _scale), 1);
+            DrawImageIn(ctx, im, new Rect(tl.X, tl.Y, im.W * _scale, im.H * _scale), ItemShown(FadeImageKey(im), now));
         }
     }
 

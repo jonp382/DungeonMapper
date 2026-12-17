@@ -59,14 +59,14 @@ public sealed partial class MapCanvas
         return Color.FromRgb((byte)r, (byte)g, (byte)b);
     }
 
-    private void DrawObjects(DrawingContext ctx, Point topLeft, Point bottomRight)
+    private void DrawObjects(DrawingContext ctx, Point topLeft, Point bottomRight, DateTime now)
     {
         foreach (var o in Document.Objects)
         {
             if (o.X + o.W < topLeft.X || o.X > bottomRight.X || o.Y + o.H < topLeft.Y || o.Y > bottomRight.Y) continue;
             var look = o.EffectiveLook(ObjectTypes);
             var tl = WorldToScreen(o.X, o.Y);
-            DrawObjectShape(ctx, new Rect(tl.X, tl.Y, o.W * _scale, o.H * _scale), look, CaptionText(look, o.DisplayName(ObjectTypes)), 1);
+            DrawObjectShape(ctx, new Rect(tl.X, tl.Y, o.W * _scale, o.H * _scale), look, CaptionText(look, o.DisplayName(ObjectTypes)), ItemShown(FadeObjectKey(o), now));
         }
     }
 

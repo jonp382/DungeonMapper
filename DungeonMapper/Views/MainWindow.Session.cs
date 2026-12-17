@@ -603,6 +603,7 @@ public partial class MainWindow
         KeepPendingImages(pkg.Map);
         // statuses that wore off between two maps the DM sent show their text
         if (Canvas.RemoteDocument is { } before) Canvas.ShowWoreOff(TurnTracker.Diff(before, pkg.Map, n => pkg.Presets.FindPawnStatus(n).NumberDrops));
+        Canvas.RemoteMapName = map; // another map: nothing fades in from the switch
         Canvas.RemoteDocument = pkg.Map;
         _remoteCampaign = pkg.Campaign;
         NotifyPluginsMapChanged();
