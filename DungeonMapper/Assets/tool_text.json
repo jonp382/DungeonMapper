@@ -92,7 +92,7 @@
     "status": "line of sight tool selected"
   },
   "reveal": {
-    "tooltip": "Reveal ({key})",
+    "tooltip": "Reveal ({key}). right-click: reveal view in every tool",
     "hint": "choose what connected players see. revealed floors and items are shown to players, the rest stays hidden. hold shift to invert the current operation.",
     "status": "reveal tool selected. this tool is only effective when networking with connected clients, it does nothing in a local file",
     "hint_picture": [

@@ -303,9 +303,17 @@ public sealed partial class MapCanvas
         if (any) ctx.DrawGeometry(brush, pen, geo);
     }
 
+    /// the reveal view (right-click the Reveal toolbar button, session only):
+    /// the overlay below (dimmed hidden floor, DM only items, regions) in
+    /// every tool. never in the player preview or a joined session
+    public bool RevealView { get; set { field = value; InvalidateVisual(); } }
+
+    /// the reveal overlay is drawn: the reveal tool, or the reveal view
+    private bool RevealOverlayOn => Mode == ToolMode.Reveal || (RevealView && !ReadOnlyView);
+
     private void DrawRevealOverlay(DrawingContext ctx)
     {
-        if (Mode != ToolMode.Reveal) { DrawPictureRegions(ctx); return; }
+        if (!RevealOverlayOn) { DrawPictureRegions(ctx); return; }
 
         // a picture map: the hidden parts of the picture, dimmed, and its regions
         if (Document.Backdrop is { } pb) DrawPictureHidden(ctx, pb);
@@ -352,6 +360,9 @@ public sealed partial class MapCanvas
         foreach (var (w, doors) in Document.AngledDoors)
             foreach (var d in doors)
                 if (d.DmOnly) { var (px, py) = MapDocument.AngledDoorPoint(w, d); Dot(px, py); }
+
+        // another tool with the reveal view on: no reveal tool previews
+        if (Mode != ToolMode.Reveal) return;
 
         // what the drag (or room hover) will change: green shows, red hides
         bool show = _revealDragging ? _revealShowNow : RevealShow != _revealShiftHover;

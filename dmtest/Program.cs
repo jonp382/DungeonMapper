@@ -4497,6 +4497,25 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
         Check(canvas.Document.Revealed.Count == 0 && canvas.Document.RevealableItems().All(MapDocument.IsDmOnly), "manage reveal: a whole map change is one undo step");
         Call("CloseRevealManage");
         Check(!overlay.IsVisible, "manage reveal: closes");
+
+        // the reveal view (step 5): right-click the Reveal button
+        step = "reveal view";
+        var revealBtn = (Avalonia.Controls.Button)t.GetField("ToolReveal", flags)!.GetValue(w)!;
+        bool OverlayOn() => (bool)typeof(MapCanvas).GetProperty("RevealOverlayOn", flags)!.GetValue(canvas)!;
+        Call("SetTool", ToolMode.Select);
+        Check(!OverlayOn() && !revealBtn.Classes.Contains("revealview"), "reveal view: off, the overlay is only in the reveal tool");
+        revealBtn.RaiseEvent(new Avalonia.Input.ContextRequestedEventArgs());
+        Check(canvas.RevealView && OverlayOn() && revealBtn.Classes.Contains("revealview") && !revealBtn.Classes.Contains("active"),
+            "reveal view: a right-click turns it on, the overlay shows in the select tool, the button orange");
+        Call("SetTool", ToolMode.Reveal);
+        Check(revealBtn.Classes.Contains("revealview") && revealBtn.Classes.Contains("active"), "reveal view: with the tool selected the button is both (split)");
+        Call("SetTool", ToolMode.Wall);
+        Check(canvas.RevealView && OverlayOn(), "reveal view: stays on across tools");
+        Call("SetPlayerPreview", true);
+        Check(!OverlayOn(), "reveal view: not in the player preview");
+        Call("SetPlayerPreview", false);
+        revealBtn.RaiseEvent(new Avalonia.Input.ContextRequestedEventArgs());
+        Check(!canvas.RevealView && !OverlayOn() && !revealBtn.Classes.Contains("revealview"), "reveal view: a second right-click turns it off");
     }
     catch (Exception ex)
     {

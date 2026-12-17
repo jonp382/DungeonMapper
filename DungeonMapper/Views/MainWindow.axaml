@@ -32,6 +32,30 @@
             <Setter Property="Background" Value="#2f4a6e" />
             <Setter Property="BorderBrush" Value="#5d8ac4" />
         </Style>
+        <!-- the Reveal button with the reveal view on (right-click it): orange;
+             with the tool selected too, orange left and blue right, a hard edge -->
+        <Style Selector="Button.hot.revealview /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#6e4a1f" />
+            <Setter Property="BorderBrush" Value="#c4893d" />
+        </Style>
+        <Style Selector="Button.hot.revealview.active /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Color="#6e4a1f" Offset="0" />
+                    <GradientStop Color="#6e4a1f" Offset="0.5" />
+                    <GradientStop Color="#2f4a6e" Offset="0.5" />
+                    <GradientStop Color="#2f4a6e" Offset="1" />
+                </LinearGradientBrush>
+            </Setter>
+            <Setter Property="BorderBrush">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Color="#c4893d" Offset="0" />
+                    <GradientStop Color="#c4893d" Offset="0.5" />
+                    <GradientStop Color="#5d8ac4" Offset="0.5" />
+                    <GradientStop Color="#5d8ac4" Offset="1" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
         <Style Selector="Button.hot:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Opacity" Value="0.35" />

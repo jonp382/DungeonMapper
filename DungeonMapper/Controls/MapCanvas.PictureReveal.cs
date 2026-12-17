@@ -397,7 +397,7 @@ public sealed partial class MapCanvas
     private void DrawPictureRegions(DrawingContext ctx)
     {
         if (Document.PictureRegions.Count == 0) return;
-        bool all = Mode == ToolMode.Reveal;
+        bool all = RevealOverlayOn;
         var hover = HoveredPictureRegion;
         foreach (var r in Document.PictureRegions)
         {

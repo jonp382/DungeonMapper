@@ -210,6 +210,8 @@ public partial class MainWindow : Window
         ToolMeasure.Click += (_, _) => SetTool(ToolMode.Measure);
         ToolSight.Click += (_, _) => SetTool(ToolMode.Sight);
         ToolReveal.Click += (_, _) => SetTool(ToolMode.Reveal);
+        // right-click: the reveal view in every tool (session only)
+        ToolReveal.ContextRequested += (_, e) => { SetRevealView(!Canvas.RevealView); e.Handled = true; };
         ToolGrid.Click += (_, _) => SetTool(ToolMode.Grid);
         Canvas.GridChanged += () => { if (Canvas.Mode == ToolMode.Grid) BuildGridPanel(); };
 

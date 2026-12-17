@@ -98,6 +98,16 @@ public partial class MainWindow
         RefreshToolInfo();
     }
 
+    /// the reveal view on or off (right-click the Reveal toolbar button): the
+    /// reveal overlay in every tool, the button orange. not saved
+    private void SetRevealView(bool on)
+    {
+        Canvas.RevealView = on;
+        ToolReveal.Classes.Set("revealview", on);
+        SetStatus(on ? "reveal view on: hidden floor, DM only items and regions show in every tool" : "reveal view off");
+        Canvas.Refresh();
+    }
+
     /// an area is to be revealed or hidden (change makes it): the items
     /// there whose flag would change follow the "items in the area" setting:
     /// the item picker (ask), all of them (always) or none (never). nothing
