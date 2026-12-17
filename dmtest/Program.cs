@@ -7397,15 +7397,23 @@ try { Directory.Delete(imgDir, true); } catch { }
     var foe = new PawnTemplate { Id = "en", Name = "Orc", Affiliation = "Enemy" };
     h.Canvas.Library.Pawns.Add(hero);
     h.Canvas.Library.Pawns.Add(foe);
+    // the left half of the room is revealed to players
+    for (int y = 0; y <= 8; y++) for (int x = 0; x <= 3; x++) h.Doc.Revealed.Add(new CellKey(x, y));
+    var player2 = new PawnTemplate { Id = "pl2", Name = "Scout", Affiliation = "Player" };
+    h.Canvas.Library.Pawns.Add(player2);
     h.Canvas.Mode = ToolMode.Pawn;
     h.Canvas.ArmedPawn = hero;
     h.Click(1, 1);
     h.Canvas.ArmedPawn = foe;
     h.Click(2, 1);
+    h.Canvas.ArmedPawn = player2;
+    h.Click(6, 1);
     Check(h.Doc.Pawns[new CellKey(1, 1)].DmOnly == false && h.Doc.Pawns[new CellKey(2, 1)].DmOnly == true,
-        "player pawns: a new Player pawn starts visible to players, other pawns start DM only");
-    Check(!h.Canvas.NewPawnHidden("pl") && h.Canvas.NewPawnHidden("en") && h.Canvas.NewPawnHidden("missing"),
-        "player pawns: only Player affiliation templates start visible");
+        "player pawns: a new Player pawn on revealed floor starts visible to players, other pawns start DM only");
+    Check(h.Doc.Pawns[new CellKey(6, 1)].DmOnly, "player pawns: a new Player pawn on hidden floor starts DM only");
+    Check(!h.Canvas.NewPawnHidden("pl", new CellKey(1, 1)) && h.Canvas.NewPawnHidden("pl", new CellKey(6, 1))
+        && h.Canvas.NewPawnHidden("en", new CellKey(1, 1)) && h.Canvas.NewPawnHidden("missing", new CellKey(1, 1)),
+        "player pawns: only Player affiliation templates on revealed floor start visible");
 }
 
 // --- hidden / visible badge ---

@@ -2125,8 +2125,11 @@ public sealed partial class MapCanvas : Control
     }
 
     /// whether a new pawn starts DM only: Player pawns start visible to the
-    /// players (user), every other new pawn hidden
-    public bool NewPawnHidden(string templateId) => !(Library.Find(templateId) is { } t && PlayerPawns.Controlled(t));
+    /// players (user) when placed on floor players see, else hidden (user,
+    /// Dec 17); every other new pawn hidden. shown: the players' cells, when
+    /// the caller places many (PlayerShownCells)
+    public bool NewPawnHidden(string templateId, CellKey cell, IReadOnlySet<CellKey>? shown = null) =>
+        !(Library.Find(templateId) is { } t && PlayerPawns.Controlled(t) && (shown ?? Document.PlayerShownCells()).Contains(cell));
 
     /// the select tool's plain click (or a press on an item without a drag):
     /// opens the element under the cursor. a pawn here means a shift+click
@@ -2247,7 +2250,7 @@ public sealed partial class MapCanvas : Control
     public void PlacePawnAt(PawnTemplate t, CellKey cell)
     {
         if (Document.Pawns.ContainsKey(cell)) return;
-        var placed = new Pawn { Cell = cell, TemplateId = t.Id, DmOnly = NewPawnHidden(t.Id) };
+        var placed = new Pawn { Cell = cell, TemplateId = t.Id, DmOnly = NewPawnHidden(t.Id, cell) };
         Document.PlacePawn(placed);
         if (t.Hero && TakeHeroCopies(cell, t.Id) is { } old)
         {

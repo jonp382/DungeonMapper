@@ -140,9 +140,10 @@ public sealed partial class MapCanvas
             if (!statuses.ContainsKey(id) && other is not null) { statuses[id] = other.CloneStatuses(); hidden[id] = other.DmOnly; ids[id] = other.Id; }
         }
         int outside = 0;
+        var shownCells = Document.PlayerShownCells();
         foreach (var (id, cell) in targets)
         {
-            var placed = new Pawn { Cell = cell, TemplateId = id, Statuses = statuses.GetValueOrDefault(id) ?? new(), DmOnly = hidden.TryGetValue(id, out var h) ? h : NewPawnHidden(id) };
+            var placed = new Pawn { Cell = cell, TemplateId = id, Statuses = statuses.GetValueOrDefault(id) ?? new(), DmOnly = hidden.TryGetValue(id, out var h) ? h : NewPawnHidden(id, cell, shownCells) };
             if (ids.TryGetValue(id, out var heroId)) placed.Id = heroId;
             Document.PlacePawn(placed);
             if (!Document.FloorAt(cell.X + 0.5, cell.Y + 0.5)) outside++;
