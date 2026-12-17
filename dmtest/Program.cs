@@ -6818,12 +6818,19 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(sdoc.Pawns[cell].Statuses.Any(e => e is { Name: "frightened", Number: 1 }), "numbered statuses: added with the number 1");
         var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
         panel.UpdateLayout();
-        var up = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.NumericUpDown>().FirstOrDefault(b => (b.Tag as string) == "value:frightened");
-        Check(up is not null && up.Value == 1, "numbered statuses: the pawn view has its number box");
-        up!.Value = 3;
-        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 3, "numbered statuses: the box sets the number");
+        var shownNum = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(b => (b.Tag as string) == "value:frightened");
+        Check(shownNum is not null && shownNum.Text == "1", "numbered statuses: the pawn view has its − n + stepper");
+        var plus = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == "inc:frightened");
+        plus.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        plus.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 3 && shownNum!.Text == "3", "numbered statuses: + steps the number up");
+        var minus = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.Button>().First(b => (b.Tag as string) == "dec:frightened");
+        for (int k = 0; k < 4; k++) minus.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 1, "numbered statuses: − stops at 1");
+        plus.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        plus.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
         CallOn(w, "DoUndo");
-        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 1, "numbered statuses: undo puts the number back");
+        Check(sdoc.Pawns[cell].Statuses.First(e => e.Name == "frightened").Number == 2, "numbered statuses: undo takes back one step (each click is one)");
         // the status manager's numbered box: pawns lose or get their number
         var tab = (Avalonia.Controls.Control)CallOn(w, "BuildStatusesTab")!;
         var host = new Avalonia.Controls.Window { Content = tab }; host.Show(); host.UpdateLayout();
@@ -7244,22 +7251,26 @@ try { Directory.Delete(imgDir, true); } catch { }
         pdoc.Pawns[cell] = new Pawn { Cell = cell, TemplateId = "gob", Statuses = new() { new PawnStatusEntry { Name = "fear", Turns = -1 } } };
         t.GetMethod("CommitStep", flags)!.Invoke(w, new object?[] { "test", pdoc });
         var panel = (Avalonia.Controls.Control)FieldOf(w, "ToolPanel")!;
-        Avalonia.Controls.CheckBox Perm() { panel.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.CheckBox>().First(c => (c.Tag as string) == "permanent:fear"); }
-        Avalonia.Controls.TextBox Box() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.TextBox>().First(b => (b.Tag as string) == "fear");
+        // one line per status (user, Dec 16): a duration button, "∞" or "N turns",
+        // whose pop-up picks until removed or for N turns
+        Avalonia.Controls.Button Dur() { panel.UpdateLayout(); return Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.Button>().First(c => (c.Tag as string) == "turns:fear"); }
+        IEnumerable<Avalonia.LogicalTree.ILogical> Pop() => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants((Avalonia.Controls.StackPanel)Dur().Resources["duration-pop"]!);
+        Avalonia.Controls.RadioButton Radio(string tag) => Pop().OfType<Avalonia.Controls.RadioButton>().First(r => (r.Tag as string) == tag);
+        Avalonia.Controls.TextBox Box() => Pop().OfType<Avalonia.Controls.TextBox>().First(b => (b.Tag as string) == "fear");
+        void Enter() => Box().RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         CallOn(w, "ShowPawnInfo", pdoc.Pawns[cell]);
-        Check(Perm().IsChecked == true && !Box().IsVisible, "permanent: a permanent status shows the box ticked and no turns box");
-        Perm().IsChecked = false;
-        Check(pdoc.Pawns[cell].Statuses[0].Turns == 3 && Box().IsVisible && Box().Text == "3", "permanent: unticking it gives it turns (3) and shows the box");
-        Box().Text = "5";
-        Box().RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
-        Check(pdoc.Pawns[cell].Statuses[0].Turns == 5, "permanent: the turns box sets the turns");
-        Box().Text = "-1";
-        Box().RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
-        Check(pdoc.Pawns[cell].Statuses[0].Turns == 5, "permanent: typing -1 is refused, the checkbox is the way");
-        Perm().IsChecked = true;
-        Check(pdoc.Pawns[cell].Statuses[0].Turns == -1, "permanent: ticking it makes the status permanent");
-        Perm().IsChecked = false;
-        Check(pdoc.Pawns[cell].Statuses[0].Turns == 5, "permanent: unticking it again brings back the last turns");
+        Check(Dur().Content as string == "∞" && Radio("permanent:fear").IsChecked == true && !Box().IsEnabled, "permanent: a permanent status shows ∞, until removed picked, no turns to type");
+        Radio("timed:fear").IsChecked = true;
+        Check(pdoc.Pawns[cell].Statuses[0].Turns == 3 && Box().IsEnabled && Box().Text == "3" && Dur().Content as string == "3 turns", "permanent: for N turns gives it turns (3)");
+        Box().Text = "5"; Enter();
+        Check(pdoc.Pawns[cell].Statuses[0].Turns == 5 && Dur().Content as string == "5 turns", "permanent: the turns box sets the turns");
+        Box().Text = "-1"; Enter();
+        Check(pdoc.Pawns[cell].Statuses[0].Turns == 5, "permanent: typing -1 is refused, until removed is the way");
+        Radio("permanent:fear").IsChecked = true;
+        Check(pdoc.Pawns[cell].Statuses[0].Turns == -1 && Dur().Content as string == "∞", "permanent: until removed makes the status permanent");
+        Radio("timed:fear").IsChecked = true;
+        Check(pdoc.Pawns[cell].Statuses[0].Turns == 5, "permanent: for N turns again brings back the last turns");
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(panel).OfType<Avalonia.Controls.Grid>().Any(g => g.Children.Contains(Dur())), "permanent: on the status's own line");
     }
     catch (Exception ex) { Check(false, $"permanent: window test failed: {(ex.InnerException ?? ex)}"); }
     w.Close();

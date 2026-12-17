@@ -169,13 +169,13 @@ public sealed class ToolPanel : Border
         return cb;
     }
 
-    // a list of named rows under a label (the pawn view's statuses): an
-    // optional dot, the name and an x that removes the row (onRemove gets the
-    // name). an item with a number gets a second line: a "permanent" checkbox
-    // (the number -1) and the number box (a status's turns left, applied on
-    // enter or leaving the box, a bad one shows a red line). empty shows
-    // emptyText. values: a numbered status's number (frightened 2), shown as
-    // a small up / down box beside the name; onValue gets each change.
+    // a list of named rows under a label (the pawn view's statuses), one line
+    // each (user, Dec 16): an optional dot and the name; a numbered status's
+    // number as a small − n + stepper (values, onValue); with a number (the
+    // turns left, -1 = until removed, onNumber) a duration button, "∞" or
+    // "6 turns", whose pop-up picks until removed or for N turns (the same
+    // choice as the status styles editor); an x that removes the row.
+    // empty shows emptyText
     public StackPanel AddRemovableList(string label, IEnumerable<(string name, Control? dot, int? number)> items, Action<string> onRemove,
         Func<int, string?>? checkNumber = null, Action<string, int>? onNumber = null, string? numberTip = null, string emptyText = "none",
         IReadOnlyDictionary<string, int>? values = null, Action<string, int>? onValue = null, int maxValue = 99)
@@ -185,68 +185,118 @@ public sealed class ToolPanel : Border
         foreach (var (name, dot, number) in items)
         {
             var n = name;
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 4 };
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             if (dot is not null) { dot.VerticalAlignment = VerticalAlignment.Center; content.Children.Add(dot); }
             content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (values is not null && onValue is not null && values.TryGetValue(name, out int value))
-            {
-                var up = new NumericUpDown
-                {
-                    Value = value, Minimum = 1, Maximum = maxValue, Increment = 1, FormatString = "0", FontSize = 12,
-                    Width = 88, VerticalAlignment = VerticalAlignment.Center, Classes = { "compact" }, Tag = "value:" + name,
-                };
-                ToolTip.SetTip(up, $"{name}'s number");
-                up.ValueChanged += (_, _) => { if (up.Value is decimal v && (int)v != value) { value = (int)v; onValue(n, value); } };
-                content.Children.Add(up);
-            }
             row.Children.Add(content);
+            if (values is not null && onValue is not null && values.TryGetValue(name, out int value))
+                AddAt(row, NumberStepper(n, value, maxValue, onValue), 1);
+            if (number is int start && onNumber is not null)
+                AddAt(row, DurationButton(n, start, checkNumber, onNumber, numberTip), 2);
             var remove = new Button { Content = "✕", Classes = { "btn", "quiet" }, Tag = "remove:" + name, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 2) };
             ToolTip.SetTip(remove, $"remove {name}");
             remove.Click += (_, _) => { ButtonHook?.Invoke(); onRemove(n); };
-            Grid.SetColumn(remove, 1);
-            row.Children.Add(remove);
-            var wrap = new StackPanel { Spacing = 0 };
-            wrap.Children.Add(row);
-            if (number is int start && onNumber is not null)
-            {
-                bool perm = start < 0;
-                int last = start;
-                // the turns a permanent one gets when unticked: the last count
-                int count = perm ? 3 : start;
-                var box = new TextBox { Text = count.ToString(), Classes = { "field", "number" }, Tag = name, Width = 56, VerticalAlignment = VerticalAlignment.Center, IsVisible = !perm };
-                if (numberTip is not null) ToolTip.SetTip(box, numberTip);
-                var permBox = new CheckBox { Content = "permanent", IsChecked = perm, Tag = "permanent:" + name, VerticalAlignment = VerticalAlignment.Center };
-                var second = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(15, 0, 0, 0) };
-                second.Children.Add(permBox);
-                second.Children.Add(box);
-                var refusal = RefusalLine();
-                permBox.IsCheckedChanged += (_, _) =>
-                {
-                    bool on = permBox.IsChecked == true;
-                    box.IsVisible = !on;
-                    SetRefusal(refusal, null);
-                    int v = on ? -1 : (int.TryParse(box.Text, out int typed) && checkNumber?.Invoke(typed) is null ? typed : count);
-                    if (!on) box.Text = v.ToString();
-                    if (v != last) { last = v; onNumber(n, v); }
-                };
-                void Apply()
-                {
-                    string? why = int.TryParse(box.Text, out int v) ? checkNumber?.Invoke(v) : "a whole number";
-                    SetRefusal(refusal, why);
-                    if (why is null && v != last) { last = v; count = v; onNumber(n, v); }
-                }
-                box.TextChanged += (_, _) => SetRefusal(refusal, int.TryParse(box.Text, out int v) ? checkNumber?.Invoke(v) : "a whole number");
-                box.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { Apply(); e.Handled = true; } };
-                box.LostFocus += (_, _) => Apply();
-                wrap.Children.Add(second);
-                wrap.Children.Add(refusal);
-            }
-            list.Children.Add(wrap);
+            AddAt(row, remove, 3);
+            list.Children.Add(row);
         }
         if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = emptyText, Classes = { "hint" } });
         Target.Children.Add(list);
         return list;
+    }
+
+    /// after a duration pop-up closed with a change (the pawn view rebuilds then,
+    /// not while it is open: a rebuild would close it mid-edit)
+    public Action? AfterDurationPopup { get; set; }
+
+    private static void AddAt(Grid g, Control c, int column) { Grid.SetColumn(c, column); g.Children.Add(c); }
+
+    // − 2 +: one click a step, 1 to the most
+    private Control NumberStepper(string name, int value, int max, Action<string, int> onValue)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var shown = new TextBlock { Text = value.ToString(), MinWidth = 18, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Classes = { "body" }, Tag = "value:" + name };
+        ToolTip.SetTip(shown, $"{name}'s number");
+        Button Step(string text, int by, string tag)
+        {
+            var b = new Button { Content = text, Classes = { "btn", "quiet" }, Padding = new Thickness(5, 0), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, Tag = tag + name };
+            ToolTip.SetTip(b, by < 0 ? $"{name} down one" : $"{name} up one");
+            b.Click += (_, _) =>
+            {
+                ButtonHook?.Invoke();
+                int v = Math.Clamp(value + by, 1, max);
+                if (v == value) return;
+                value = v;
+                shown.Text = v.ToString();
+                onValue(name, v);
+            };
+            return b;
+        }
+        sp.Children.Add(Step("−", -1, "dec:"));
+        sp.Children.Add(shown);
+        sp.Children.Add(Step("+", 1, "inc:"));
+        return sp;
+    }
+
+    // "∞" or "6 turns"; its pop-up: until removed, or for [n] turns
+    private Control DurationButton(string name, int start, Func<int, string?>? checkNumber, Action<string, int> onNumber, string? tip)
+    {
+        int last = start;
+        bool changed = false;
+        int count = start < 0 ? 3 : start; // what a permanent one gets when it is timed again
+        string Label(int v) => v < 0 ? "∞" : v == 1 ? "1 turn" : $"{v} turns";
+        var btn = new Button { Content = Label(start), Classes = { "btn" }, Padding = new Thickness(6, 1), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, Tag = "turns:" + name };
+        ToolTip.SetTip(btn, (tip ?? "turns left") + ": click to change");
+        var forever = new RadioButton { Content = "until removed", GroupName = "dur-" + name, IsChecked = start < 0, Tag = "permanent:" + name };
+        var timed = new RadioButton { Content = "for", GroupName = "dur-" + name, IsChecked = start >= 0, VerticalAlignment = VerticalAlignment.Center, Tag = "timed:" + name };
+        var box = new TextBox { Text = count.ToString(), Classes = { "field", "number" }, Tag = name, Width = 56, IsEnabled = start >= 0, VerticalAlignment = VerticalAlignment.Center };
+        if (tip is not null) ToolTip.SetTip(box, tip);
+        var refusal = RefusalLine();
+        void Set(int v)
+        {
+            if (v == last) return;
+            last = v;
+            changed = true;
+            if (v >= 0) count = v;
+            btn.Content = Label(v);
+            onNumber(name, v);
+        }
+        forever.IsCheckedChanged += (_, _) => { if (forever.IsChecked == true) { box.IsEnabled = false; SetRefusal(refusal, null); Set(-1); } };
+        timed.IsCheckedChanged += (_, _) =>
+        {
+            if (timed.IsChecked != true) return;
+            box.IsEnabled = true;
+            Set(int.TryParse(box.Text, out int typed) && checkNumber?.Invoke(typed) is null ? typed : count);
+        };
+        void Apply()
+        {
+            if (timed.IsChecked != true) return;
+            string? why = int.TryParse(box.Text, out int v) ? checkNumber?.Invoke(v) : "a whole number";
+            SetRefusal(refusal, why);
+            if (why is null) Set(v);
+        }
+        box.TextChanged += (_, _) => SetRefusal(refusal, int.TryParse(box.Text, out int v) ? checkNumber?.Invoke(v) : "a whole number");
+        box.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { Apply(); e.Handled = true; } };
+        box.LostFocus += (_, _) => Apply();
+        var timedRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        timedRow.Children.Add(timed);
+        timedRow.Children.Add(box);
+        timedRow.Children.Add(new TextBlock { Text = "turns", VerticalAlignment = VerticalAlignment.Center });
+        var pop = new StackPanel { Spacing = 4, Tag = "duration-pop:" + name };
+        pop.Children.Add(forever);
+        pop.Children.Add(timedRow);
+        pop.Children.Add(refusal);
+        btn.Flyout = new Flyout { Content = pop, Placement = PlacementMode.BottomEdgeAlignedRight };
+        btn.Flyout.Closed += (_, _) =>
+        {
+            Apply();
+            if (!changed) return;
+            changed = false;
+            AfterDurationPopup?.Invoke();
+        };
+        // the pop-up's pieces, for tests (a flyout's content is not in the visual tree until shown)
+        btn.Resources["duration-pop"] = pop;
+        return btn;
     }
 
     // a read only facts box (counts). returns the text so the caller can update it in place

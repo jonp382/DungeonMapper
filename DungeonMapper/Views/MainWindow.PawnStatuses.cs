@@ -31,6 +31,7 @@ public partial class MainWindow
             .Select(s => (s.Name, (Control?)new Ellipse { Width = 9, Height = 9, Fill = Rgb((s.R, s.G, s.B)) },
                 // turns left only while an addon counts them (the combat addon)
                 TimedStatuses ? (int?)pawn.Statuses.First(e => e.Name == s.Name).Turns : null));
+        ToolPanel.AfterDurationPopup = () => { if (PawnAt(cell) is { } now) ShowPawnInfo(now); };
         ToolPanel.AddRemovableList("statuses", items,
             name => Avalonia.Threading.Dispatcher.UIThread.Post(() => RemovePawnStatus(cell, name)),
             TimedStatuses ? v => v >= 1 && v <= TurnTracker.MaxTurns ? null : $"1 to {TurnTracker.MaxTurns} turns" : null,
@@ -104,6 +105,8 @@ public partial class MainWindow
         {
             var focused = FocusManager?.GetFocusedElement() as Visual;
             bool inPanel = focused is not null && (focused == ToolPanel || focused.GetVisualAncestors().Contains(ToolPanel));
+            // a duration pop-up open: it rebuilds when it closes (AfterDurationPopup)
+            if (focused is not null && focused.GetVisualAncestors().Append(focused).Any(v => v is Avalonia.Controls.Primitives.PopupRoot || v is Avalonia.Controls.Primitives.OverlayPopupHost)) inPanel = true;
             if (!inPanel && PawnAt(cell) is { } now) ShowPawnInfo(now);
         });
     }
