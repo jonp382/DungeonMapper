@@ -76,7 +76,7 @@ local dm = ...
 | `dm.files.open_text { title, extensions = { "json" }, on_open = fn(text, name) }` | asks the user for a text file (2 MB at most). The addon gets its text and name, never the path. Nothing happens if they cancel |
 | `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
 | `dm.map.badge({ [pawn id] = { text, color } })` | a short text (24 characters at most) in a dark pill on the middle of those pawns, in its color, on this app only; `{}` clears them |
-| `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()` |
+| `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()`. The app's own keys come first (F9 is its frame rate counter) |
 | `dm.statuses.timed(on)` | says this addon counts status turns down. Statuses show turns left and timers only while some addon says so |
 
 ### Map data

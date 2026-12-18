@@ -57,6 +57,7 @@ You can change the tool letters, and the zoom to fit key, in the hotkeys menu.
 | Delete | Delete the item you clicked, or, with a region selected, choose what in it to delete |
 | Shift+Delete | Delete everything in the selected region, without asking |
 | Esc | Cancel what you are doing, or close a menu |
+| F9 | Show or hide the frame rate counter |
 
 ## Campaigns and maps
 

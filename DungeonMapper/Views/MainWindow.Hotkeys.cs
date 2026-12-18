@@ -34,6 +34,7 @@ public partial class MainWindow
         ("Esc", "cancel a move, polygon, wall line or formation deploy, or close a menu"),
         ("Right or middle drag", "pan"),
         ("Wheel", "zoom"),
+        ("F9", "show or hide the frame rate counter"),
     ];
 
     private sealed record HotkeyRow(string Mode, TextBox Box, TextBlock Error, Button Reset);

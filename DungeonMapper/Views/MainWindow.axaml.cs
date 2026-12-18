@@ -343,6 +343,13 @@ public partial class MainWindow : Window
         // trigger tool hotkeys
         if (IsTyping()) { base.OnKeyDown(e); return; }
         if (e.Key is Key.LeftShift or Key.RightShift) Canvas.RefreshCursor(true);
+        // F9: Avalonia's frame rate overlay (frames a second and frame times),
+        // to check how smooth zooming and panning run on this machine
+        if (e.Key == Key.F9 && e.KeyModifiers == KeyModifiers.None)
+        {
+            RendererDiagnostics.DebugOverlays ^= Avalonia.Rendering.RendererDebugOverlays.Fps;
+            e.Handled = true; return;
+        }
         if (Canvas.PlayerPreview && PreviewKey(e)) { e.Handled = true; return; }
         if (_client is not null && PlayerKey(e)) { e.Handled = true; return; }
 

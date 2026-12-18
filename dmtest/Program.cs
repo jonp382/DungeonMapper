@@ -11287,7 +11287,7 @@ try { Directory.Delete(imgDir, true); } catch { }
             s.show()
             dm.on("map_changed", draw)
             draw()
-            dm.hotkey { id = "tick", key = "F9", on_press = function()
+            dm.hotkey { id = "tick", key = "F8", on_press = function()
               local ids, marks = {}, {}
               for _, p in ipairs(dm.map.pawns()) do ids[#ids + 1] = p.id; marks[p.id] = "#00ff00" end
               dm.map.mark(marks)
@@ -11322,7 +11322,7 @@ try { Directory.Delete(imgDir, true); } catch { }
             Check(frame.IsVisible && All<Avalonia.Controls.Border>(frame).Any(b => b.Tag as string == "portrait" && b.Classes.Contains("selected")) && All<Avalonia.Controls.TextBlock>(frame).Any(b => b.Text == "Goblin"),
                 "combat hooks: the strip shows under the toolbar with a portrait per pawn");
             void Key(Avalonia.Input.Key k) { w.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = k }); Pump(); }
-            Key(Avalonia.Input.Key.F9);
+            Key(Avalonia.Input.Key.F8);
             var canvas = F<DungeonMapper.Controls.MapCanvas>("Canvas");
             var p = hdoc.Pawns[gob.Cell];
             Check(p.Statuses.Count == 1 && p.Statuses[0] is { Name: "blind", Turns: 2 } && hdoc.PluginData["hooks"]["n"]!.ToJsonString() == "1",
@@ -11456,7 +11456,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         Directory.Delete(Path.Combine(root, "badext"), true);
         Addon("sheet", """
             local dm = ...
-            dm.hotkey { id = "hp", key = "F9", on_press = function()
+            dm.hotkey { id = "hp", key = "F8", on_press = function()
               dm.campaign.edit("ana's hp", function(d)
                 d.characters = d.characters or {}
                 for _, t in ipairs(dm.campaign.pawn_types()) do d.characters[t.id] = { hp = 20 } end
@@ -11485,7 +11485,7 @@ try { Directory.Delete(imgDir, true); } catch { }
             wlib.Pawns.Add(new PawnTemplate { Id = "pc", Name = "Ana", Affiliation = "Player" });
             wlib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc", Affiliation = "Enemy" });
             CallOn(dm, "CommitCampaignStep", "pawns");
-            dm.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.F9 });
+            dm.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.F8 });
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             MapProject Proj() => (MapProject)FieldOf(dm, "_project")!;
             Check(Proj().PluginData.TryGetValue("sheet", out var sd) && sd["characters"]!.AsObject().Count == 2, "campaign data: the addon's edit lands in the campaign");
