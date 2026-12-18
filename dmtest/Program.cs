@@ -1317,7 +1317,10 @@ Check(!d.Cells.Contains(new CellKey(0, 0)) && d.Cells.Contains(new CellKey(5, 5)
     var mouse = new Point(200, 150);
     var under = new Point(cv.ViewCenter.X + (200 - 400) / s0, cv.ViewCenter.Y + (150 - 300) / s0);
     for (int i = 0; i < 3; i++) Avalonia.Headless.HeadlessWindowExtensions.MouseWheel(win, mouse, new Vector(0, 1));
-    Check(Math.Abs(cv.ViewScale - s0) < 0.001 && Math.Abs(cv.WheelZoomTarget - s0 * Math.Pow(MapCanvas.WheelStep, 3)) < 0.001,
+    // the zoom steps once per drawn frame (FrameLoop), and headless may draw
+    // some frames already: eased means it has not reached the target yet
+    Check(cv.ViewScale >= s0 - 0.001 && cv.ViewScale < s0 * Math.Pow(MapCanvas.WheelStep, 3) * 0.999
+        && Math.Abs(cv.WheelZoomTarget - s0 * Math.Pow(MapCanvas.WheelStep, 3)) < 0.001,
         "wheel zoom: three notches aim three steps in, easing there instead of jumping");
     cv.FinishWheelZoom();
     var underAfter = new Point(cv.ViewCenter.X + (200 - 400) / cv.ViewScale, cv.ViewCenter.Y + (150 - 300) / cv.ViewScale);
@@ -9216,7 +9219,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         hover.SetValue(w, null);
         t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "pawns" });
         Check(!PlayerCell().IsVisible && Avalonia.Controls.Grid.GetColumnSpan(demo) == 2, "settings demo: the players' view only shows on the reveal page");
-        bool Gliding() => typeof(MapCanvas).GetField("_glideTimer", flags)!.GetValue(demo) is Avalonia.Threading.DispatcherTimer { IsEnabled: true };
+        bool Gliding() => typeof(MapCanvas).GetField("_glideTimer", flags)!.GetValue(demo) is DungeonMapper.Controls.FrameLoop { IsRunning: true };
         Check(Gliding(), "settings demo: clicking a category glides there instead of jumping");
         demo.FinishGlide();
         t.GetMethods(flags).First(m => m.Name == "SelectSettingsCategory").Invoke(w, new object[] { "hotkeys" });

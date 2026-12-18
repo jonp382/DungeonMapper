@@ -10,7 +10,7 @@ namespace DungeonMapper.Controls;
 public partial class MapCanvas
 {
     public const double GlideMs = 350;
-    private DispatcherTimer? _glideTimer;
+    private FrameLoop? _glideTimer;
     private DateTime _glideStart;
     private (double scale, Point center) _glideFrom, _glideTo;
 
@@ -48,16 +48,12 @@ public partial class MapCanvas
         _glideFrom = (_scale, ViewCenter);
         _glideTo = (scale, center);
         _glideStart = DateTime.Now;
-        if (_glideTimer is null)
-        {
-            _glideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-            _glideTimer.Tick += (_, _) => GlideStep();
-        }
+        _glideTimer ??= new FrameLoop(this, GlideStep);
         _glideTimer.Start();
     }
 
     /// a glide is under way
-    public bool Gliding => _glideTimer is { IsEnabled: true };
+    public bool Gliding => _glideTimer is { IsRunning: true };
 
     /// the user took the view (a pan or a wheel zoom): the glide stops where it is
     private void StopGlide() => _glideTimer?.Stop();
@@ -65,7 +61,7 @@ public partial class MapCanvas
     /// jumps to the end of a glide in progress (tests: timers do not tick headless)
     public void FinishGlide()
     {
-        if (_glideTimer is not { IsEnabled: true }) return;
+        if (_glideTimer is not { IsRunning: true }) return;
         _glideTimer.Stop();
         SetView(_glideTo.scale, _glideTo.center);
     }
@@ -107,13 +103,13 @@ public partial class MapCanvas
     // stepping. the world point under the mouse stays under it.
     public const double WheelStep = 1.15;
     private const double WheelEaseMs = 70; // time constant: most of the way in ~150 ms
-    private DispatcherTimer? _wheelTimer;
+    private FrameLoop? _wheelTimer;
     private DateTime _wheelLast;
     private double _wheelTarget;
     private Point _wheelAnchorWorld, _wheelAnchorScreen;
 
     /// the zoom the wheel is easing toward (the current zoom when idle)
-    public double WheelZoomTarget => _wheelTimer is { IsEnabled: true } ? _wheelTarget : _scale;
+    public double WheelZoomTarget => _wheelTimer is { IsRunning: true } ? _wheelTarget : _scale;
 
     /// one wheel notch at a screen point: +1 in, -1 out
     public void WheelZoom(Point screen, int notches)
@@ -124,12 +120,8 @@ public partial class MapCanvas
         // the anchor is where the mouse is now, on the view as it is now
         _wheelAnchorScreen = screen;
         _wheelAnchorWorld = ScreenToWorld(screen);
-        if (_wheelTimer is null)
-        {
-            _wheelTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-            _wheelTimer.Tick += (_, _) => WheelStepNow();
-        }
-        if (!_wheelTimer.IsEnabled) { _wheelLast = DateTime.Now; _wheelTimer.Start(); }
+        _wheelTimer ??= new FrameLoop(this, WheelStepNow);
+        if (!_wheelTimer.IsRunning) { _wheelLast = DateTime.Now; _wheelTimer.Start(); }
     }
 
     private void WheelStepNow()
@@ -157,7 +149,7 @@ public partial class MapCanvas
     /// jumps to the end of a wheel zoom in progress (tests: timers do not tick headless)
     public void FinishWheelZoom()
     {
-        if (_wheelTimer is not { IsEnabled: true }) return;
+        if (_wheelTimer is not { IsRunning: true }) return;
         _wheelTimer.Stop();
         SetWheelScale(_wheelTarget);
     }
