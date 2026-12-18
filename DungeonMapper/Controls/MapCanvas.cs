@@ -661,16 +661,31 @@ public sealed partial class MapCanvas : Control
                 new GradientStop(Color.FromArgb((byte)(alpha * 0.45), 0, 0, 0), 0.4),
                 new GradientStop(Color.FromArgb(0, 0, 0, 0), 1),
             },
-        };
+        }.ToImmutable();
         var r = (alpha,
             Grad(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(0, 1, RelativeUnit.Relative)),
             Grad(new RelativePoint(0, 1, RelativeUnit.Relative), new RelativePoint(0, 0, RelativeUnit.Relative)),
             Grad(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative)),
             Grad(new RelativePoint(1, 0, RelativeUnit.Relative), new RelativePoint(0, 0, RelativeUnit.Relative)),
-            (IBrush)new SolidColorBrush(Color.FromArgb((byte)alpha, 0, 0, 0)));
+            (IBrush)new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb((byte)alpha, 0, 0, 0)));
         _wallShadowBrushes = r;
         return (r.Item2, r.Item3, r.Item4, r.Item5, r.Item6);
     }
+
+    // the straight runs' gradient in screen pixels, repeating every cell:
+    // the same eased stops as WallShadowBrushes over the reach (f of a cell),
+    // clear for the rest of the cell
+    private static IBrush RepeatingShadow(int alpha, double f, Point start, Point end) => new Avalonia.Media.Immutable.ImmutableLinearGradientBrush(
+        new[]
+        {
+            new Avalonia.Media.Immutable.ImmutableGradientStop(0, Color.FromArgb((byte)alpha, 0, 0, 0)),
+            new Avalonia.Media.Immutable.ImmutableGradientStop(0.4 * f, Color.FromArgb((byte)(alpha * 0.45), 0, 0, 0)),
+            new Avalonia.Media.Immutable.ImmutableGradientStop(f, Color.FromArgb(0, 0, 0, 0)),
+            new Avalonia.Media.Immutable.ImmutableGradientStop(1, Color.FromArgb(0, 0, 0, 0)),
+        },
+        spreadMethod: GradientSpreadMethod.Repeat,
+        startPoint: new RelativePoint(start, RelativeUnit.Absolute),
+        endPoint: new RelativePoint(end, RelativeUnit.Absolute));
 
     // the wall shadow's shapes for the whole map, worked out once per change
     // of the map: straight runs of wall edges with floor on the same side
@@ -746,6 +761,21 @@ public sealed partial class MapCanvas : Control
         double reach = Math.Min(_scale * WallShadowReach, WallShadowMaxPx);
         double half = WallWidth / 2; // the shadow starts at the wall's edge
         var shapes = WallShadowShapesNow();
+        // every straight run of one direction is one shape filled with one
+        // gradient that repeats every cell (walls sit on cell lines and the
+        // reach is under a cell), so the GPU gets four draws, not one per run:
+        // a gradient per small rectangle could not be batched and cost a third
+        // of the frame at zoom to fit (user, Dec 18: 61 fps zooming, 94 without)
+        var o = WorldToScreen(0, 0);
+        var groups = new StreamGeometry[4];
+        var opens = new StreamGeometryContext?[4];
+        StreamGeometryContext Open(int kind) => opens[kind] ??= (groups[kind] = new StreamGeometry()).Open();
+        static void AddRect(StreamGeometryContext g, Rect r)
+        {
+            g.BeginFigure(r.TopLeft, true);
+            g.LineTo(r.TopRight); g.LineTo(r.BottomRight); g.LineTo(r.BottomLeft);
+            g.EndFigure(true);
+        }
         foreach (var (kind, line, from, to) in shapes.Runs)
         {
             if (kind < 2)
@@ -753,17 +783,29 @@ public sealed partial class MapCanvas : Control
                 if (line < topLeft.Y - 1 || line > bottomRight.Y + 1 || to < topLeft.X || from > bottomRight.X) continue;
                 var p0 = WorldToScreen(from, line);
                 double w = (to - from) * _scale;
-                if (kind == 0) ctx.FillRectangle(down, new Rect(p0.X, p0.Y + half, w, reach));
-                else ctx.FillRectangle(up, new Rect(p0.X, p0.Y - half - reach, w, reach));
+                AddRect(Open(kind), kind == 0 ? new Rect(p0.X, p0.Y + half, w, reach) : new Rect(p0.X, p0.Y - half - reach, w, reach));
             }
             else
             {
                 if (line < topLeft.X - 1 || line > bottomRight.X + 1 || to < topLeft.Y || from > bottomRight.Y) continue;
                 var p0 = WorldToScreen(line, from);
                 double h = (to - from) * _scale;
-                if (kind == 2) ctx.FillRectangle(right, new Rect(p0.X + half, p0.Y, reach, h));
-                else ctx.FillRectangle(left, new Rect(p0.X - half - reach, p0.Y, reach, h));
+                AddRect(Open(kind), kind == 2 ? new Rect(p0.X + half, p0.Y, reach, h) : new Rect(p0.X - half - reach, p0.Y, reach, h));
             }
+        }
+        for (int kind = 0; kind < 4; kind++)
+        {
+            if (opens[kind] is not { } g) continue;
+            g.Dispose();
+            // from the wall's edge (dark) into the floor, one cell per repeat
+            var (start, end) = kind switch
+            {
+                0 => (new Point(0, o.Y + half), new Point(0, o.Y + half + _scale)),
+                1 => (new Point(0, o.Y - half), new Point(0, o.Y - half - _scale)),
+                2 => (new Point(o.X + half, 0), new Point(o.X + half + _scale, 0)),
+                _ => (new Point(o.X - half, 0), new Point(o.X - half - _scale, 0)),
+            };
+            ctx.DrawGeometry(RepeatingShadow(alpha, reach / _scale, start, end), null, groups[kind]);
         }
         // slanted walls: the same gradient, turned to the wall, on each side
         // that is angled floor
@@ -807,7 +849,7 @@ public sealed partial class MapCanvas : Control
 
     private double WallWidth => Math.Clamp(Settings.WallThickness, AppSettings.MinWallThickness, AppSettings.MaxWallThickness);
 
-    private Pen? _wallPenField; private int _wpR, _wpG, _wpB; private double _wpW;
+    private IPen? _wallPenField; private int _wpR, _wpG, _wpB; private double _wpW;
     private IPen WallPen
     {
         get
@@ -817,7 +859,7 @@ public sealed partial class MapCanvas : Control
                 _wpR = Settings.WallR; _wpG = Settings.WallG; _wpB = Settings.WallB; _wpW = WallWidth;
                 // square caps close the notch where two thick walls meet at a corner
                 _wallPenField = new Pen(new SolidColorBrush(Color.FromRgb((byte)_wpR, (byte)_wpG, (byte)_wpB)), _wpW,
-                    lineCap: PenLineCap.Square);
+                    lineCap: PenLineCap.Square).ToImmutable();
             }
             return _wallPenField;
         }
@@ -1002,9 +1044,66 @@ public sealed partial class MapCanvas : Control
         return (geo, fminX, fminY, fmaxX, fmaxY);
     }
 
+    // grid lines inside room cells: a cell edge with floor cells on both
+    // sides, runs along a line joined, one shape per pen. no clip: lines drawn
+    // one by one under a clip shaped like every floor rectangle made the GPU
+    // rebuild that clip each frame (user, Dec 18: 61 fps zooming, 88 without
+    // the floor grid). the floor's outer edge gets no line (the clip let half
+    // of one show there; walls cover it)
+    private void DrawCellGridLines(DrawingContext ctx, List<CellKey> cells, int sp, IPen majorPen, IPen minorPen)
+    {
+        bool minorOn = Settings.ShowMinorGrid;
+        var vertical = new Dictionary<int, List<int>>();   // x -> rows y with an edge at x between y..y+1
+        var horizontal = new Dictionary<int, List<int>>(); // y -> columns
+        foreach (var c in cells)
+        {
+            if (Document.Cells.Contains(new CellKey(c.X + 1, c.Y)) && (sp == 1 || minorOn || FloorMod(c.X + 1, sp) == 0))
+            {
+                if (!vertical.TryGetValue(c.X + 1, out var l)) vertical[c.X + 1] = l = new List<int>();
+                l.Add(c.Y);
+            }
+            if (Document.Cells.Contains(new CellKey(c.X, c.Y + 1)) && (sp == 1 || minorOn || FloorMod(c.Y + 1, sp) == 0))
+            {
+                if (!horizontal.TryGetValue(c.Y + 1, out var l)) horizontal[c.Y + 1] = l = new List<int>();
+                l.Add(c.X);
+            }
+        }
+        StreamGeometry? major = null, minor = null;
+        StreamGeometryContext? gMajor = null, gMinor = null;
+        StreamGeometryContext For(int line)
+        {
+            if (sp == 1 || FloorMod(line, sp) == 0) return gMajor ??= (major = new StreamGeometry()).Open();
+            return gMinor ??= (minor = new StreamGeometry()).Open();
+        }
+        void Runs(Dictionary<int, List<int>> lines, bool isVertical)
+        {
+            foreach (var (line, at) in lines)
+            {
+                at.Sort();
+                var g = For(line);
+                for (int i = 0; i < at.Count;)
+                {
+                    int j = i;
+                    while (j + 1 < at.Count && at[j + 1] <= at[j] + 1) j++;
+                    var a = isVertical ? WorldToScreen(line, at[i]) : WorldToScreen(at[i], line);
+                    var b = isVertical ? WorldToScreen(line, at[j] + 1) : WorldToScreen(at[j] + 1, line);
+                    g.BeginFigure(a, false);
+                    g.LineTo(b);
+                    g.EndFigure(false);
+                    i = j + 1;
+                }
+            }
+        }
+        Runs(vertical, true);
+        Runs(horizontal, false);
+        gMajor?.Dispose(); gMinor?.Dispose();
+        if (major is not null) ctx.DrawGeometry(null, majorPen, major);
+        if (minor is not null) ctx.DrawGeometry(null, minorPen, minor);
+    }
+
     // grid lines over the world box x0..x1, y0..y1. the caller clips them to
     // a floor.
-    private void DrawGridLines(DrawingContext ctx, double x0, double y0, double x1, double y1, int sp, Pen majorPen, Pen minorPen)
+    private void DrawGridLines(DrawingContext ctx, double x0, double y0, double x1, double y1, int sp, IPen majorPen, IPen minorPen)
     {
         if (x1 < x0 || y1 < y0) return;
         double top = WorldToScreen(0, y0).Y, bottom = WorldToScreen(0, y1).Y;
@@ -1128,8 +1227,8 @@ public sealed partial class MapCanvas : Control
         // these lines are only drawn inside floors, so the floor grid opacity
         // setting goes straight into their alpha
         byte gridAlpha = (byte)Math.Round(255 * Math.Clamp(Settings.FloorGridOpacity, 0, 100) / 100.0);
-        var majorPen = new Pen(new SolidColorBrush(Color.FromArgb(gridAlpha, (byte)Settings.MajorGridR, (byte)Settings.MajorGridG, (byte)Settings.MajorGridB)), 1);
-        var minorPen = new Pen(new SolidColorBrush(Color.FromArgb(gridAlpha, (byte)Settings.MinorGridR, (byte)Settings.MinorGridG, (byte)Settings.MinorGridB)), 1);
+        var majorPen = new Avalonia.Media.Immutable.ImmutablePen(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(gridAlpha, (byte)Settings.MajorGridR, (byte)Settings.MajorGridG, (byte)Settings.MajorGridB)), 1);
+        var minorPen = new Avalonia.Media.Immutable.ImmutablePen(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(gridAlpha, (byte)Settings.MinorGridR, (byte)Settings.MinorGridG, (byte)Settings.MinorGridB)), 1);
         // Fill CONTIGUOUS CELLS AS ONE MERGED RECTANGLE per maximal block, so a
         // room built from adjacent cells (e.g. a 10x10 room = 4 connected 5x5
         // tiles) renders as one contiguous square. Filling each cell as its own
@@ -1215,9 +1314,8 @@ public sealed partial class MapCanvas : Control
         // every 5ft cell edge; at sp==1 minor coincides with major so all lines
         // are major.
         if (gridAlpha == 0) floodFloors.Clear(); // nothing to draw, skip the clipped passes
-        if (floorClip.Children.Count > 0 && gridAlpha > 0)
-            using (ctx.PushGeometryClip(floorClip))
-                DrawGridLines(ctx, topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y, sp, majorPen, minorPen);
+        if (visibleCells.Count > 0 && gridAlpha > 0)
+            DrawCellGridLines(ctx, visibleCells, sp, majorPen, minorPen);
         // flood floors clip one at a time, each keeps its own even-odd holes.
         // lines are limited to the region's box so many regions stay cheap.
         foreach (var (geo, fx0, fy0, fx1, fy1) in floodFloors)
@@ -1278,7 +1376,7 @@ public sealed partial class MapCanvas : Control
         // iterated every wall in the document on every frame, on-screen or not.
         foreach (var (e, has) in Document.Walls)
         {
-            if (!has) continue;
+            if (!has || benchNoWalls) continue; //BENCH
             var seg = EdgeSegment(e);
             if (Math.Max(seg.a.X, seg.b.X) < topLeft.X || Math.Min(seg.a.X, seg.b.X) > bottomRight.X
                 || Math.Max(seg.a.Y, seg.b.Y) < topLeft.Y || Math.Min(seg.a.Y, seg.b.Y) > bottomRight.Y) continue;
@@ -1290,7 +1388,7 @@ public sealed partial class MapCanvas : Control
         // the next wall along, which a later wall would otherwise draw over
         foreach (var (e, door) in Document.Doors)
         {
-            if (!Document.HasWall(e)) continue;
+            if (!Document.HasWall(e) || benchNoWalls) continue; //BENCH
             var seg = EdgeSegment(e);
             if (Math.Max(seg.a.X, seg.b.X) + 1 < topLeft.X || Math.Min(seg.a.X, seg.b.X) - 1 > bottomRight.X
                 || Math.Max(seg.a.Y, seg.b.Y) + 1 < topLeft.Y || Math.Min(seg.a.Y, seg.b.Y) - 1 > bottomRight.Y) continue;
