@@ -1136,6 +1136,7 @@ public sealed partial class MapCanvas : Control
     private (int px, int sp, bool minor, double rMajor, double rMinor, Color col) _dotTileKey;
     private void DrawGridDots(DrawingContext ctx, Point topLeft, Point bottomRight, int sp)
     {
+        if (BenchSkip.Contains("dots")) return; //BENCH
         bool minor = sp > 1 && Settings.ShowMinorGrid && _scale >= 8;
         int step = minor ? 1 : sp;
         if (_scale * step < 8) return;
@@ -1202,6 +1203,7 @@ public sealed partial class MapCanvas : Control
             ctx.FillRectangle(_dotBrush, new Rect(-ox / k, -oy / k, Bounds.Width / k + px, Bounds.Height / k + px));
     }
 
+    public static string BenchSkip = ""; //BENCH DM_FRAMEBENCH phases
     private Point _lastViewOffset; private double _lastViewScale;
     public override void Render(DrawingContext ctx)
     {
@@ -1374,6 +1376,7 @@ public sealed partial class MapCanvas : Control
         // Walls, with door symbol where a door exists. Culled to the visible
         // window: a 100x100 room adds 400 perimeter walls, and the old loop
         // iterated every wall in the document on every frame, on-screen or not.
+        bool benchNoWalls = BenchSkip.Contains("walls"); //BENCH
         foreach (var (e, has) in Document.Walls)
         {
             if (!has || benchNoWalls) continue; //BENCH
@@ -1428,6 +1431,7 @@ public sealed partial class MapCanvas : Control
         // Labels: centered vertically in their range, aligned across it
         foreach (var l in Document.Labels)
         {
+            if (BenchSkip.Contains("labels")) break; //BENCH
             if (l.Cell.X + l.W < topLeft.X || l.Cell.X > bottomRight.X || l.Cell.Y + l.H < topLeft.Y || l.Cell.Y > bottomRight.Y) continue;
             // the label being edited in place is drawn by the edit box instead
             if (ReferenceEquals(l, EditingLabel)) continue;

@@ -2929,7 +2929,62 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     Check(!(cp.r == 235 && cp.g == 235 && cp.b == 240), "wall thickness: clamped to 20 pixels");
 }
 
-// DOTBENCH=1: time frames over an eased zoom sweep, then exit (not a check)
+// DOTBENCH=1: time frames over an eased zoom sweep, then exit (not a check).
+// BENCHMAP=<file.map> [BENCHSETTINGS=<settings.json>]: zoom vs pan on that map
+if (Environment.GetEnvironmentVariable("BENCHMAP") is { Length: > 0 } benchMap)
+{
+    using var bh = new CanvasHarness();
+    if (Environment.GetEnvironmentVariable("BENCHSETTINGS") is { Length: > 0 } bset)
+        bh.Canvas.Settings = AppSettings.Parse(File.ReadAllText(bset)) ?? AppSettings.Default();
+    var proj = MapSerializer.LoadProject(benchMap);
+    bh.Canvas.Document = proj.Active;
+    bh.Canvas.AutoFit(); bh.Canvas.FinishGlide();
+    double fit = bh.Canvas.ViewScale;
+    var cvf = typeof(MapCanvas).GetField("_offset", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+    var off0 = (Avalonia.Point)cvf.GetValue(bh.Canvas)!;
+    Console.WriteLine($"BENCH map {proj.Active.Cells.Count} cells, fit zoom {fit:0.00}");
+    if (Environment.GetEnvironmentVariable("BENCHPNG") is { Length: > 0 } png)
+    {
+        foreach (double z in new[] { 1.0, 2.5, 6.0 })
+        {
+            bh.Canvas.ViewScale = fit * z; cvf.SetValue(bh.Canvas, new Avalonia.Point(off0.X + (1 - 1 / z) * 500 / fit, off0.Y + (1 - 1 / z) * 350 / fit));
+            bh.Render().Save($"{png}_{z}.png");
+        }
+        return 0;
+    }
+    for (int warm = 0; warm < 20; warm++) bh.Render();
+    int frames = 200;
+    for (int round = 0; round < 2; round++)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int f = 0; f < frames; f++)
+        {
+            cvf.SetValue(bh.Canvas, new Avalonia.Point(off0.X + 3 * Math.Sin(f * 0.05), off0.Y + 2 * Math.Cos(f * 0.05)));
+            bh.Canvas.InvalidateVisual(); bh.Render();
+        }
+        double pan = sw.Elapsed.TotalMilliseconds / frames;
+        cvf.SetValue(bh.Canvas, off0);
+        sw.Restart();
+        for (int f = 0; f < frames; f++)
+        {
+            bh.Canvas.WheelZoom(new Avalonia.Point(500, 350), f % 40 < 20 ? 1 : -1);
+            bh.Canvas.FinishWheelZoom();
+            bh.Render();
+        }
+        double zoom = sw.Elapsed.TotalMilliseconds / frames;
+        sw.Restart();
+        for (int f = 0; f < frames; f++)
+        {
+            bh.Canvas.ViewScale = fit * (1 + 0.0004 * (f % 2));
+            cvf.SetValue(bh.Canvas, off0);
+            bh.Render();
+        }
+        double tiny = sw.Elapsed.TotalMilliseconds / frames;
+        Console.WriteLine($"BENCH pan {pan:0.00} ms/frame, zoom {zoom:0.00} ms/frame, zoom flicker by 0.04% {tiny:0.00} ms/frame");
+        bh.Canvas.ViewScale = fit; cvf.SetValue(bh.Canvas, off0);
+    }
+    return 0;
+}
 if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
 {
     using var bh = new CanvasHarness();

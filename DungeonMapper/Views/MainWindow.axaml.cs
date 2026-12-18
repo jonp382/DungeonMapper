@@ -328,6 +328,7 @@ public partial class MainWindow : Window
         Canvas.Refresh();
         MarkSaved(); // the empty starting campaign has nothing to save
         InitPlugins(); // last: a plugin starts with the window ready
+        StartFrameBench(); // DM_FRAMEBENCH=1 only
     }
 
     // shift up: a press drags again (the map's move cursor comes back)
