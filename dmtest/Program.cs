@@ -2985,6 +2985,40 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
             if (!DotAt(mx, my) || DotAt(mx + 1, my) || DotAt(mx, my + 1)) panOk = false;
         }
     Check(panOk, "grid: dots stay on their vertices when panned");
+    // at fractional zooms (eased zoom passes through every one) each dot's
+    // center sits on its vertex, also far from the screen origin
+    gs.GridDrawSpacing = 2; gs.ShowMinorGrid = true;
+    gh.Doc.Cells.Clear(); gh.Doc.FloodRegions.Clear();
+    double worst = 0; string worstAt = "";
+    foreach (double zs in new[] { 20.3, 23.7, 31.45, 37.5, 41.2, 57.9 })
+        foreach (var (ox, oy) in new[] { (-0.37, -0.81), (3.23, 2.6) })
+        {
+            gh.Canvas.ViewScale = zs;
+            offField.SetValue(gh.Canvas, new Avalonia.Point(ox, oy));
+            var zb = gh.Render();
+            for (int vx = (int)Math.Ceiling(ox) + 1; (vx - ox) * zs < 980; vx++)
+            {
+                int vy = (int)Math.Ceiling(oy) + 1;
+                double ex = (vx - ox) * zs, ey = (vy - oy) * zs;
+                double sw = 0, mx = 0, my = 0;
+                for (int px = (int)ex - 5; px <= (int)ex + 5; px++)
+                    for (int py = (int)ey - 5; py <= (int)ey + 5; py++)
+                    {
+                        if (px < 0 || py < 0 || px >= 1000 || py >= 700) continue;
+                        var c = gh.PixelAt(zb, px, py);
+                        double w = Math.Max(0, c.g - c.r);
+                        sw += w; mx += w * (px + 0.5); my += w * (py + 0.5);
+                    }
+                if (sw == 0) { if (worst < 99) { worst = 99; worstAt = $"no dot at zoom {zs} vertex {vx}"; } continue; }
+                double err = Math.Max(Math.Abs(mx / sw - ex), Math.Abs(my / sw - ey));
+                if (err > worst) { worst = err; worstAt = $"zoom {zs} vertex {vx},{vy}: off {mx / sw - ex:0.00},{my / sw - ey:0.00}"; }
+            }
+        }
+    gh.Canvas.ViewScale = 40;
+    Console.WriteLine($"  grid dot worst offset {worst:0.00}px ({worstAt})");
+    // under a pixel: what is left is anti-aliasing of a 2px dot, and it does
+    // not grow across the screen (before the fix it reached 5px)
+    Check(worst < 0.75, "grid: dot centers on their vertices at fractional zooms");
 }
 
 // open doors are hollow: the floor shows through, not a background strip

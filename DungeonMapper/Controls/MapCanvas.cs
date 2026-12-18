@@ -1086,12 +1086,21 @@ public sealed partial class MapCanvas : Control
         // offset did not place the tile where asked, so the tile stays at 0,0
         // and the drawing is shifted by a transform instead. only the offset
         // within one tile matters.
+        // the tile repeats every px pixels (whole pixels, its bitmap size), not
+        // every `tile`: a non whole tile size repeated at the rounded size, so
+        // each repeat drifted by the rounding (up to px/2 per tile, pixels off
+        // across the screen) and the drift flipped as the eased zoom crossed
+        // each rounding, making the dots dance. so the fill is done in tile
+        // pixel units and scaled by tile / px, which puts every repeat exactly
+        // on its vertex.
         var origin = WorldToScreen(-0.5, -0.5);
         double ox = origin.X - Math.Floor(origin.X / tile) * tile;
         double oy = origin.Y - Math.Floor(origin.Y / tile) * tile;
-        _dotBrush!.DestinationRect = new RelativeRect(0, 0, tile, tile, RelativeUnit.Absolute);
-        using (ctx.PushTransform(Matrix.CreateTranslation(ox, oy)))
-            ctx.FillRectangle(_dotBrush, new Rect(-ox, -oy, Bounds.Width, Bounds.Height));
+        double k = tile / px;
+        _dotBrush!.DestinationRect = new RelativeRect(0, 0, px, px, RelativeUnit.Absolute);
+        using (ctx.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(ox, oy)))
+        using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+            ctx.FillRectangle(_dotBrush, new Rect(-ox / k, -oy / k, Bounds.Width / k + px, Bounds.Height / k + px));
     }
 
     private Point _lastViewOffset; private double _lastViewScale;
