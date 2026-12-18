@@ -2926,6 +2926,31 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     Check(!(cp.r == 235 && cp.g == 235 && cp.b == 240), "wall thickness: clamped to 20 pixels");
 }
 
+// DOTBENCH=1: time frames over an eased zoom sweep, then exit (not a check)
+if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
+{
+    using var bh = new CanvasHarness();
+    bh.Canvas.Settings.ShowMinorGrid = true;
+    foreach (int bsp in new[] { 1, 2 })
+    {
+        bh.Canvas.Settings.GridDrawSpacing = bsp;
+        for (int warm = 0; warm < 20; warm++) bh.Render(1600, 1000);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int frames = 300;
+        for (int f = 0; f < frames; f++)
+        {
+            bh.Canvas.ViewScale = 12 + 50 * (0.5 - 0.5 * Math.Cos(f * Math.PI * 2 / frames));
+            bh.Render(1600, 1000);
+        }
+        double zoomMs = sw.Elapsed.TotalMilliseconds / frames;
+        bh.Canvas.ViewScale = 33.3;
+        sw.Restart();
+        for (int f = 0; f < frames; f++) { bh.Canvas.InvalidateVisual(); bh.Render(1600, 1000); }
+        Console.WriteLine($"BENCH spacing {bsp}: zoom sweep {zoomMs:0.00} ms/frame, still {sw.Elapsed.TotalMilliseconds / frames:0.00} ms/frame");
+    }
+    return 0;
+}
+
 // grid: lines inside rooms, a dot on each vertex in empty space
 {
     Check(AppSettings.Default().GridDotR == 105, "grid dots: default dot color");
