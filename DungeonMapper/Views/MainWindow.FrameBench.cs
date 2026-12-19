@@ -7,7 +7,8 @@ using DungeonMapper.Controls;
 
 namespace DungeonMapper.Views;
 
-// DM_FRAMEBENCH=1 (a diagnostic, never in normal use): opens the last campaign,
+// DM_FRAMEBENCH=1 (a diagnostic, never in normal use): opens the last campaign
+// (or DM_FRAMEBENCH_MAP=<campaign file>),
 // then zooms and pans around the zoom to fit view for a few seconds per phase,
 // with parts of the drawing switched off in some phases, and prints the frame
 // rate the real renderer (GPU or CPU) reached in each. then the app closes.
@@ -18,7 +19,8 @@ public partial class MainWindow
         if (Environment.GetEnvironmentVariable("DM_FRAMEBENCH") != "1") return;
         Opened += (_, _) => DispatcherTimer.RunOnce(() =>
         {
-            if (LastCampaignPath() is { } p) LoadCampaignFrom(p);
+            var given = Environment.GetEnvironmentVariable("DM_FRAMEBENCH_MAP");
+            if ((string.IsNullOrEmpty(given) ? LastCampaignPath() : given) is { } p) LoadCampaignFrom(p);
             DispatcherTimer.RunOnce(RunFrameBench, TimeSpan.FromSeconds(1.5));
         }, TimeSpan.FromSeconds(1));
     }
@@ -45,7 +47,7 @@ public partial class MainWindow
         int phase = -1;
         var stamps = new List<TimeSpan>();
         DateTime phaseStart = DateTime.Now;
-        Console.WriteLine($"FRAMEBENCH window {Canvas.Bounds.Width:0}x{Canvas.Bounds.Height:0}, fit zoom {fit:0.00}, renderer {(Program.CpuRendering ? "cpu" : "gpu (default)")}");
+        Console.WriteLine($"FRAMEBENCH map {Canvas.Document.Cells.Count} cells, {Canvas.Document.Labels.Count} labels, window {Canvas.Bounds.Width:0}x{Canvas.Bounds.Height:0}, fit zoom {fit:0.00}, renderer {(Program.CpuRendering ? "cpu" : "gpu (default)")}");
         void Next()
         {
             if (phase >= 0 && stamps.Count > 2)
