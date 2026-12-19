@@ -14981,6 +14981,53 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(data["dm"]!["monsters"]!.AsObject().Count == monsters.Count && PlayerView.Build(rd).PluginData.GetValueOrDefault("crawl")?["dm"] is null
               && rd.Revealed.Count > 0 && rd.Revealed.All(c => !monsters.Any(p => p.Cell == c) || SightFog.Lit(rd, lib).Contains(c)),
             "crawl: what is where is kept DM only; the heroes' first look is revealed");
+        // a hero beside a generated door gets "open" in its menu (user, Dec 19: a door east of the hero gave nothing:
+        // the generator makes doors centered on cell corners, which crawl did not look for)
+        {
+            var sections = (System.Collections.IList)t.GetField("_addonPawnSections", flags)!.GetValue(w)!;
+            var crawlSection = sections.Cast<(DungeonMapper.PluginSupport.PluginEntry Entry, DungeonMapper.PluginSupport.PawnSectionSpec Spec)>().First(x => x.Entry.Id == "crawl").Spec;
+            var host0 = ((System.Collections.IList)t.GetField("_pluginHosts", flags)!.GetValue(w)!).Cast<DungeonMapper.PluginSupport.IPluginHost>().First();
+            var hero = rd.Pawns.Values.First(p => p.TemplateId == "h-a");
+            var heroHome = hero.Cell;
+            var found = new List<string>();
+            Pawn Put(CellKey cell)
+            {
+                rd.Pawns.Remove(hero.Cell);
+                hero = hero.MovedTo(cell);
+                rd.Pawns[cell] = hero;
+                return hero;
+            }
+            List<DungeonMapper.PluginSupport.UiNode> Menu() => crawlSection.Build(host0.PawnsOn(rd).First(i => i.Id == hero.Id)).ToList();
+            var vd = rd.VertexDoors.Where(kv => kv.Value.State == DoorState.Closed).ToList();
+            foreach (var (key, door) in vd.Take(4))
+            {
+                bool was = door.DmOnly;
+                door.DmOnly = false;
+                foreach (var cell in new[] { new CellKey(key.X - 1, key.Y - 1), new CellKey(key.X, key.Y - 1), new CellKey(key.X - 1, key.Y), new CellKey(key.X, key.Y) })
+                {
+                    if (!rd.IsFloorCell(cell) || (rd.Pawns.ContainsKey(cell) && rd.Pawns[cell].Id != hero.Id)) continue;
+                    Put(cell);
+                    found.Add($"{cell.X},{cell.Y}: " + string.Join(";", Menu().Select(n => n.Label ?? n.Text)));
+                }
+                door.DmOnly = was;
+            }
+            Check(vd.Count > 0 && found.Count > 0 && found.All(f => f.Contains(" door")),
+                $"crawl: a hero next to a door on a cell corner (the generator's) can open it ({vd.Count} doors: {string.Join(" | ", found)})");
+            // and opening it opens it
+            var (k0, d0) = vd[0];
+            bool hid = d0.DmOnly;
+            d0.DmOnly = false;
+            var spot = new[] { new CellKey(k0.X - 1, k0.Y - 1), new CellKey(k0.X, k0.Y - 1), new CellKey(k0.X - 1, k0.Y), new CellKey(k0.X, k0.Y) }
+                .First(c => rd.IsFloorCell(c) && (!rd.Pawns.ContainsKey(c) || rd.Pawns[c].Id == hero.Id));
+            Put(spot);
+            Menu().First(n => n.Label?.Contains(" door") == true).OnClick!();
+            Pump();
+            Check(rd.VertexDoors[k0].State == DoorState.Open && rd.PluginData["crawl"]["log"]!.AsArray().Any(l => l!.ToString() == "Wren opens a door"),
+                $"crawl: the open button opens the corner door ({rd.VertexDoors[k0].State} {Status()})");
+            rd.VertexDoors[k0].State = DoorState.Closed;
+            rd.VertexDoors[k0].DmOnly = hid;
+            Put(heroHome);
+        }
         var mt = lib.Pawns.First(p => p.Name == "Goblin" || p.Name == "Giant Rat" || p.Name == "Kobold" || p.Name == "Skeleton");
         var combatData = proj.PluginData.GetValueOrDefault("combat");
         Check(combatData?["dm"]?["types"]?[mt.Id]?["max"] is not null, $"crawl: monster types get their max hp in combat ({combatData?.ToJsonString()})");
@@ -15070,6 +15117,40 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         string? refused = null;
         foreach (var hh in crawlHost) { var r = hh.PlayerActionHandler?.Invoke("Zed", "attack", System.Text.Json.Nodes.JsonNode.Parse("{\"hero\":\"" + fm.Pawns.Values.First(x => x.TemplateId == "h-a").Id + "\",\"target\":\"" + gob.Id + "\"}")!.AsObject()); if (r is not null && r.Contains("play")) refused = r; }
         Check(refused == "you do not play Wren", $"crawl: a player can not attack with a hero they do not play ({refused})");
+        // moving (crawl 0.4): a player's move is judged by its route; in a fight only on the hero's turn, 30 ft a turn
+        {
+            var tn0 = Turn()!;
+            var inTurn = tn0["pawns"]!.AsArray().Select(x => x!.ToString()).Select(id => fm.Pawns.Values.FirstOrDefault(p => p.Id == id)).First(p => p is not null && p.TemplateId is "h-a" or "h-b")!;
+            var other = fm.Pawns.Values.FirstOrDefault(p => p.TemplateId is "h-a" or "h-b" && !tn0["pawns"]!.AsArray().Any(x => x!.ToString() == p.Id));
+            string? Judge(Pawn hp, CellKey to, int feet, int closed = 0, bool way = true)
+            {
+                hp = fm.Pawns.Values.First(x => x.Id == hp.Id);
+                var info = ch.PawnsOn(fm).First(i => i.Id == hp.Id);
+                var route = way ? new RouteResult { Cells = new() { hp.Cell, to }, Pieces = new(), Feet = feet, ClosedDoors = closed } : null;
+                return ci.JudgePlayerMove("Zed", info, hp.Cell, to, route);
+            }
+            CellKey Free(int y) => Enumerable.Range(0, 10).Select(x => new CellKey(x, y)).First(c => !fm.Pawns.ContainsKey(c));
+            var mc1 = Free(2);
+            Check(Judge(inTurn, mc1, 5, way: false)?.Contains("no way there") == true && Judge(inTurn, mc1, 5, closed: 1)?.Contains("closed door") == true,
+                $"crawl: no way there (walls), or a closed door on the way: the move is refused ({Judge(inTurn, mc1, 5, way: false)})");
+            Check(other is null || Judge(other, Free(2), 5)?.Contains("is not") == true, $"crawl: in a fight a hero moves only on its turn ({(other is null ? "" : Judge(other, Free(2), 5))})");
+            Check(Judge(inTurn, mc1, 20) is null, "crawl: a hero on its turn walks 20 ft");
+            MoveIn(fm, inTurn.TemplateId, mc1);
+            var mc2 = Free(2);
+            var tooFar = Judge(inTurn, mc2, 15);
+            Check(tooFar?.Contains("10 ft left") == true && Judge(inTurn, mc2, 10) is null, $"crawl: then only 10 ft more that turn ({tooFar})");
+            MoveIn(fm, inTurn.TemplateId, mc2);
+            // the window: the route comes from the player's copy of the map (only cells they see)
+            var judgeMoves = t.GetMethod("AddonsJudgeMoves", flags)!;
+            string? Window(CellKey to) => (string?)judgeMoves.Invoke(w, new object?[] { fm, new DungeonMapper.Net.PawnRequest { Name = "Zed", Action = DungeonMapper.Net.PawnAction.Move, From = fm.Pawns.Values.First(x => x.Id == inTurn.Id).Cell, To = to }, null });
+            fm.Revealed.Clear();
+            foreach (var c in fm.Cells.Where(c => c.X <= 6)) fm.Revealed.Add(c);
+            var unseen = Window(new CellKey(8, 0));
+            var spent = Window(Free(0));
+            fm.Revealed.Clear();
+            Check(unseen == "dungeon crawl: there is no way there: walls are in the way" && (spent?.StartsWith("dungeon crawl: Wren has 0 ft left") == true || spent?.StartsWith("dungeon crawl: Moss has 0 ft left") == true),
+                $"crawl: the window asks addons about a player's move with the route over what that player has seen ({unseen} / {spent})");
+        }
         // fight it out: the hero whose turn it is steps next to the goblin and attacks; turns pass
         bool slain = false, fallen = false;
         for (int round = 0; round < 60 && Active(); round++)
@@ -15099,6 +15180,36 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"crawl: a slain monster leaves the map and its XP goes to the hero ({xp?.ToJsonString()})");
         Check(FLog().Any(l => l.StartsWith("Goblin hits") || l.StartsWith("Goblin misses") || l.StartsWith("Goblin crits")) || slain,
             $"crawl: the goblin walks up and attacks on its turns ({string.Join(" / ", FLog())})");
+        // doors (crawl 0.4): a player's hero opens a closed door on its cell's edge; locked and hidden ones not
+        {
+            lib.Find("h-a")!.PlayedBy = "Zed";
+            var wren = fm.Pawns.Values.First(x => x.TemplateId == "h-a");
+            var top = Enumerable.Range(0, 10).Select(x => new CellKey(x, 0)).First(c => !fm.Pawns.ContainsKey(c) || c == wren.Cell);
+            MoveIn(fm, "h-a", top);
+            wren = fm.Pawns.Values.First(x => x.TemplateId == "h-a");
+            var edge = EdgeKey.Normalize(top, Side.North);
+            fm.Doors[edge] = new Door { State = DoorState.Closed, DmOnly = false };
+            var act = typeof(DungeonMapper.PluginSupport.LuaAddon).GetMethod("OnPlayerAction", flags)!;
+            string? Act(string action, string json) => (string?)act.Invoke(ci, new object[] { "Zed", action, System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject() });
+            string open = "{\"hero\":\"" + wren.Id + "\",\"side\":\"n\"}";
+            var first = Act("open_door", open);
+            Check(first is null && fm.Doors[edge].State == DoorState.Open && FLog().Last() == "Wren opens a door",
+                $"crawl: a hero opens the door next to it ({first} {fm.Doors[edge].State} {string.Join(" / ", FLog())})");
+            Check(Act("open_door", open) == "that door is open", "crawl: an open door is open");
+            fm.Doors[edge].State = DoorState.Locked;
+            Check(Act("open_door", open) == "the door is locked", "crawl: a locked door stays shut");
+            fm.Doors[edge] = new Door { State = DoorState.Closed, DmOnly = true };
+            Check(Act("open_door", open) == "there is no door there", "crawl: a secret door can not be opened before it is found");
+            // the hero moves nearDoor it again: it looks for the secret door once
+            var away = Enumerable.Range(0, 10).Select(x => new CellKey(x, 2)).First(c => !fm.Pawns.ContainsKey(c));
+            MoveIn(fm, "h-a", away);
+            var nearDoor = new CellKey(top.X, 1);
+            if (!fm.Pawns.ContainsKey(nearDoor)) MoveIn(fm, "h-a", nearDoor);
+            var looked = fm.PluginData["crawl"]["dm"]?["doors_looked"];
+            Check(fm.Pawns.ContainsKey(nearDoor) && looked is System.Text.Json.Nodes.JsonObject lo && lo.Count == 1
+                  && (fm.Doors[edge].DmOnly ? !FLog().Contains("Wren finds a secret door") : FLog().Last() == "Wren finds a secret door"),
+                $"crawl: a hero near a secret door looks for it, and found it is shown ({looked?.ToJsonString()} {string.Join(" / ", FLog())})");
+        }
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }
     finally

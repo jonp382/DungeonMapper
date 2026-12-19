@@ -15,10 +15,17 @@
 -- turn its player picks "attack" in a monster's pawn menu (once a turn, next
 -- to it). a monster at 0 hp is slain (its XP to the hero); the fight ends when
 -- no monster in it is left, or every hero is down.
+-- moving: a player's hero walks only where its route goes (no walls, no
+-- closed or locked doors: open a door first, from the strip or the hero's
+-- menu, standing next to it). in a fight a hero moves only on its turn, up to
+-- the move setting (30 ft) a turn. a hero that comes near a secret door may
+-- find it. the strip has buttons for what your heroes can do: attack a
+-- monster next to it, open a door. the DM moves pawns freely.
 -- later parts: the portal down, levels.
 --
 -- campaign data (this addon's part):
---   settings = { rooms, radius, own_view, party = { [type id] = false } (left out: in) }
+--   settings = { rooms, radius, own_view, move (ft a hero moves a turn in a fight),
+--     party = { [type id] = false } (left out: in) }
 --   types[monster key] = pawn type id (made the first time a run needs it)
 --   chest_type = object type id
 --   run = { depth, map } (the run's current map)
@@ -27,6 +34,7 @@
 -- map data: depth; log = { latest lines } (everyone);
 --   dm.monsters[pawn id] = monster key; dm.chests[object id] = { tier };
 --   dm.traps[object id] = { kind, spotted, sprung, looked = { [type id] = true } }
+--   dm.doors_looked["x,y,side"] = { [type id] = true } (secret doors looked for)
 --   dm.fighting[pawn id] = true (monsters in the fight); attacked = { turn, [hero pawn id] = true };
 --   in_fight (players' apps show the attack buttons by it)
 local dm = ...
@@ -61,10 +69,42 @@ local TRAPS = {
 local TRAP_BY_KEY = {}
 for _, t in ipairs(TRAPS) do TRAP_BY_KEY[t.key] = t end
 local SPOT_DC = 13
+local SIDE_NAME = { n = "north", e = "east", s = "south", w = "west" }
 local SIGHT = 12 -- cells (60 ft) a monster sees a hero at, and a hero a monster
 local SPEED = 6  -- cells (30 ft) a monster walks on its turn
 local HERO = { ac = 12, attack = 3, damage = "1d8" }
 local HERO_HP = 12 -- a hero's max hp when it has none yet
+
+-- the doors a cell touches: on its four edges, and doors centered on a cell
+-- corner (the dungeon generator's) whose wall runs along one of its edges.
+-- each { kind = "edge" | "vertex", side (from the cell: n, e, s, w), x, y,
+-- horizontal (vertex), state, hidden, key (one name per door) }
+local function doors_touching(cell)
+  local out = {}
+  for _, side in ipairs({ "n", "e", "s", "w" }) do
+    local d = dm.map.door_at(cell.x, cell.y, side)
+    if d then
+      out[#out + 1] = { kind = "edge", side = side, x = cell.x, y = cell.y, state = d.state, hidden = d.hidden,
+        key = d.x .. "," .. d.y .. "," .. d.side }
+    end
+  end
+  local near = dm.map.read { kinds = { "vertex_doors" }, area = { x0 = cell.x, y0 = cell.y, x1 = cell.x, y1 = cell.y } }.vertex_doors or {}
+  for _, d in ipairs(near) do
+    -- a corner door touches the four cells around its corner
+    if (d.x == cell.x or d.x == cell.x + 1) and (d.y == cell.y or d.y == cell.y + 1) then
+      local side
+      if d.horizontal then side = d.y == cell.y and "n" or "s" else side = d.x == cell.x and "w" or "e" end
+      out[#out + 1] = { kind = "vertex", side = side, x = d.x, y = d.y, horizontal = d.horizontal, state = d.state, hidden = d.hidden,
+        key = "v" .. d.x .. "," .. d.y .. "," .. (d.horizontal and "h" or "v") }
+    end
+  end
+  return out
+end
+
+-- one build call setting a door found by doors_touching
+local function set_door(b, d, opts)
+  if d.kind == "vertex" then b.vertex_door(d.x, d.y, d.horizontal, opts) else b.door(d.x, d.y, d.side, opts) end
+end
 
 local function lives_at(m, depth) return depth >= m.from and (not m.to or depth <= m.to) end
 
@@ -76,6 +116,7 @@ local function settings()
     rooms = s.rooms or 9,
     radius = s.radius or 30,
     own_view = s.own_view == true,
+    move = s.move or 30,
     party = s.party or {},
   }
 end
@@ -379,6 +420,23 @@ local function explore(hero)
       end
     end
   end
+  -- secret doors it sees within 10 ft, looked for once each
+  -- (a door counts when the hero sees a cell it touches)
+  local looked = secret.doors_looked or {}
+  local secrets = {}
+  for dx = -2, 2 do
+    for dy = -2, 2 do
+      local c = { x = here.x + dx, y = here.y + dy }
+      for _, door in ipairs(doors_touching(c)) do
+        if door.hidden and not secrets[door.key] and not (looked[door.key] or {})[hero.template] and dm.map.sees(here, c) then
+          secrets[door.key] = true
+          local spot = roll("1d20", hero.name .. " looks for secret doors")
+          changes[#changes + 1] = { door = door, key = door.key, looked = hero.template, spotted = spot >= SPOT_DC }
+          if spot >= SPOT_DC then lines[#lines + 1] = hero.name .. " finds a secret door" end
+        end
+      end
+    end
+  end
   -- a chest next to it
   for id, c in pairs(secret.chests or {}) do
     local o = objects[id]
@@ -411,6 +469,12 @@ local function explore(hero)
           traps[nid] = t
           traps[ch.trap] = nil
         end
+      elseif ch.door then
+        data.dm.doors_looked = data.dm.doors_looked or {}
+        local l = data.dm.doors_looked[ch.key] or {}
+        l[ch.looked] = true
+        data.dm.doors_looked[ch.key] = l
+        if ch.spotted then set_door(b, ch.door, { hidden = false }) end
       elseif ch.chest and chests[ch.chest] then
         local o = objects[ch.chest]
         b.remove(ch.chest)
@@ -690,14 +754,97 @@ local function pawn_by_id(id)
   for _, p in ipairs(dm.map.pawns()) do if p.id == id then return p end end
 end
 
+local function played_by(template)
+  for _, t in ipairs(dm.campaign.pawn_types()) do if t.id == template then return t.played_by end end
+end
+
+local function plays(player, template)
+  local by = played_by(template)
+  return by ~= nil and string.lower(by) == string.lower(player)
+end
+
+-- in a fight: the hero's turn, and the hero is standing. nil when it may act
+local function not_its_turn(hero)
+  local cb = combat()
+  if not cb.active() then return nil end
+  local t = cb.turn()
+  if not t then return nil end
+  local fighting = false
+  for _, id in ipairs(t.pawns) do if id == hero.id then fighting = true end end
+  if not fighting then return "it is not " .. hero.name .. "'s turn" end
+  local hp = cb.hp(hero.id)
+  if hp and hp <= 0 then return hero.name .. " is down" end
+  return nil, t
+end
+
+-- ---- moving: a player's hero walks its route, and in a fight only so far a turn ----
+
+-- feet each hero has walked this turn (the DM's app only, kept in memory: a
+-- restart gives the turn's feet back). a hero back where it began the turn
+-- (the DM undid its moves) has walked nothing
+local walked = { key = nil, feet = {}, start = {} }
+
+dm.on("player_move", function(player, p, from, to, route)
+  if not on_run_map() then return true end
+  if not route then return false, "there is no way there: walls are in the way" end
+  if route.locked_doors > 0 then return false, "a locked door is in the way" end
+  if route.closed_doors > 0 then return false, "a closed door is in the way: open it first" end
+  if not (p.hero and p.side == "Player" and party_type(p.template)) then return true end
+  local why, t = not_its_turn(p)
+  if why then return false, why end
+  if not t then return true end
+  local key = t.round .. "|" .. t.init .. "|" .. t.side
+  if walked.key ~= key then walked = { key = key, feet = {}, start = {} } end
+  local start = walked.start[p.id]
+  if not start then walked.start[p.id] = { x = from.x, y = from.y }
+  elseif start.x == from.x and start.y == from.y then walked.feet[p.id] = 0 end
+  local most = settings().move
+  local used = walked.feet[p.id] or 0
+  if used + route.feet > most then
+    local left = math.max(0, most - used)
+    return false, p.name .. " has " .. left .. " ft left to move this turn (" .. route.feet .. " ft there, " .. most .. " ft a turn)"
+  end
+  walked.feet[p.id] = used + route.feet
+  return true
+end)
+
+-- ---- doors: a hero opens one on the edge of the cell it stands in ----
+
+-- the shut doors next to a hero that players see
+local function doors_at(hero)
+  local out = {}
+  for _, d in ipairs(doors_touching(hero)) do
+    if not d.hidden and d.state ~= "open" then out[#out + 1] = d end
+  end
+  return out
+end
+
+local function open_door(hero, side, who)
+  local d
+  for _, x in ipairs(doors_touching(hero)) do
+    if x.side == side and not x.hidden and (not d or d.state == "open") then d = x end
+  end
+  if not d then return false, "there is no door there" end
+  if d.state == "open" then return false, "that door is open" end
+  if d.state == "locked" then return false, "the door is locked" end
+  local why = not_its_turn(hero)
+  if why then return false, why end
+  fight_step((who and (who .. ": ") or "") .. hero.name .. " opens a door", { hero.name .. " opens a door" }, function(b)
+    set_door(b, d, { state = "open" })
+  end)
+  check_fight()
+  return true
+end
+
 dm.on("player_action", function(player, action, a)
-  if action ~= "attack" then return false, "crawl has no action " .. tostring(action) end
+  if action ~= "attack" and action ~= "open_door" then return false, "crawl has no action " .. tostring(action) end
   if not on_run_map() then return false, "the run's map is not open" end
-  local hero, target = pawn_by_id(a.hero), pawn_by_id(a.target)
-  if not hero or not target or target.hidden then return false, "that pawn is not on the map" end
-  local played
-  for _, t in ipairs(dm.campaign.pawn_types()) do if t.id == hero.template then played = t.played_by end end
-  if not played or string.lower(played) ~= string.lower(player) then return false, "you do not play " .. hero.name end
+  local hero = pawn_by_id(a.hero)
+  if not hero then return false, "that pawn is not on the map" end
+  if not plays(player, hero.template) then return false, "you do not play " .. hero.name end
+  if action == "open_door" then return open_door(hero, a.side, player) end
+  local target = pawn_by_id(a.target)
+  if not target or target.hidden then return false, "that pawn is not on the map" end
   return hero_attack(hero, target, player)
 end)
 
@@ -710,30 +857,73 @@ dm.on("pawn_moved", function(p)
   if not acting and combat().active() then run_turns() end
 end)
 
--- a monster's pawn menu: the heroes next to it that may attack now
+-- ---- what your heroes can do: buttons in the strip and in pawn menus ----
+
+-- the heroes this app acts for: the DM every party hero, a player theirs
+local function my_heroes()
+  local out, me = {}, dm.player_name()
+  for _, h in ipairs(dm.map.pawns()) do
+    if h.hero and h.side == "Player" and not h.hidden then
+      if dm.is_dm() then
+        if party_type(h.template) then out[#out + 1] = h end
+      elseif plays(me, h.template) then
+        out[#out + 1] = h
+      end
+    end
+  end
+  return out
+end
+
+local function do_attack(h, target)
+  if not dm.is_dm() then dm.send("attack", { hero = h.id, target = target.id }) return end
+  local ok, why = hero_attack(h, target)
+  if not ok then dm.status("crawl: " .. why, "warning") else run_turns() end
+end
+
+local function do_open(h, side)
+  if not dm.is_dm() then dm.send("open_door", { hero = h.id, side = side }) return end
+  local ok, why = open_door(h, side)
+  if not ok then dm.status("crawl: " .. why, "warning") end
+end
+
+-- a hero's buttons: attack each monster next to it (in a fight; only that
+-- one when given), open each door on its cell's edges
+local function hero_buttons(h, only, short)
+  local items = {}
+  if dm.map.data().in_fight then
+    for _, m in ipairs(dm.map.pawns()) do
+      if m.side == "Enemy" and not m.hidden and cheb(h, m) == 1 and (not only or m.id == only) then
+        items[#items + 1] = { kind = "button", label = (short and "attack " or (h.name .. " attacks ")) .. m.name, style = "primary",
+          on_click = function() do_attack(h, m) end }
+      end
+    end
+  end
+  if only then return items end
+  for _, d in ipairs(doors_at(h)) do
+    if d.state == "locked" then
+      items[#items + 1] = { kind = "text", style = "muted", text = (short and "" or (h.name .. ": ")) .. "the " .. SIDE_NAME[d.side] .. " door is locked" }
+    else
+      items[#items + 1] = { kind = "button", label = (short and "open " or (h.name .. " opens ")) .. "the " .. SIDE_NAME[d.side] .. " door",
+        on_click = function() do_open(h, d.side) end }
+    end
+  end
+  return items
+end
+
+-- a pawn's menu: on a monster, your heroes next to it attack; on your hero,
+-- what it can do
 dm.pawn_menu.section {
   title = "crawl",
   build = function(p)
     local d = dm.map.data()
     local secret = d.dm
-    if not d.in_fight then return {} end
-    local me = dm.player_name()
     local items = {}
-    for _, h in ipairs(dm.map.pawns()) do
-      if h.hero and h.side == "Player" and cheb(h, p) == 1 and h.id ~= p.id then
-        local played
-        for _, t in ipairs(dm.campaign.pawn_types()) do if t.id == h.template then played = t.played_by end end
-        if dm.is_dm() or (played and string.lower(played) == string.lower(me)) then
-          items[#items + 1] = { kind = "button", label = h.name .. " attacks", style = "primary",
-            on_click = function()
-              if dm.is_dm() then
-                local ok, why = hero_attack(h, p)
-                if not ok then dm.status(why, "warning") else run_turns() end
-              else
-                dm.send("attack", { hero = h.id, target = p.id })
-              end
-            end }
-        end
+    for _, h in ipairs(my_heroes()) do
+      if h.id == p.id then
+        for _, b in ipairs(hero_buttons(h, nil, true)) do items[#items + 1] = b end
+        if #items == 0 then items[1] = { kind = "text", style = "muted", text = "nothing to do here: stand next to a door, or next to a monster in a fight" } end
+      elseif cheb(h, p) == 1 then
+        for _, b in ipairs(hero_buttons(h, p.id)) do items[#items + 1] = b end
       end
     end
     if dm.is_dm() and secret and secret.monsters and secret.monsters[p.id] then
@@ -744,17 +934,23 @@ dm.pawn_menu.section {
   end,
 }
 
--- the log: everyone sees the latest lines in a strip on the run's map
+-- the strip, on the run's map: the latest log lines, then what your heroes can do
 local strip = dm.strip { id = "crawl" }
 local function draw_strip()
   local log = dm.map.data().log
   if not log or #log == 0 then strip.hide() return end
-  local items = {}
+  local lines = { kind = "column" }
   for i = math.max(1, #log - 2), #log do
     local line = { kind = "text", text = log[i] }
     if i < #log then line.style = "muted" end
-    items[#items + 1] = line
+    lines[#lines + 1] = line
   end
+  local buttons = { kind = "row" }
+  for _, h in ipairs(my_heroes()) do
+    for _, b in ipairs(hero_buttons(h)) do buttons[#buttons + 1] = b end
+  end
+  local items = { lines }
+  if #buttons > 0 then items[2] = buttons end
   strip.set(items)
   strip.show()
 end
@@ -815,6 +1011,8 @@ function redraw()
       tip = "one more each depth down", on_change = function(v) set("rooms", math.floor(v), "crawl: " .. math.floor(v) .. " rooms") redraw() end },
     { kind = "number", label = "light radius (ft)", value = s.radius, min = 0, max = 240,
       tip = "how far the heroes see; 0: as far as walls allow", on_change = function(v) set("radius", math.floor(v), "crawl: light radius " .. math.floor(v)) redraw() end },
+    { kind = "number", label = "hero move a turn (ft)", value = s.move, min = 5, max = 120,
+      tip = "how far a player's hero walks on its turn in a fight", on_change = function(v) local ft = math.floor(v / 5) * 5 set("move", math.max(5, ft), "crawl: heroes move " .. math.max(5, ft) .. " ft a turn") redraw() end },
     { kind = "toggle", label = "each player sees only their own heroes", value = s.own_view,
       tip = "harder: players share nothing they see. off: the party shares one view", on_change = function(v) set("own_view", v, "crawl: " .. (v and "own view" or "shared view")) redraw() end },
   } do ui[#ui + 1] = r end
