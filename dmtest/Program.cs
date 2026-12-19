@@ -14997,7 +14997,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         m.Guard(entry, h.Bar["dungeon"].OnClick);
         Check(h.Shown.Contains("dungeon") && Panel().Any(n => n.Label == "generate"), "dungeon generator: its bar button shows the panel");
         // a fixed code, so the dungeon is known
-        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-4242-10-3-6-2-3-20-1-1"));
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-4242-10-3-6-2-3-20-3-50-3-1-1"));
         Check(Said().StartsWith("dungeon code loaded: seed 4242") && Panel().Any(n => n.Label == "seed" && n.NumberValue == 4242),
             $"dungeon generator: a pasted code loads the seed and settings ({Said()})");
         Click("generate");
@@ -15023,7 +15023,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(made.name == "dungeon 4242" && ReferenceEquals(h.Map, g) && g.Labels.Count == 10 && g.Labels.All(l => l.DmOnly) && g.Stairs.Count == 2
               && g.Revealed.Count == 0 && seen.Count == all.Count && all.Count > 10 * 9,
             $"dungeon generator: generate makes \"dungeon 4242\" and opens it: 10 numbered rooms (DM only), stairs up and down, nothing revealed, every cell reachable ({made.name}, {g.Labels.Count} labels, {g.Stairs.Count} stairs, {seen.Count}/{all.Count} reachable)");
-        Check(g.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == "DG1-4242-10-3-6-2-3-20-1-1" && PlayerView.Build(g).PluginData.GetValueOrDefault("dungeon-gen")?["dm"] is null,
+        Check(g.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == "DG1-4242-10-3-6-2-3-20-3-50-3-1-1" && PlayerView.Build(g).PluginData.GetValueOrDefault("dungeon-gen")?["dm"] is null,
             "dungeon generator: the map keeps its code, never sent to players");
         // the same code again: the same dungeon
         var json1 = MapSerializer.ToCompactJson(g);
@@ -15033,14 +15033,36 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(!ReferenceEquals(again, g) && Shape(again) == Shape(g), "dungeon generator: the same code makes the same dungeon");
         h.Raise();
         Click("regenerate");
-        Check(h.MapList.Count == 3 && Shape(again) != Shape(g) && again.Labels.Count == 10 && again.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() != "DG1-4242-10-3-6-2-3-20-1-1"
+        Check(h.MapList.Count == 3 && Shape(again) != Shape(g) && again.Labels.Count == 10 && again.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() != "DG1-4242-10-3-6-2-3-20-3-50-3-1-1"
               && h.Steps.Last().StartsWith("regenerate dungeon"),
             $"dungeon generator: regenerate redraws the open generated map with a new seed, one step ({h.Steps.Last()}, {again.PluginData["dungeon-gen"]["dm"]!["code"]})");
         // bigger: 40 rooms in the time limit
-        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-777-40-2-8-2-3-15-1-1"));
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-777-40-2-8-2-3-15-3-50-3-1-1"));
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Click("generate");
         Check(h.MapList.Last().doc.Labels.Count == 40, $"dungeon generator: 40 rooms ({sw.ElapsedMilliseconds} ms)");
+        // every width and style: still one connected dungeon. 10 ft corridors have no cell with floor on neither side across
+        foreach (var code in new[] { "DG1-91-14-2-8-2-3-15-1-50-1-1-1", "DG1-91-14-2-8-2-3-15-2-100-2-1-1", "DG1-91-60-2-8-2-3-15-2-100-3-1-1" })
+        {
+            m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!(code));
+            sw.Restart();
+            Click("generate");
+            var d = h.MapList.Last().doc;
+            var fl = d.FloorCells();
+            var sn = new HashSet<CellKey> { fl.First() };
+            var qq = new Queue<CellKey>(sn);
+            while (qq.Count > 0)
+            {
+                var c = qq.Dequeue();
+                foreach (var (dx, dy, side) in new[] { (1, 0, Side.East), (-1, 0, Side.West), (0, 1, Side.South), (0, -1, Side.North) })
+                {
+                    var n = new CellKey(c.X + dx, c.Y + dy);
+                    if (fl.Contains(n) && !d.HasWall(new EdgeKey(c, side)) && sn.Add(n)) qq.Enqueue(n);
+                }
+            }
+            Check(sn.Count == fl.Count && d.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == code,
+                $"dungeon generator: {code} makes one connected dungeon ({sn.Count}/{fl.Count} reachable, {sw.ElapsedMilliseconds} ms)");
+        }
     }
     finally
     {

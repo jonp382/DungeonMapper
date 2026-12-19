@@ -11,8 +11,9 @@ local VERSION = "DG1"
 local function defaults()
   return {
     seed = 1,
-    rooms = 12, min_side = 2, max_side = 8, gap = 2, spread = 3,
+    rooms = 12, min_side = 3, max_side = 8, gap = 2, spread = 3,
     loops = 15,
+    style = "mixed", wind = 50, width = "mixed",
     stairs = true, numbers = true,
   }
 end
@@ -32,27 +33,34 @@ local function tidy(s)
   s.gap = clamp(s.gap, 1, 10)
   s.spread = clamp(s.spread, 0, 20)
   s.loops = clamp(s.loops, 0, 100)
+  s.wind = clamp(s.wind, 0, 100)
   return s
 end
 
--- "DG1-48213-12-2-8-2-3-15-1-1": version, seed, rooms, sides, gap, spread, loops, stairs, numbers
+local STYLES = { "straight", "winding", "mixed" }
+local WIDTHS = { "5 ft", "10 ft", "mixed" }
+local function index_of(list, v) for i, x in ipairs(list) do if x == v then return i end end return #list end
+
+-- "DG1-48213-12-2-8-2-3-15-3-50-3-1-1": version, seed, rooms, sides, gap,
+-- spread, loops, corridor style, winding, width, stairs, numbers
 local function code_of(s)
   return table.concat({ VERSION, s.seed, s.rooms, s.min_side, s.max_side, s.gap, s.spread, s.loops,
-    s.stairs and 1 or 0, s.numbers and 1 or 0 }, "-")
+    index_of(STYLES, s.style), s.wind, index_of(WIDTHS, s.width), s.stairs and 1 or 0, s.numbers and 1 or 0 }, "-")
 end
 
 local function parse_code(text)
   local parts = {}
   for p in string.gmatch((text or ""):gsub("%s", ""), "[^%-]+") do parts[#parts + 1] = p end
-  if parts[1] ~= VERSION or #parts < 10 then return nil, "not a dungeon code (they look like " .. code_of(defaults()) .. ")" end
+  if parts[1] ~= VERSION or #parts < 13 then return nil, "not a dungeon code (they look like " .. code_of(defaults()) .. ")" end
   local n = {}
-  for i = 2, 10 do
+  for i = 2, 13 do
     n[i] = tonumber(parts[i])
     if not n[i] then return nil, "part " .. i .. " of the code is not a number" end
   end
   return tidy {
     seed = n[2], rooms = n[3], min_side = n[4], max_side = n[5], gap = n[6], spread = n[7], loops = n[8],
-    stairs = n[9] == 1, numbers = n[10] == 1,
+    style = STYLES[n[9]] or "mixed", wind = n[10], width = WIDTHS[n[11]] or "mixed",
+    stairs = n[12] == 1, numbers = n[13] == 1,
   }
 end
 
@@ -115,9 +123,10 @@ local DIRS = { { 1, 0, "e" }, { -1, 0, "w" }, { 0, 1, "s" }, { 0, -1, "n" } }
 -- short. a room that finds no place after many tries allows a wider spread
 local function place_rooms(s, r)
   local rooms = {}
+  local gap = s.gap + (s.width == "5 ft" and 0 or 1)
   local function fits(x, y, w, h)
     for _, o in ipairs(rooms) do
-      if x - s.gap <= o.x1 and x + w - 1 + s.gap >= o.x0 and y - s.gap <= o.y1 and y + h - 1 + s.gap >= o.y0 then return false end
+      if x - gap <= o.x1 and x + w - 1 + gap >= o.x0 and y - gap <= o.y1 and y + h - 1 + gap >= o.y0 then return false end
     end
     return true
   end
@@ -131,7 +140,7 @@ local function place_rooms(s, r)
     for _ = 1, 300 do
       local w, h = r.int(s.min_side, s.max_side), r.int(s.min_side, s.max_side)
       local a = rooms[r.int(1, #rooms)]
-      local d = s.gap + 1 + r.int(0, spread)
+      local d = gap + 1 + r.int(0, spread)
       local side = r.int(1, 4)
       local x, y
       if side == 1 then x, y = a.x1 + d, r.int(a.y0 - h + 1, a.y1)
@@ -187,23 +196,62 @@ local function links(s, r, rooms)
   return out
 end
 
--- the cell just outside room a's wall, on the side facing room b, and the
--- side it leaves by
-local function exit_of(r, a, b)
-  local dx, dy = b.cx - a.cx, b.cy - a.cy
+local function exit_raw(r, a, dx, dy, w)
   if math.abs(dx) >= math.abs(dy) then
-    local y = r.int(a.y0, a.y1)
+    local y = r.int(a.y0, (w == 2 and a.y1 > a.y0) and a.y1 - 1 or a.y1)
     if dx >= 0 then return a.x1 + 1, y, a.x1, y, "e" else return a.x0 - 1, y, a.x0, y, "w" end
   else
-    local x = r.int(a.x0, a.x1)
+    local x = r.int(a.x0, (w == 2 and a.x1 > a.x0) and a.x1 - 1 or a.x1)
     if dy >= 0 then return x, a.y1 + 1, x, a.y1, "s" else return x, a.y0 - 1, x, a.y0, "n" end
   end
 end
 
--- the cheapest 4-way path from (sx, sy) to (tx, ty) around rooms: turning
--- costs extra (straight corridors), running along a corridor already dug
--- costs less (corridors share). nil when there is none
-local function dig(blocked, dug, box, sx, sy, tx, ty, turn)
+-- the cell just outside room a's wall, on the side facing room b, the room
+-- cell it leaves from and the side. w = 2 (10 ft) keeps the second cell
+-- (right or below) inside the room too, when the room is wide enough.
+-- corridors leaving by the same side share its opening (exits remembers
+-- them by room and side) and branch outside it
+local function exit_of(r, a, b, w, exits)
+  local dx, dy = b.cx - a.cx, b.cy - a.cy
+  local side
+  if math.abs(dx) >= math.abs(dy) then side = dx >= 0 and "e" or "w" else side = dy >= 0 and "s" or "n" end
+  exits[a] = exits[a] or {}
+  if exits[a][side] then return table.unpack(exits[a][side]) end
+  local e = { exit_raw(r, a, dx, dy, w) }
+  exits[a][side] = e
+  return table.unpack(e)
+end
+
+-- the cells a corridor's centre cell (x, y) fills: itself, and for 10 ft the
+-- cells right, below and right-below (a 2 by 2 brush)
+local function brush(x, y, w)
+  if w == 1 then return { { x, y } } end
+  return { { x, y }, { x + 1, y }, { x, y + 1 }, { x + 1, y + 1 } }
+end
+
+-- the cheapest 4-way path for a corridor's centre from (sx, sy) to (tx, ty)
+-- around rooms: turning costs extra (straight corridors), running along a
+-- corridor already dug costs less (corridors share). nil when there is none
+local function dig(blocked, dug, box, sx, sy, tx, ty, turn, w)
+  -- what a new centre cell costs beyond its step: one whose brush or the
+  -- ring around it touches a room or another corridor would merge into a
+  -- wide blob, so corridors keep a cell apart, except near their two ends
+  local pen = {}
+  local function penalty(x, y)
+    local k = key(x, y)
+    if pen[k] then return pen[k] end
+    local p = 0
+    if math.abs(x - sx) + math.abs(y - sy) > w and math.abs(x - tx) + math.abs(y - ty) > w then
+      for ox = -1, w do for oy = -1, w do
+        local inner = ox >= 0 and ox < w and oy >= 0 and oy < w
+        local k2 = key(x + ox, y + oy)
+        if blocked[k2] then p = p + (inner and 8 or 3)
+        elseif not inner and dug[k2] and (ox == -1 or ox == w) ~= (oy == -1 or oy == w) then p = p + 3 end
+      end end
+    end
+    pen[k] = p
+    return p
+  end
   local open = heap()
   local cost, prev, at = {}, {}, {}
   local function sk(x, y, d) return key(x, y) * 8 + d end
@@ -217,7 +265,7 @@ local function dig(blocked, dug, box, sx, sy, tx, ty, turn)
     if x == tx and y == ty then
       local path = {}
       while k do
-        path[#path + 1] = at[k]
+        table.insert(path, 1, at[k])
         k = prev[k]
       end
       return path
@@ -226,15 +274,7 @@ local function dig(blocked, dug, box, sx, sy, tx, ty, turn)
     for i, dir in ipairs(DIRS) do
       local nx, ny = x + dir[1], y + dir[2]
       if nx >= box.x0 and nx <= box.x1 and ny >= box.y0 and ny <= box.y1 and not blocked[key(nx, ny)] then
-        local step = dug[key(nx, ny)] and 0.6 or 1
-        -- a new cell beside another corridor or a room would merge with it
-        -- into a wide blob: keep a cell between, except at the two ends
-        if not dug[key(nx, ny)] and math.abs(nx - sx) + math.abs(ny - sy) > 1 and math.abs(nx - tx) + math.abs(ny - ty) > 1 then
-          for _, e in ipairs(DIRS) do
-            local k2 = key(nx + e[1], ny + e[2])
-            if blocked[k2] then step = step + 3 elseif dug[k2] and not (nx + e[1] == x and ny + e[2] == y) then step = step + 3 end
-          end
-        end
+        local step = dug[key(nx, ny)] and 0.6 or (1 + penalty(nx, ny))
         if d ~= 0 and d ~= i then step = step + turn end
         local nk = sk(nx, ny, i)
         local c = base + step
@@ -248,6 +288,52 @@ local function dig(blocked, dug, box, sx, sy, tx, ty, turn)
     end
   end
   return nil
+end
+
+-- a winding corridor passes through a few points pushed off the straight
+-- line, at random to either side; how many and how far follow the setting
+local function waypoints(r, blocked, box, ax, ay, bx, by, wind)
+  local len = math.abs(bx - ax) + math.abs(by - ay)
+  local n = math.floor(len / 6 * wind / 100 + 0.5)
+  if n < 1 then return {} end
+  n = math.min(n, 4)
+  local horiz = math.abs(bx - ax) >= math.abs(by - ay)
+  local reach = math.max(1, math.floor(len * 0.35 * wind / 100 + 0.5))
+  local out = {}
+  for k = 1, n do
+    local t = k / (n + 1)
+    for _ = 1, 6 do
+      local off = r.int(1, reach) * (r.int(0, 1) == 0 and -1 or 1)
+      local x = math.floor(ax + (bx - ax) * t + 0.5)
+      local y = math.floor(ay + (by - ay) * t + 0.5)
+      if horiz then y = y + off else x = x + off end
+      local clear = x > box.x0 and x < box.x1 and y > box.y0 and y < box.y1
+      for ox = -1, 2 do for oy = -1, 2 do if blocked[key(x + ox, y + oy)] then clear = false end end end
+      if clear then out[#out + 1] = { x, y }; break end
+    end
+  end
+  return out
+end
+
+-- a corridor's centre line from one exit to the other: straight, or through
+-- winding points (dropped when the path through them can not be dug)
+local function corridor(r, s, blocked, dug, box, ax, ay, bx, by, w, winding)
+  if winding then
+    local pts = waypoints(r, blocked, box, ax, ay, bx, by, s.wind)
+    if #pts > 0 then
+      local line, from = {}, { ax, ay }
+      pts[#pts + 1] = { bx, by }
+      local ok = true
+      for _, p in ipairs(pts) do
+        local seg = dig(blocked, dug, box, from[1], from[2], p[1], p[2], 1.5, w)
+        if not seg then ok = false break end
+        for i = (#line == 0) and 1 or 2, #seg do line[#line + 1] = seg[i] end
+        from = p
+      end
+      if ok then return line end
+    end
+  end
+  return dig(blocked, dug, box, ax, ay, bx, by, 4, w)
 end
 
 -- the whole dungeon: rooms, corridor cells, joins (room edges opened), the
@@ -265,18 +351,48 @@ local function generate(s)
   local dug, cells, joins = {}, {}, {}
   local graph = {}
   for i = 1, #rooms do graph[i] = {} end
+  local function fill(x, y)
+    local k = key(x, y)
+    if not dug[k] and not blocked[k] then dug[k] = true; cells[#cells + 1] = { x, y } end
+  end
+  -- the room edges a corridor opens: the join's, and for 10 ft its
+  -- neighbour along the wall when that is the same room and dug outside
+  local joined = {}
+  local function join(rx, ry, side, w)
+    local jk = rx .. "," .. ry .. side
+    if joined[jk] then return end
+    joined[jk] = true
+    joins[#joins + 1] = { x = rx, y = ry, side = side }
+    if w == 2 then
+      local px, py = rx, ry
+      if side == "n" or side == "s" then px = rx + 1 else py = ry + 1 end
+      local ox, oy = px, py
+      if side == "n" then oy = py - 1 elseif side == "s" then oy = py + 1 elseif side == "e" then ox = px + 1 else ox = px - 1 end
+      if blocked[key(px, py)] and dug[key(ox, oy)] then joins[#joins + 1] = { x = px, y = py, side = side } end
+    end
+  end
+  local exits = {}
   for _, l in ipairs(links(s, r, rooms)) do
     local a, b = rooms[l[1]], rooms[l[2]]
-    local ax, ay, arx, ary, aside = exit_of(r, a, b)
-    local bx, by, brx, bry, bside = exit_of(r, b, a)
-    local path = dig(blocked, dug, box, ax, ay, bx, by, 4)
+    -- width: 5 ft, 10 ft, or mixed: 10 ft, sometimes with a 5 ft choke point
+    local w = s.width == "5 ft" and 1 or 2
+    local style = s.style
+    if style == "mixed" then style = r.next() < 0.5 and "winding" or "straight" end
+    local ax, ay, arx, ary, aside = exit_of(r, a, b, w, exits)
+    local bx, by, brx, bry, bside = exit_of(r, b, a, w, exits)
+    local path = corridor(r, s, blocked, dug, box, ax, ay, bx, by, w, style == "winding")
     if path then
-      for _, c in ipairs(path) do
-        local k = key(c[1], c[2])
-        if not dug[k] then dug[k] = true; cells[#cells + 1] = c end
+      local c0, c1 = 0, -1
+      if s.width == "mixed" and #path >= 7 and r.next() < 0.35 then
+        local run = r.int(2, math.min(4, #path - 6))
+        c0 = r.int(4, #path - 2 - run)
+        c1 = c0 + run - 1
       end
-      joins[#joins + 1] = { x = arx, y = ary, side = aside }
-      joins[#joins + 1] = { x = brx, y = bry, side = bside }
+      for i, c in ipairs(path) do
+        for _, p in ipairs(brush(c[1], c[2], (i >= c0 and i <= c1) and 1 or w)) do fill(p[1], p[2]) end
+      end
+      join(arx, ary, aside, w)
+      join(brx, bry, bside, w)
       graph[l[1]][#graph[l[1]] + 1] = { l[2], #path }
       graph[l[2]][#graph[l[2]] + 1] = { l[1], #path }
     end
@@ -309,22 +425,14 @@ end
 
 -- ---- drawing it with the map API ----
 
-local function room_at(rooms, x, y)
-  for _, rm in ipairs(rooms) do
-    if x >= rm.x0 and x <= rm.x1 and y >= rm.y0 and y <= rm.y1 then return true end
-  end
-  return false
-end
-
 local function draw(b, s, g)
   for _, rm in ipairs(g.rooms) do b.room(rm.x0, rm.y0, rm.x1, rm.y1) end
   for _, c in ipairs(g.cells) do b.floor(c[1], c[2], c[1], c[2]) end
-  -- corridor walls: every corridor edge onto nothing. edges onto a room keep
-  -- the room's wall, except where the corridor joins it
+  -- corridor walls: every corridor edge onto nothing or onto a room (floor
+  -- beside floor would join them), then the joins open
   for _, c in ipairs(g.cells) do
     for _, dir in ipairs(DIRS) do
-      local nx, ny = c[1] + dir[1], c[2] + dir[2]
-      if not g.dug[key(nx, ny)] and not room_at(g.rooms, nx, ny) then b.wall(c[1], c[2], dir[3]) end
+      if not g.dug[key(c[1] + dir[1], c[2] + dir[2])] then b.wall(c[1], c[2], dir[3]) end
     end
   end
   for _, j in ipairs(g.joins) do b.wall(j.x, j.y, j.side, false) end
@@ -418,6 +526,12 @@ function redraw()
       { kind = "number", label = "extra space", value = S.spread, min = 0, max = 20, on_change = set("spread"),
         tip = "how much farther apart neighbouring rooms may be: low for short corridors, high for long halls" } },
     { kind = "section", title = "corridors" },
+    { kind = "choice", label = "style", options = STYLES, value = S.style, on_change = set("style"),
+      tip = "straight: L and Z bends; winding: snaking; mixed: some of each" },
+    { kind = "number", label = "winding (%)", value = S.wind, min = 0, max = 100, on_change = set("wind"),
+      tip = "how much winding corridors snake" },
+    { kind = "choice", label = "width", options = WIDTHS, value = S.width, on_change = set("width"),
+      tip = "mixed: mostly 10 ft, with the odd 5 ft stretch as a choke point" },
     { kind = "number", label = "extra links for loops (%)", value = S.loops, min = 0, max = 100, on_change = set("loops") },
     { kind = "section", title = "extras" },
     { kind = "toggle", label = "stairs up in room 1, down in the last", value = S.stairs, on_change = set("stairs") },
