@@ -1485,25 +1485,26 @@ public sealed partial class MapCanvas : Control
             using var labelFade = ItemFade(ctx, FadeLabelKey(l), fadeNow);
             var p0 = WorldToScreen(l.Cell.X, l.Cell.Y);
             double fs = LabelRenderSize(l);
-            var brush = LabelTextBrush(l);
-            // one line at a time so each line is aligned on its own
-            var lines = LabelLines(l.Text)
-                .Select(t => (blank: t.Length == 0, ft: new FormattedText(t.Length == 0 ? " " : t, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, new Typeface("Inter"), fs, brush)))
-                .ToList();
+            var (lines, k) = LabelTextNow(l, fs);
             double w = l.W * _scale, h = l.H * _scale, pad = LabelPad * _scale;
-            double y = p0.Y + (h - lines.Sum(x => x.ft.Height)) / 2;
+            double total = 0;
+            foreach (var (_, ft) in lines) total += ft.Height * k;
+            double y = p0.Y + (h - total) / 2;
             foreach (var (blank, ft) in lines)
             {
-                double lw = blank ? 0 : ft.Width;
+                double lw = blank ? 0 : ft.Width * k;
                 double tx = l.Align switch
                 {
                     LabelAlign.Left => p0.X + pad,
                     LabelAlign.Right => p0.X + w - pad - lw,
                     _ => p0.X + (w - lw) / 2,
                 };
-                if (lw > 0) ctx.DrawText(ft, new Point(tx, y));
-                y += ft.Height;
+                if (lw > 0)
+                {
+                    if (k == 1) ctx.DrawText(ft, new Point(tx, y));
+                    else using (ctx.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(tx, y))) ctx.DrawText(ft, default);
+                }
+                y += ft.Height * k;
             }
         }
 
@@ -1662,6 +1663,19 @@ public sealed partial class MapCanvas : Control
     public static double LabelDefaultSize(MapLabel l)
     {
         if (!l.IsRange) return MapLabel.DefaultSize;
+        // measuring is slow and the answer only changes with the text or range,
+        // and it was asked every frame for every range label without its own size
+        var c = _labelDefaults.GetOrCreateValue(l);
+        if (c.Text != l.Text || c.W != l.W || c.H != l.H || c.Size == 0)
+            (c.Text, c.W, c.H, c.Size) = (l.Text, l.W, l.H, MeasureLabelDefault(l));
+        return c.Size;
+    }
+
+    private sealed class LabelDefault { public string? Text; public int W, H; public double Size; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapLabel, LabelDefault> _labelDefaults = new();
+
+    private static double MeasureLabelDefault(MapLabel l)
+    {
         double cap = l.H * MapLabel.RefScale * 0.5;
         double size = cap;
         if (!string.IsNullOrEmpty(l.Text))
@@ -1693,6 +1707,35 @@ public sealed partial class MapCanvas : Control
     {
         double size = LabelSize(l);
         return Math.Max(Math.Min(10, size), size * _scale / MapLabel.RefScale);
+    }
+
+    // a label's text, laid out once and kept while it is unchanged: building
+    // it every frame at a new size cost ~10% of the frame while zooming (Dec 18)
+    private sealed class LabelText
+    {
+        public string Text = ""; public int R, G, B; public IBrush? Default; public double Size;
+        public List<(bool blank, FormattedText ft)> Lines = new();
+    }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapLabel, LabelText> _labelTexts = new();
+
+    /// the label's lines at about size fs: built at fs rounded to a step of
+    /// 2^(1/16) (~4%), so while zooming it is rebuilt only every few frames.
+    /// k (within ~2% of 1) scales the built text to exactly fs
+    private (List<(bool blank, FormattedText ft)> lines, double k) LabelTextNow(MapLabel l, double fs)
+    {
+        double size = Math.Pow(2, Math.Round(Math.Log2(fs) * 16) / 16);
+        var c = _labelTexts.GetOrCreateValue(l);
+        if (c.Size != size || c.Text != l.Text || c.R != l.R || c.G != l.G || c.B != l.B || !ReferenceEquals(c.Default, LabelBrush))
+        {
+            (c.Text, c.R, c.G, c.B, c.Default, c.Size) = (l.Text, l.R, l.G, l.B, LabelBrush, size);
+            var brush = LabelTextBrush(l);
+            c.Lines.Clear();
+            // one line at a time so each line is aligned on its own
+            foreach (var t in LabelLines(l.Text))
+                c.Lines.Add((t.Length == 0, new FormattedText(t.Length == 0 ? " " : t, CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, new Typeface("Inter"), size, brush)));
+        }
+        return (c.Lines, fs / size);
     }
 
     public IBrush LabelTextBrush(MapLabel l) => l.HasOwnColor
