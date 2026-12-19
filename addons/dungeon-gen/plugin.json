@@ -1,0 +1,1 @@
+{ "id": "dungeon-gen", "name": "dungeon generator", "version": "0.1.0", "api": "1.3", "main": "dungeon.lua", "author": "DungeonMapper" }
