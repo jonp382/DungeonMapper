@@ -76,6 +76,11 @@ public interface IPluginHost
     /// IPawnEdits (same step); if it throws nothing changes. false for a player
     bool EditMap(string stepName, Action<JsonObject, IPawnEdits> change);
 
+    /// builds on the open map as one undo step named stepName (dm.map.build):
+    /// build changes it through the MapBuilder. if build throws, the map is
+    /// put back as it was and nothing is recorded. false for a player
+    bool BuildMap(string stepName, Action<MapBuilder> build) => false;
+
     /// a copy of this addon's data for the whole campaign (empty when none),
     /// saved in the campaign file. "characters" holds data per pawn type id;
     /// players only get the Player types' entries, and never "dm" (in the

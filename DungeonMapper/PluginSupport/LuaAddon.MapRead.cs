@@ -128,11 +128,11 @@ public sealed partial class LuaAddon
         new(IntArg(ctx, i, $"{fn}'s x"), IntArg(ctx, i + 1, $"{fn}'s y"));
 
     // (x, y, side) or ({ x, y, side }); side "n", "e", "s", "w" (or the whole word)
-    private static EdgeKey EdgeArg(LuaFunctionExecutionContext ctx, string fn)
+    private static EdgeKey EdgeArg(LuaFunctionExecutionContext ctx, string fn, int at = 0)
     {
         int x, y;
         string? side;
-        if (Arg(ctx, 0).TryRead<LuaTable>(out var t))
+        if (Arg(ctx, at).TryRead<LuaTable>(out var t))
         {
             if (t["x"].Type != LuaValueType.Number || t["y"].Type != LuaValueType.Number) throw new DataError($"{fn}'s edge needs x and y");
             x = (int)Math.Floor(t["x"].Read<double>()); y = (int)Math.Floor(t["y"].Read<double>());
@@ -140,8 +140,8 @@ public sealed partial class LuaAddon
         }
         else
         {
-            x = IntArg(ctx, 0, $"{fn}'s x"); y = IntArg(ctx, 1, $"{fn}'s y");
-            side = Arg(ctx, 2).Type == LuaValueType.String ? Arg(ctx, 2).Read<string>() : null;
+            x = IntArg(ctx, at, $"{fn}'s x"); y = IntArg(ctx, at + 1, $"{fn}'s y");
+            side = Arg(ctx, at + 2).Type == LuaValueType.String ? Arg(ctx, at + 2).Read<string>() : null;
         }
         var s = SideOf(side) ?? throw new DataError($"{fn}'s side is \"n\", \"e\", \"s\" or \"w\"");
         return new EdgeKey(new CellKey(x, y), s);

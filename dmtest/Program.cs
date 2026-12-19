@@ -10821,11 +10821,86 @@ try { Directory.Delete(imgDir, true); } catch { }
             pr.Map = pd;
             Check(m.Guard(m.Plugins.First(p => p.Id == "picread"), pr.Raise) && Said("picread") == "picture 4x3 crypt bones 2,1",
                 $"plugins: dm.map.read on a picture map: the picture in cells, regions in cells with their notes ({Said("picread")})");
+
+            // dm.map.build: two rooms, a corridor, doors, a stair, a label, an object, a pawn, a reveal
+            Plugin("builder", Manifest("builder"), """
+                local dm = ...
+                dm.on("map_changed", function()
+                  local inside
+                  local ok = dm.map.build("make dungeon", function(b)
+                    b.room(0, 0, 3, 2)
+                    b.room(6, 0, 8, 2)
+                    b.floor(4, 1, 5, 1)
+                    b.door(3, 1, "e", { type = "Secret", state = "locked", hidden = false })
+                    b:door({ x = 6, y = 1, side = "w" })
+                    b.stair(7, 1, "up")
+                    local l = b.label{ x = 0, y = 0, text = "1", color = "#ff0000" }
+                    local o = b.object{ type = "statue", x = 1, y = 1, w = 2 }
+                    local p = b:pawn{ type = "gob", x = 2, y = 1, hidden = false }
+                    local n = b.reveal(dm.map.room_at(1, 1))
+                    inside = #dm.map.read{ kinds = { "doors" } }.doors .. " " .. #l .. " " .. #o .. " " .. #p .. " " .. n
+                  end)
+                  dm.status(tostring(ok) .. " " .. inside)
+                end)
+                """);
+            Plugin("badbuild", Manifest("badbuild"), """
+                local dm = ...
+                dm.on("map_changed", function()
+                  dm.map.build("oops", function(b)
+                    b.room(20, 20, 22, 22)
+                    pcall(b.door, 20, 20, "n", { type = "nope" })
+                  end)
+                end)
+                """);
+            Plugin("errbuild", Manifest("errbuild"), "local dm = ...\ndm.on('map_changed', function() local ok, e = pcall(dm.map.build, 'x', function(b) b.room(30, 30, 31, 31) error('stop') end) dm.status(tostring(ok)) end)");
+            Plugin("herobuild", Manifest("herobuild"), "local dm = ...\ndm.on('map_changed', function() local ok, e = pcall(dm.map.build, 'x', function(b) b.pawn{ type = 'hero', x = 1, y = 1 } end) dm.status(tostring(ok) .. ' ' .. e) end)");
+            Plugin("erasebuild", Manifest("erasebuild"), "local dm = ...\ndm.on('map_changed', function() dm.map.build('erase', function(b) b.erase(6, 0, 8, 2, { kinds = { 'walls' } }) b.line(10, 0, 12, 2) end) end)");
+            Plugin("playerbuild", Manifest("playerbuild"), "local dm = ...\ndm.on('map_changed', function() dm.status(tostring(dm.map.build('x', function(b) b.room(0, 0, 1, 1) end))) end)");
+            m.Discover();
+            var bmap = new MapDocument();
+            var bh = mh("builder");
+            bh.Map = bmap;
+            bh.PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("gob", "Goblin", "Enemy", false), new DungeonMapper.PluginSupport.PawnTypeInfo("hero", "Hero", "Player", true)];
+            Check(m.Guard(m.Plugins.First(p => p.Id == "builder"), bh.Raise) && Said("builder") == "true 2 12 12 12 12" && bh.Steps.SequenceEqual(new[] { "make dungeon" }),
+                $"plugins: dm.map.build is one named step; inside it reads see the changes, and new items get ids ({Said("builder")}, {string.Join("|", bh.Steps)})");
+            var d1 = bmap.Doors[EdgeKey.Normalize(new CellKey(3, 1), Side.East)];
+            var d2 = bmap.Doors[EdgeKey.Normalize(new CellKey(6, 1), Side.West)];
+            Check(bmap.Cells.Count == 23 && !bmap.HasWall(new EdgeKey(new CellKey(4, 1), Side.East)) && d1 is { Type: "secret", State: DoorState.Locked, DmOnly: false }
+                  && d2 is { Type: "standard", State: DoorState.Closed, DmOnly: true } && bmap.HasWall(EdgeKey.Normalize(new CellKey(6, 1), Side.West)),
+                "plugins: b.room / b.floor / b.door act like the tools: walls round rooms, none inside a floor, a door adds its wall, types matched, new doors DM only");
+            Check(bmap.Stairs[new CellKey(7, 1)].Direction == StairDirection.Up && bmap.Labels.Single() is { Text: "1", R: 255, G: 0, B: 0, DmOnly: true }
+                  && bmap.Objects.Single() is { TypeId: "statue", W: 2, H: 1, DmOnly: true } && bmap.Pawns[new CellKey(2, 1)] is { TemplateId: "gob", DmOnly: false }
+                  && bmap.Revealed.Count == 12,
+                "plugins: b.stair, b.label, b.object, b.pawn and b.reveal place what they say, hidden unless told");
+            var snap = MapSerializer.ToCompactJson(bmap);
+            var bb = mh("badbuild");
+            bb.Map = bmap;
+            Check(!m.Guard(m.Plugins.First(p => p.Id == "badbuild"), bb.Raise) && m.Plugins.First(p => p.Id == "badbuild").Error!.Contains("no door type \"nope\"")
+                  && MapSerializer.ToCompactJson(bmap) == snap && bb.Steps.Count == 0,
+                $"plugins: a refused call refuses the whole build even when pcall caught it; the map stays as it was ({m.Plugins.First(p => p.Id == "badbuild").Error})");
+            var eb = mh("errbuild");
+            eb.Map = bmap;
+            Check(m.Guard(m.Plugins.First(p => p.Id == "errbuild"), eb.Raise) && Said("errbuild") == "false" && MapSerializer.ToCompactJson(bmap) == snap,
+                "plugins: an error inside a build puts the map back, and pcall can catch it");
+            var hb = mh("herobuild");
+            hb.Map = bmap;
+            hb.PawnTypes = bh.PawnTypes;
+            Check(m.Guard(m.Plugins.First(p => p.Id == "herobuild"), hb.Raise) && Said("herobuild").StartsWith("false ") && Said("herobuild").Contains("hero"),
+                $"plugins: b.pawn refuses heroes for now ({Said("herobuild")})");
+            var xb = mh("erasebuild");
+            xb.Map = bmap;
+            Check(m.Guard(m.Plugins.First(p => p.Id == "erasebuild"), xb.Raise) && bmap.Cells.Contains(new CellKey(7, 1)) && !bmap.HasWall(EdgeKey.Normalize(new CellKey(6, 1), Side.West))
+                  && !bmap.HasWall(new EdgeKey(new CellKey(8, 0), Side.East)) && bmap.AngledWalls.Contains(new AngledWall(10, 0, 12, 2)),
+                "plugins: b.erase with kinds only takes those (walls gone, floor kept); b.line draws an angled wall");
+            var pb = mh("playerbuild");
+            pb.Map = bmap;
+            pb.Joined = true;
+            Check(m.Guard(m.Plugins.First(p => p.Id == "playerbuild"), pb.Raise) && Said("playerbuild") == "false", "plugins: a player's dm.map.build changes nothing and gives false");
         }
 
         DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
         DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
-        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread" }) Directory.Delete(Path.Combine(root, f), true);
+        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild" }) Directory.Delete(Path.Combine(root, f), true);
         File.WriteAllText(Path.Combine(root, "good", "sample.lua"), sampleLua);
 
         // the app: started at startup, settings > plugins, switched off and remembered
@@ -10968,6 +11043,21 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(!proj.Maps[0].Doc.PluginData.ContainsKey("sample") && host.MapData.Count == 0 && changed >= 2, "plugin host: undo takes it back, and it hears of it");
         try { host.EditMap("bad", (data, _) => { data["x"] = 1; throw new InvalidOperationException("no"); }); } catch (InvalidOperationException) { }
         Check(!proj.Maps[0].Doc.PluginData.ContainsKey("sample"), "plugin host: an edit that throws changes nothing");
+        // dm.map.build through the window: one undo step, undone whole; a build that throws changes nothing
+        int cellsBefore = proj.Maps[0].Doc.Cells.Count;
+        Check(host.BuildMap("addon rooms", b => { b.Room(20, 20, 22, 22, false); b.Door(new EdgeKey(K(22, 21), Side.East), null, null, false); }),
+            "plugin host: the DM builds");
+        var bd = proj.Maps[0].Doc;
+        Check(bd.Cells.Contains(K(21, 21)) && bd.Doors.TryGetValue(EdgeKey.Normalize(K(22, 21), Side.East), out var bdoor) && !bdoor.DmOnly,
+            "plugin host: the build is on the open map");
+        undoName = ((Avalonia.Controls.MenuItem)t.GetField("MenuUndo", flags)!.GetValue(w)!).Header as string ?? "";
+        Check(undoName.Contains("addon rooms"), $"plugin host: the build is one undo step with its name ({undoName})");
+        t.GetMethod("DoUndo", flags)!.Invoke(w, null);
+        Pump();
+        Check(proj.Maps[0].Doc.Cells.Count == cellsBefore && proj.Maps[0].Doc.Doors.Count == 0, "plugin host: undo takes the whole build back");
+        try { host.BuildMap("bad build", b => { b.Room(30, 30, 31, 31, false); throw new InvalidOperationException("no"); }); } catch (InvalidOperationException) { }
+        Check(proj.Maps[0].Doc.Cells.Count == cellsBefore && !(((Avalonia.Controls.MenuItem)t.GetField("MenuUndo", flags)!.GetValue(w)!).Header as string ?? "").Contains("bad build"),
+            "plugin host: a build that throws puts the map back and records no step");
         var pm = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
         pm.Disable(pm.Plugins[0]);
         int before = changed;
@@ -14733,6 +14823,17 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> PawnList = [];
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> Pawns => PawnList;
     public MapDocument? Map { get; set; }
+    public bool Joined;
+    public List<string> DoorTypes = ["standard", "secret"];
+    public bool BuildMap(string stepName, Action<DungeonMapper.PluginSupport.MapBuilder> build)
+    {
+        if (Joined || Map is null) return false;
+        var before = MapSerializer.ToCompactJson(Map);
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorTypes, new HashSet<string> { "statue" }, PawnTypes)); }
+        catch { Map.ApplyFrom(MapSerializer.FromJson(before)); throw; }
+        Steps.Add(stepName);
+        return true;
+    }
     public System.Text.Json.Nodes.JsonObject Data = new();
     public List<string> Steps = new();
     public System.Text.Json.Nodes.JsonObject MapData => (System.Text.Json.Nodes.JsonObject)Data.DeepClone();

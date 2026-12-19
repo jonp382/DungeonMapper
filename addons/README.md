@@ -21,7 +21,8 @@ an edited addon, switch it off and on again; no restart is needed.
   `dm.campaign.statuses` / `set_statuses`, pawns' `numbers` (numbered
   statuses), a grid's `cell_height` and `cell_width` and a panel's `scale`: say `"api": "1.2"` to use them.
   1.3 added reading the map: `dm.map.read`, `kind`, `bounds`, `is_floor`,
-  `wall_at`, `door_at`, `room_at` and `rooms` (see "Reading the map"): say `"api": "1.3"`.
+  `wall_at`, `door_at`, `room_at` and `rooms` (see "Reading the map"), and
+  building on it with `dm.map.build` ("Building on the map"): say `"api": "1.3"`.
 - `main`: the Lua file that runs when the addon starts.
 - `requires` (optional): ids of addons it can not run without, like
   `"requires": ["pf2e"]`. They start first; switching one on in settings
@@ -78,6 +79,7 @@ local dm = ...
 | `dm.files.open_text { title, extensions = { "json" }, on_open = fn(text, name) }` | asks the user for a text file (2 MB at most). The addon gets its text and name, never the path. Nothing happens if they cancel |
 | `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
 | `dm.map.read{ area, kinds }` | the open map as tables (below, "Reading the map") |
+| `dm.map.build(step, fn(b))` | changes the open map through `b` as one undo step named `step` (below, "Building on the map"): true, or false for players |
 | `dm.map.kind()` | `"drawn"` or `"picture"` |
 | `dm.map.bounds()` | `{ x0, y0, x1, y1 }` around everything drawn (works as `read`'s area), or nil on an empty map |
 | `dm.map.is_floor(x, y)` | true on a room cell or a cell a polygon floor covers |
@@ -116,6 +118,52 @@ Cells are 5 ft, x to the right, y down. What comes back:
 `hidden` is the DM only flag. A player's addon reads the copy of the map the
 DM's app sent, so it only ever gets what that player can see: nothing
 hidden, no regions.
+
+### Building on the map
+
+```lua
+dm.map.build("dig the crypt", function(b)
+  b.room(0, 0, 5, 3)                        -- floor with walls round it
+  b.floor(6, 1, 9, 1)                       -- a corridor: floor, no walls of its own
+  b.door(5, 1, "e", { state = "locked" })
+  b.stair(2, 2, "down")
+  b.label{ x = 0, y = 0, text = "1", hidden = false }
+end)
+```
+
+Each `b` call does what the app's own tool does. New doors, labels, objects
+and pawns are DM only unless you pass `hidden = false`, like the ones the DM
+places. Inside the build, `dm.map.read` and the helpers already see the
+changes made so far.
+
+The build is all or nothing. If any `b` call is refused (a door type that does
+not exist, a cell taken by a pawn...) or the function errors, the map goes
+back to how it was and `dm.map.build` raises an error saying why. A refused
+call counts even when the addon caught it with `pcall` inside the build. To
+carry on after a refused build, call it with `pcall(dm.map.build, step, fn)`.
+Players can not build: for them it does nothing and returns false.
+
+| | |
+|---|---|
+| `b.room(x0, y0, x1, y1, { merge })` | the room tool: floor with walls round it. `merge = true` opens it to rooms it touches |
+| `b.floor(x0, y0, x1, y1)` | the floor tool: floor with no walls of its own; walls inside the rectangle go |
+| `b.polygon({ {x, y}, ... }, { merge })` | the polygon tool: a room from cell corners; sides may be angled |
+| `b.line(x1, y1, x2, y2)` | the wall line tool: a wall between two cell corners, straight or angled |
+| `b.wall(x, y, side, on)` | a wall on one edge; `on = false` takes it away (with its door) |
+| `b.door(x, y, side, { type, state, hidden })` | the door tool: a door on an edge, adding the wall if there is none. `type` is a door type's name (default "standard"), `state` `"open"`, `"closed"` (default) or `"locked"`. On an existing door it changes only what you give |
+| `b.remove_door(x, y, side)` | takes the door away, the wall stays. false when there was none |
+| `b.vertex_door(x, y, horizontal, { type, state, hidden })` | a door centered on a cell corner, across a straight wall |
+| `b.angled_door(x1, y1, x2, y2, t, { type, state, hidden })` | a door on the angled wall between those corners, at t (0 to 1) along it |
+| `b.stair(x, y, direction)` | direction `"up"`, `"down"` (default), `"left"` or `"right"` |
+| `b.remove_stair(x, y)` | false when there was none |
+| `b.label{ x, y, w, h, text, align, size, color, hidden, players_edit }` | a label; returns its id |
+| `b.object{ type, x, y, w, h, name, hidden }` | an object; type is an object type's id. Returns its id |
+| `b.pawn{ type, x, y, hidden }` | a pawn of that pawn type (an id from `dm.campaign.pawn_types`) on an empty cell; returns its id. Heroes are refused for now |
+| `b.remove(id)` | takes away the label, object, image or pawn with that id; false when none has it |
+| `b.erase(x0, y0, x1, y1, { kinds, fix_walls })` | the eraser. `kinds` limits it to some of `"floor"`, `"walls"`, `"stairs"`, `"labels"`, `"pawns"`, `"objects"`, `"images"`; `fix_walls` (default true) walls the floor left at the rectangle's edge |
+| `b.reveal(cells, on)` | shows cells `{ {x, y}, ... }` to players, or hides them with `on = false`. On a drawn map only floor is revealed; on a picture map each cell's square of the picture. Returns how many |
+
+Edges take `(x, y, side)` or `{ x, y, side }`, with side `"n"`, `"e"`, `"s"` or `"w"`.
 
 ### Map data
 

@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DungeonMapper.Models;
+
+namespace DungeonMapper.PluginSupport;
+
+/// a change an addon's build can not make; the whole build is refused
+public sealed class BuildError(string message) : Exception(message);
+
+/// what dm.map.build's b does (agent/Agent.md "Core Map API Design"): each
+/// call changes the map the way the app's own tool does (room tool, floor
+/// tool, wall line, door tool, eraser...). new items start DM only unless
+/// hidden = false. a call it can not make throws a BuildError; the host then
+/// puts the map back as it was, so a build is all or nothing
+public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes, IReadOnlyCollection<string> objectTypes,
+    IReadOnlyList<PawnTypeInfo> pawnTypes)
+{
+    public const int MaxCoord = 100_000;
+    public const int MaxRectCells = 250_000;
+
+    public MapDocument Doc => doc;
+    /// the first call refused, kept even when the addon caught it with pcall
+    public string? Refused { get; private set; }
+
+    /// a call refused before it reached the builder (a bad argument)
+    public void NoteRefused(string why) => Refused ??= why;
+
+    private T Fail<T>(string why)
+    {
+        Refused ??= why;
+        throw new BuildError(why);
+    }
+    private void Fail(string why) => Fail<bool>(why);
+
+    private void Coord(int x, int y)
+    {
+        if (Math.Abs(x) > MaxCoord || Math.Abs(y) > MaxCoord) Fail($"{x},{y} is too far out (cells go to ±{MaxCoord})");
+    }
+
+    private (int x0, int y0, int x1, int y1) Rect(int x0, int y0, int x1, int y1)
+    {
+        Coord(x0, y0); Coord(x1, y1);
+        var r = (Math.Min(x0, x1), Math.Min(y0, y1), Math.Max(x0, x1), Math.Max(y0, y1));
+        if ((long)(r.Item3 - r.Item1 + 1) * (r.Item4 - r.Item2 + 1) > MaxRectCells) Fail($"a rectangle is {MaxRectCells} cells at most");
+        return r;
+    }
+
+    // ---- floor and walls ----
+
+    /// the room tool: floor with walls around it. merge opens it to rooms it touches
+    public void Room(int x0, int y0, int x1, int y1, bool merge)
+    {
+        var r = Rect(x0, y0, x1, y1);
+        doc.AddRoom(r.x0, r.y0, r.x1, r.y1, mergeNearby: merge);
+    }
+
+    /// the floor tool: floor, no walls of its own; walls inside it go
+    public void Floor(int x0, int y0, int x1, int y1)
+    {
+        var r = Rect(x0, y0, x1, y1);
+        doc.AddFloor(r.x0, r.y0, r.x1, r.y1);
+    }
+
+    /// the polygon tool: a room from cell corners, straight or angled sides
+    public void Polygon(IReadOnlyList<(int x, int y)> corners, bool merge)
+    {
+        var pts = corners.ToList();
+        foreach (var (x, y) in pts) Coord(x, y);
+        if (pts.Count > 1 && pts[^1] == pts[0]) pts.RemoveAt(pts.Count - 1);
+        if (pts.Distinct().Count() < 3) Fail("a polygon needs at least 3 different corners");
+        var xs = pts.Select(p => p.x); var ys = pts.Select(p => p.y);
+        Rect(xs.Min(), ys.Min(), xs.Max(), ys.Max());
+        pts.Add(pts[0]);
+        doc.AddPolygon(pts, mergeNearby: merge);
+    }
+
+    /// the wall line tool: a wall between two cell corners (straight or angled)
+    public void Line(int ax, int ay, int bx, int by)
+    {
+        Coord(ax, ay); Coord(bx, by);
+        if (ax == bx && ay == by) Fail("a wall line needs two different corners");
+        doc.AddLine(ax, ay, bx, by);
+    }
+
+    /// a wall on one edge, or with on false none (its door goes too)
+    public void Wall(EdgeKey e, bool on)
+    {
+        Coord(e.Cell.X, e.Cell.Y);
+        doc.SetWall(e, on);
+    }
+
+    // ---- doors ----
+
+    private string DoorType(string? type)
+    {
+        if (doorTypes.Count == 0) return type ?? "standard";
+        if (type is null) return doorTypes.FirstOrDefault(t => t == "standard") ?? doorTypes[0];
+        return doorTypes.FirstOrDefault(t => string.Equals(t, type, StringComparison.OrdinalIgnoreCase))
+               ?? Fail<string>($"no door type \"{type}\" (there are: {string.Join(", ", doorTypes)})");
+    }
+
+    private void Configure(IDoorConfig d, bool isNew, string? type, DoorState? state, bool? hidden)
+    {
+        if (isNew || type is not null) d.Type = DoorType(type);
+        if (state is { } s) d.State = s;
+        else if (isNew) d.State = DoorState.Closed;
+        if (hidden is { } h) d.DmOnly = h;
+        else if (isNew) d.DmOnly = true;
+    }
+
+    /// the door tool: a door on an edge. an edge without a wall gets one
+    /// (a door is a wall with a gap). an existing door keeps what is not given
+    public void Door(EdgeKey e, string? type, DoorState? state, bool? hidden)
+    {
+        Coord(e.Cell.X, e.Cell.Y);
+        var key = EdgeKey.Normalize(e.Cell, e.Side);
+        string t = DoorType(type); // check before changing anything
+        bool isNew = !doc.Doors.ContainsKey(key);
+        if (!doc.HasWall(key)) doc.SetWall(key, true);
+        doc.TryPlaceDoor(key, t, "closed", out var door);
+        Configure(door, isNew, type, state, hidden);
+    }
+
+    public bool RemoveDoor(EdgeKey e)
+    {
+        var key = EdgeKey.Normalize(e.Cell, e.Side);
+        if (!doc.Doors.ContainsKey(key)) return false;
+        doc.RemoveDoor(key);
+        return true;
+    }
+
+    /// a door centered on a cell corner, across a straight wall
+    public void VertexDoor(int x, int y, bool horizontal, string? type, DoorState? state, bool? hidden)
+    {
+        Coord(x, y);
+        string t = DoorType(type);
+        var key = new VertexDoorKey(x, y, horizontal);
+        bool isNew = !doc.VertexDoors.ContainsKey(key);
+        if (!doc.TryPlaceVertexDoor(x, y, horizontal, t, "closed", out var door))
+            Fail($"no door can go on the corner {x},{y}: it needs a straight {(horizontal ? "horizontal" : "vertical")} wall through it and nothing across");
+        Configure(door, isNew, type, state, hidden);
+    }
+
+    /// a door on an angled wall, at t (0 to 1) along it
+    public void AngledDoor(int ax, int ay, int bx, int by, double t, string? type, DoorState? state, bool? hidden)
+    {
+        if (!(t >= 0 && t <= 1)) Fail("an angled door's t is from 0 to 1");
+        string tp = DoorType(type);
+        AngledWall? found = null;
+        foreach (var w in doc.AngledWalls)
+            if ((w.Ax, w.Ay, w.Bx, w.By) == (ax, ay, bx, by)) { found = w; break; }
+            else if ((w.Ax, w.Ay, w.Bx, w.By) == (bx, by, ax, ay)) { found = w; t = 1 - t; break; }
+        if (found is not { } wall) { Fail($"no angled wall from {ax},{ay} to {bx},{by}"); return; }
+        if (!doc.TryPlaceAngledDoor(wall, t, tp, "closed", out var door)) Fail("no room for a door there on that angled wall");
+        Configure(door, true, type, state, hidden);
+    }
+
+    // ---- stairs ----
+
+    public void Stair(int x, int y, StairDirection dir)
+    {
+        Coord(x, y);
+        doc.Stairs[new CellKey(x, y)] = new Stair { Direction = dir };
+    }
+
+    public bool RemoveStair(int x, int y) => doc.Stairs.Remove(new CellKey(x, y));
+
+    // ---- labels, objects, pawns ----
+
+    public sealed record LabelSpec(int X, int Y, int W, int H, string Text, LabelAlign Align, int Size, (int r, int g, int b)? Color,
+        bool? Hidden, bool PlayersEdit);
+
+    public string Label(LabelSpec s)
+    {
+        Coord(s.X, s.Y);
+        if (s.W < 1 || s.H < 1 || s.W > 500 || s.H > 500) Fail("a label is 1 to 500 cells wide and high");
+        if (s.Text.Length > 2000) Fail("a label's text is 2000 characters at most");
+        var l = new MapLabel
+        {
+            Cell = new CellKey(s.X, s.Y), W = s.W, H = s.H, Text = s.Text, Align = s.Align, FontSize = s.Size,
+            DmOnly = s.Hidden ?? true, ClientEditable = s.PlayersEdit, Id = MapLabel.NewId(),
+        };
+        if (s.Color is { } c) (l.R, l.G, l.B) = c;
+        doc.Labels.Add(l);
+        return l.Id;
+    }
+
+    public string Object(string type, int x, int y, int w, int h, string? name, bool? hidden)
+    {
+        Coord(x, y);
+        if (!objectTypes.Contains(type)) Fail($"no object type with the id \"{type}\" (dm.campaign.object_types lists them)");
+        if (w < 1 || h < 1 || w > 500 || h > 500) Fail("an object is 1 to 500 cells wide and high");
+        var o = new MapObject { TypeId = type, X = x, Y = y, W = w, H = h, Name = string.IsNullOrEmpty(name) ? null : name, DmOnly = hidden ?? true };
+        doc.Objects.Add(o);
+        return o.Id;
+    }
+
+    public string Pawn(string template, int x, int y, bool? hidden)
+    {
+        Coord(x, y);
+        var t = pawnTypes.FirstOrDefault(p => p.Id == template) ?? Fail<PawnTypeInfo>($"no pawn type with the id \"{template}\"");
+        if (t.Hero) Fail($"{t.Name} is a hero: addons can not place heroes yet");
+        var cell = new CellKey(x, y);
+        if (doc.Pawns.ContainsKey(cell)) Fail($"a pawn already stands on {x},{y}");
+        var p = new Pawn { Cell = cell, TemplateId = template, DmOnly = hidden ?? true };
+        doc.PlacePawn(p);
+        return p.Id;
+    }
+
+    /// removes the label, object, image or pawn with that id
+    public bool Remove(string id)
+    {
+        if (id.Length == 0) return false;
+        if (doc.Labels.RemoveAll(l => l.Id == id) > 0) return true;
+        if (doc.Objects.RemoveAll(o => o.Id == id) > 0) return true;
+        if (doc.Images.RemoveAll(i => i.Id == id) > 0) return true;
+        var pawn = doc.Pawns.FirstOrDefault(p => p.Value.Id == id);
+        if (pawn.Value is not null) { doc.Pawns.Remove(pawn.Key); return true; }
+        return false;
+    }
+
+    // ---- the eraser ----
+
+    public static readonly string[] EraseKinds = { "floor", "walls", "stairs", "labels", "pawns", "objects", "images" };
+
+    /// the eraser over a rectangle, only the kinds given (null: all). fixWalls
+    /// walls the floor left at the rectangle's edge (as the delete key does)
+    public void Erase(int x0, int y0, int x1, int y1, IReadOnlyCollection<string>? kinds, bool fixWalls)
+    {
+        var r = Rect(x0, y0, x1, y1);
+        bool K(string k) => kinds is null || kinds.Contains(k);
+        for (int x = r.x0; x <= r.x1; x++)
+            for (int y = r.y0; y <= r.y1; y++)
+            {
+                var c = new CellKey(x, y);
+                if (K("floor")) doc.Cells.Remove(c);
+                if (K("stairs")) doc.Stairs.Remove(c);
+                if (K("pawns")) doc.Pawns.Remove(c);
+                if (K("labels")) doc.Labels.RemoveAll(l => l.Covers(c));
+                if (K("walls"))
+                    foreach (var side in new[] { Side.North, Side.East, Side.South, Side.West })
+                        doc.SetWall(new EdgeKey(c, side), false);
+            }
+        if (K("walls"))
+        {
+            foreach (var w in doc.AngledWalls.Where(w => MapDocument.AngledWallIntersectsRect(w, r.x0, r.y0, r.x1, r.y1)).ToList())
+                doc.AngledDoors.Remove(w);
+            doc.AngledWalls.RemoveAll(w => MapDocument.AngledWallIntersectsRect(w, r.x0, r.y0, r.x1, r.y1));
+        }
+        // polygon and floor tool fills lose the rectangle, the rest stays
+        if (K("floor")) doc.SubtractFloorRect(r.x0, r.y0, r.x1, r.y1);
+        if (K("objects")) doc.Objects.RemoveAll(o => o.Touches(r.x0, r.y0, r.x1, r.y1));
+        if (K("images")) doc.Images.RemoveAll(o => o.Touches(r.x0, r.y0, r.x1, r.y1));
+        if (fixWalls && K("floor")) doc.RebuildRoomBoundaryWalls(r.x0, r.y0, r.x1, r.y1);
+    }
+
+    // ---- reveal ----
+
+    /// shows or hides cells to players. drawn maps: only floor is revealed;
+    /// picture maps: the cells' squares of the picture. how many cells it got
+    public int Reveal(IReadOnlyCollection<CellKey> cells, bool show)
+    {
+        foreach (var c in cells) Coord(c.X, c.Y);
+        if (doc.Backdrop is { } b)
+        {
+            if (cells.Count == 0) return 0;
+            doc.PictureReveal.Add(RevealOp.Cells(show ? RevealMode.Reveal : RevealMode.Hide, b, cells));
+            return cells.Count;
+        }
+        return doc.SetRevealed(cells, show);
+    }
+}

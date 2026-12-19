@@ -90,6 +90,31 @@ public partial class MainWindow
             return true;
         }
 
+        public bool BuildMap(string stepName, Action<MapBuilder> build)
+        {
+            if (w.Joined) return false;
+            var doc = w._doc;
+            // all or nothing: a build that throws puts the map back as it was
+            var before = MapSerializer.ToCompactJson(doc);
+            var b = new MapBuilder(doc, w.ActivePresets.DoorTypes.Select(t => t.Name).ToList(),
+                w.ActiveObjects.Types.Select(t => t.Id).ToHashSet(), PawnTypes);
+            try { build(b); }
+            catch
+            {
+                doc.ApplyFrom(MapSerializer.FromJson(before));
+                w.Canvas.Refresh();
+                throw;
+            }
+            w.CommitStep(string.IsNullOrWhiteSpace(stepName) ? $"{p.Name} build" : stepName, doc);
+            w.Canvas.Refresh();
+            w.PawnViewsChanged();
+            w.RefreshMaps();
+            w.RefreshToolInfo();
+            w.ReopenConfigView();
+            w.NotifyPluginsMapChanged();
+            return true;
+        }
+
         public JsonObject CampaignData
         {
             get

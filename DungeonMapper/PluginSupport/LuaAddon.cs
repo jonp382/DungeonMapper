@@ -299,6 +299,7 @@ public sealed partial class LuaAddon
             return new(ctx.Return(done));
         });
         AddMapReads(map);
+        AddMapBuild(map);
         dm["map"] = map;
 
         // other addons: functions this one offers, and the ones it declared
