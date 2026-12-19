@@ -175,6 +175,8 @@ public sealed class AppSettings
     [JsonPropertyName("floor_grid_opacity")] public int FloorGridOpacity { get; set; } = 100;
     // empty space outside rooms shows a dot on each grid vertex instead of
     // lines. one color for both, major dots are drawn a little bigger.
+    // the dots can be switched off (user, Dec 18): empty space is then plain
+    [JsonPropertyName("show_grid_dots")] public bool ShowGridDots { get; set; } = true;
     [JsonPropertyName("grid_dot_r")] public int GridDotR { get; set; } = 105;
     [JsonPropertyName("grid_dot_g")] public int GridDotG { get; set; } = 105;
     [JsonPropertyName("grid_dot_b")] public int GridDotB { get; set; } = 115;

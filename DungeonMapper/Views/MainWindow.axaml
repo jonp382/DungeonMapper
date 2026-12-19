@@ -373,12 +373,13 @@
                                                     <TextBox x:Name="SetFloorGridOpacity" Grid.Column="2" Classes="field number" />
                                                     <Button x:Name="ResetFloorGridOpacity" Grid.Column="3" Classes="btn quiet" Content="reset" />
                                                 </Grid>
-                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,58">
+                                                <Grid Classes="setting" ColumnDefinitions="*,Auto,Auto,58">
                                                     <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip.Tip="the dots in empty space.">
                                                         <TextBlock Classes="body" Text="grid dots" />
                                                     </StackPanel>
-                                                    <ContentControl x:Name="SetDotColor" Grid.Column="1" />
-                                                    <Button x:Name="ResetDotColor" Grid.Column="2" Classes="btn quiet" Content="reset" />
+                                                    <CheckBox x:Name="SetShowDots" Grid.Column="1" Classes="toggle" Content="show" Margin="0,0,10,0" />
+                                                    <ContentControl x:Name="SetDotColor" Grid.Column="2" />
+                                                    <Button x:Name="ResetDotColor" Grid.Column="3" Classes="btn quiet" Content="reset" />
                                                 </Grid>
                                             </StackPanel>
                                         </Border>

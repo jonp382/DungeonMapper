@@ -362,7 +362,7 @@ public partial class MainWindow
         if (key == "hotkeys") return true;
         if (_addonSettings.Values.FirstOrDefault(a => a.Page == page) is { } addon) return addon.Spec.Items.Any(i => i.Kind != "section");
         bool In(Control c) => Avalonia.LogicalTree.LogicalExtensions.IsLogicalAncestorOf(page, c);
-        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetLabelText) || In(PictureToolRows);
+        return _colorSettings.Any(c => In(c.Host)) || _numberSettings.Any(n => In(n.Box)) || In(SetShowMinor) || In(SetShowDots) || In(SetLabelText) || In(PictureToolRows);
     }
 
     // ---- demo map (step 5) ----

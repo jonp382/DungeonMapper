@@ -203,6 +203,13 @@ public partial class MainWindow
             SettingChanged();
             RefreshSettings();
         };
+        SetShowDots.IsCheckedChanged += (_, _) =>
+        {
+            if (_settingsLoading) return;
+            _settings.ShowGridDots = SetShowDots.IsChecked == true;
+            SettingChanged();
+            RefreshSettings();
+        };
         SetCheckUpdates.IsCheckedChanged += (_, _) =>
         {
             if (_settingsLoading) return;
@@ -311,9 +318,9 @@ public partial class MainWindow
         }
         foreach (var c in _colorSettings)
         {
-            // minor color is greyed out while minor lines are hidden
-            // and the not gone color while the glow is off
-            bool enabled = (c.Host != SetMinorColor || _settings.ShowMinorGrid);
+            // minor color is greyed out while minor lines are hidden,
+            // the dot color while the dots are
+            bool enabled = (c.Host != SetMinorColor || _settings.ShowMinorGrid) && (c.Host != SetDotColor || _settings.ShowGridDots);
             var b = ColorButton(c.Get(_settings), v =>
             {
                 c.Set(_settings, v);
@@ -326,6 +333,7 @@ public partial class MainWindow
             c.Host.Content = b;
         }
         SetShowMinor.IsChecked = _settings.ShowMinorGrid;
+        SetShowDots.IsChecked = _settings.ShowGridDots;
         SetStatusTimersHover.IsChecked = _settings.StatusTimersOnHover;
         SetCpuRenderer.IsChecked = _settings.CpuRenderer;
         SetCheckUpdates.IsChecked = _settings.CheckUpdatesOnStart;
@@ -479,6 +487,7 @@ public partial class MainWindow
         foreach (var c in _colorSettings) if (on(c.Host)) c.Set(_settings, c.Get(SettingDefaults));
         foreach (var n in _numberSettings) if (on(n.Box)) n.Set(_settings, n.Get(SettingDefaults));
         if (on(SetShowMinor)) _settings.ShowMinorGrid = SettingDefaults.ShowMinorGrid;
+        if (on(SetShowDots)) _settings.ShowGridDots = SettingDefaults.ShowGridDots;
         if (on(SetRouteOn)) _settings.RouteOn = SettingDefaults.RouteOn;
         if (on(SetRoutePawns)) _settings.RoutePawns = SettingDefaults.RoutePawns;
         if (on(SetRoutePathfinder)) _settings.RoutePathfinderDiagonals = SettingDefaults.RoutePathfinderDiagonals;

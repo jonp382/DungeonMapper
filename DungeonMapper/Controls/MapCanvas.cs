@@ -1193,6 +1193,7 @@ public sealed partial class MapCanvas : Control
     private void DrawGridDots(DrawingContext ctx, Point topLeft, Point bottomRight, int sp)
     {
         if (BenchSkip.Contains("dots")) return; //BENCH
+        if (!Settings.ShowGridDots) return;
         bool minor = sp > 1 && Settings.ShowMinorGrid && _scale >= 8;
         int step = minor ? 1 : sp;
         if (_scale * step < 8) return;

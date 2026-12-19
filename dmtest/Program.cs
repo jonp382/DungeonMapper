@@ -3045,6 +3045,11 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
     Check(!Near(gb, 380, 360, Red), "grid: no line in empty space between vertices");
     Check(Near(gb, 360, 360, Green), "grid: a dot on a vertex in empty space");
     Check(!Near(gb, 380, 360, Green), "grid: no dot between vertices in empty space");
+    Check(AppSettings.Default().ShowGridDots, "grid dots: on by default");
+    gs.ShowGridDots = false;
+    gh.Canvas.InvalidateVisual();
+    Check(!Near(gh.Render(), 360, 360, Green), "grid dots: switched off, empty space has no dot");
+    gs.ShowGridDots = true;
     Check(Near(gb, 200, 220, Red), "grid: lines still draw inside a cell room");
     Check(!Near(gb, 200, 200, Green), "grid: no dot on a vertex inside a cell room");
     Check(Near(gb, 480, 180, Red), "grid: lines still draw inside a flood floor");
