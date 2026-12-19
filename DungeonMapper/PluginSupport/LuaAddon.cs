@@ -36,7 +36,7 @@ public interface IAddonLinks
 /// table its main file gets as `...`. every call into Lua has a time limit;
 /// running past it stops the call with an error the addon can not catch.
 /// LuaCSharp runs synchronously here: the API has nothing to wait on
-public sealed class LuaAddon
+public sealed partial class LuaAddon
 {
     /// how long one call into an addon may run (an event, a click)
     public static int CallLimitMs = 5000;
@@ -277,23 +277,7 @@ public sealed class LuaAddon
 
         var map = new LuaTable();
         map["name"] = Fn("name", ctx => ctx.Return(_host.MapName));
-        map["pawns"] = Fn("pawns", ctx =>
-        {
-            var list = new LuaTable();
-            int i = 1;
-            foreach (var p in _host.Pawns)
-            {
-                var t = new LuaTable();
-                t["id"] = p.Id; t["x"] = p.X; t["y"] = p.Y; t["template"] = p.TemplateId; t["name"] = p.Name;
-                t["side"] = p.Affiliation; t["hero"] = p.Hero; t["hidden"] = p.Hidden;
-                var st = new LuaTable();
-                for (int k = 0; k < p.Statuses.Count; k++) st[k + 1] = p.Statuses[k];
-                t["statuses"] = st;
-                t["numbers"] = NumbersToLua(p);
-                list[i++] = t;
-            }
-            return ctx.Return(list);
-        });
+        map["pawns"] = Fn("pawns", ctx => ctx.Return(PawnsToLua(_host.Pawns)));
         map["data"] = Fn("data", ctx => ctx.Return(ToLua(_host.MapData)));
         map["find_pawn"] = Fn("find_pawn", ctx => ctx.Return(_host.FindPawn(Text(ctx, 0, "dm.map.find_pawn's pawn id"))));
         map["edit"] = new LuaFunction("edit", (ctx, ct) =>
@@ -314,6 +298,7 @@ public sealed class LuaAddon
             });
             return new(ctx.Return(done));
         });
+        AddMapReads(map);
         dm["map"] = map;
 
         // other addons: functions this one offers, and the ones it declared

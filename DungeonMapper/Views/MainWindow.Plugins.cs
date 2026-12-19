@@ -46,6 +46,7 @@ public partial class MainWindow
         public string AppVersion => Net.NetProtocol.AppVersion;
         public bool IsDm => !w.Joined;
         public string MapName => w.Joined ? w._remoteMapName : w._project.ActiveName;
+        public MapDocument? Map => w.PanelDoc;
 
         public IReadOnlyList<PawnInfo> Pawns
         {

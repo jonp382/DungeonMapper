@@ -10694,8 +10694,8 @@ try { Directory.Delete(imgDir, true); } catch { }
         Check(E("newer").State == DungeonMapper.PluginSupport.PluginState.Incompatible && E("major").State == DungeonMapper.PluginSupport.PluginState.Incompatible
             && E("major").Error!.Contains("2.0"), "plugins: written for a newer addon API (minor or major) is refused, saying which");
         Check(E("zdup").State == DungeonMapper.PluginSupport.PluginState.Failed && E("zdup").Error!.Contains("sample"), "plugins: a second plugin with the same id is refused");
-        Check(DungeonMapper.PluginSupport.AddonApi.Version == "1.2" && DungeonMapper.PluginSupport.PluginManager.Compatible("1.1") && DungeonMapper.PluginSupport.PluginManager.Compatible("1.2") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1.3"),
-            "plugins: the addon API is 1.2 (1.1: toasts, the pinned header, grid cell styles, widths and checkboxes, colored text, greyed out options, the color piece; 1.2: status presets and numbers); 1.3 is refused");
+        Check(DungeonMapper.PluginSupport.AddonApi.Version == "1.3" && DungeonMapper.PluginSupport.PluginManager.Compatible("1.1") && DungeonMapper.PluginSupport.PluginManager.Compatible("1.3") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1.4"),
+            "plugins: the addon API is 1.3 (1.1: toasts, the pinned header, grid cell styles, widths and checkboxes, colored text, greyed out options, the color piece; 1.2: status presets and numbers; 1.3: reading the map); 1.4 is refused");
         Check(DungeonMapper.PluginSupport.PluginManager.Compatible("1.0") && !DungeonMapper.PluginSupport.PluginManager.Compatible("1")
             && !DungeonMapper.PluginSupport.PluginManager.Compatible("0.9") && !DungeonMapper.PluginSupport.PluginManager.Compatible("x.y"), "plugins: addon API versions");
 
@@ -10769,9 +10769,63 @@ try { Directory.Delete(imgDir, true); } catch { }
         var ee = mh("editerr");
         Check(m.Guard(m.Plugins.First(p => p.Id == "editerr"), ee.Raise) && Said("editerr") == "carried on" && ee.Steps.Count == 0 && ee.Data.Count == 0,
             "plugins: an edit that errors changes nothing, and pcall can catch it");
+
+        // dm.map.read and its helpers (API 1.3): two rooms with a door between, a stair, a label, an object
+        {
+            var rd = new MapDocument();
+            rd.AddRoom(0, 0, 3, 2);
+            rd.AddRoom(4, 0, 6, 2);
+            rd.TryPlaceDoor(EdgeKey.Normalize(new CellKey(4, 1), Side.West), out _);
+            rd.Stairs[new CellKey(1, 1)] = new Stair { Direction = StairDirection.Down };
+            rd.Labels.Add(new MapLabel { Cell = new CellKey(0, 0), Text = "hall" });
+            rd.Objects.Add(new MapObject { TypeId = "statue", X = 5, Y = 1 });
+            rd.Revealed.Add(new CellKey(0, 0)); rd.Revealed.Add(new CellKey(1, 0));
+            Plugin("reader", Manifest("reader"), """
+                local dm = ...
+                dm.on("map_changed", function()
+                  local m = dm.map.read()
+                  local d = dm.map.door_at(4, 1, "w")
+                  local rooms = dm.map.rooms()
+                  local part = dm.map.read{ area = { x0 = 4, y0 = 0, x1 = 6, y1 = 2 }, kinds = { "floor", "doors" } }
+                  local b = dm.map.bounds()
+                  dm.status(table.concat({ dm.map.kind(), m.kind, #m.floor, #m.doors, m.doors[1].x .. "," .. m.doors[1].y .. m.doors[1].side,
+                    d and (d.type .. " " .. d.state .. " " .. tostring(d.hidden)) or "nil",
+                    tostring(dm.map.wall_at(4, 1, "w")), tostring(dm.map.wall_at({ x = 1, y = 1, side = "north" })),
+                    tostring(dm.map.is_floor(6, 2)), tostring(dm.map.is_floor(7, 2)),
+                    #rooms, #rooms[1].cells, rooms[2].x0 .. "," .. rooms[2].y1, #dm.map.room_at(5, 1), #dm.map.room_at(9, 9),
+                    #part.floor, #part.doors, tostring(part.walls), m.stairs[1].direction, m.labels[1].text, m.objects[1].type .. "@" .. m.objects[1].x,
+                    #m.revealed, b.x0 .. ".." .. b.x1, #m.walls, #m.regions, tostring(m.picture) }, " "))
+                end)
+                """);
+            Plugin("readbad", Manifest("readbad"), "local dm = ...\ndm.on('map_changed', function() dm.map.read{ kinds = { 'walls', 'trees' } } end)");
+            Plugin("readnone", Manifest("readnone"), "local dm = ...\ndm.on('map_changed', function() local m = dm.map.read() dm.status(tostring(m.floor) .. ' ' .. tostring(dm.map.kind()) .. ' ' .. tostring(dm.map.bounds()) .. ' ' .. #dm.map.rooms() .. ' ' .. tostring(dm.map.door_at(0, 0, 'n'))) end)");
+            m.Discover();
+            var reader = mh("reader");
+            reader.Map = rd;
+            Check(m.Guard(m.Plugins.First(p => p.Id == "reader"), reader.Raise)
+                  && Said("reader") == "drawn drawn 21 1 3,1e standard closed true true false true false 2 12 4,2 9 0 9 1 nil down hall statue@5 2 0..6 " + rd.Walls.Count(w => w.Value) + " 0 nil",
+                $"plugins: dm.map.read gives floor, doors (normalized edges), stairs, labels, objects, revealed; helpers find walls, doors, floor, rooms, bounds; an area and kinds limit it ({Said("reader")})");
+            var rb = mh("readbad");
+            rb.Map = rd;
+            Check(!m.Guard(m.Plugins.First(p => p.Id == "readbad"), rb.Raise) && m.Plugins.First(p => p.Id == "readbad").Error!.Contains("no kind \"trees\""),
+                $"plugins: dm.map.read names an unknown kind ({m.Plugins.First(p => p.Id == "readbad").Error})");
+            var rn = mh("readnone");
+            Check(m.Guard(m.Plugins.First(p => p.Id == "readnone"), rn.Raise) && Said("readnone") == "nil nil nil 0 nil",
+                $"plugins: with no map, reads come back empty ({Said("readnone")})");
+            // a picture map: kind, the picture's place in cells, regions in cells
+            var pd = new MapDocument { Backdrop = new MapBackdrop { Width = 400, Height = 300, CellPx = 100 } };
+            pd.PictureRegions.Add(new RevealRegion { Name = "crypt", Notes = "bones", Ring = [new Pt(0, 0), new Pt(200, 0), new Pt(200, 100)] });
+            Plugin("picread", Manifest("picread"), "local dm = ...\ndm.on('map_changed', function() local m = dm.map.read() local r = m.regions[1] dm.status(m.kind .. ' ' .. m.picture.w .. 'x' .. m.picture.h .. ' ' .. r.name .. ' ' .. r.notes .. ' ' .. r.points[2].x .. ',' .. r.points[3].y) end)");
+            m.Discover();
+            var pr = mh("picread");
+            pr.Map = pd;
+            Check(m.Guard(m.Plugins.First(p => p.Id == "picread"), pr.Raise) && Said("picread") == "picture 4x3 crypt bones 2,1",
+                $"plugins: dm.map.read on a picture map: the picture in cells, regions in cells with their notes ({Said("picread")})");
+        }
+
         DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
         DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
-        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper" }) Directory.Delete(Path.Combine(root, f), true);
+        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread" }) Directory.Delete(Path.Combine(root, f), true);
         File.WriteAllText(Path.Combine(root, "good", "sample.lua"), sampleLua);
 
         // the app: started at startup, settings > plugins, switched off and remembered
@@ -10893,6 +10947,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var hosts = (System.Collections.IList)t.GetField("_pluginHosts", flags)!.GetValue(w)!;
         var host = (DungeonMapper.PluginSupport.IPluginHost)hosts[0]!;
         Check(host.IsDm && host.MapName == proj.ActiveName, "plugin host: the DM's app, the open map's name");
+        Check(ReferenceEquals(host.Map, wdoc), "plugin host: dm.map.read reads the DM's open map");
         var pi = host.Pawns.Single();
         Check(pi is { Name: "Goblin", Affiliation: "Enemy", X: 3, Y: 3, Hidden: true } && pi.Id == wdoc.Pawns[K(3, 3)].Id && pi.Statuses.SequenceEqual(new[] { "prone" }),
             "plugin host: the open map's pawns, with id, name, side, statuses");
@@ -14677,6 +14732,7 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public string MapName => "test map";
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> PawnList = [];
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> Pawns => PawnList;
+    public MapDocument? Map { get; set; }
     public System.Text.Json.Nodes.JsonObject Data = new();
     public List<string> Steps = new();
     public System.Text.Json.Nodes.JsonObject MapData => (System.Text.Json.Nodes.JsonObject)Data.DeepClone();

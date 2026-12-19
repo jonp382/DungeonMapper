@@ -11,7 +11,7 @@ namespace DungeonMapper.PluginSupport;
 /// adds things
 public static class AddonApi
 {
-    public const int Major = 1, Minor = 2;
+    public const int Major = 1, Minor = 3;
     public static string Version => $"{Major}.{Minor}";
 }
 
@@ -61,6 +61,10 @@ public interface IPluginHost
 
     /// the pawns on the open map (a player: the ones they can see)
     IReadOnlyList<PawnInfo> Pawns { get; }
+
+    /// the open map to read (dm.map.read and its helpers), never changed
+    /// through this: a player gets the players' copy the DM sent. null when none
+    MapDocument? Map => null;
 
     /// a copy of this addon's data in the open map (empty when none). "pawns"
     /// holds data per pawn id, players only get entries for pawns they see;

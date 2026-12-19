@@ -20,6 +20,8 @@ an edited addon, switch it off and on again; no restart is needed.
   piece: an addon that uses any of them says `"api": "1.1"`. 1.2 added
   `dm.campaign.statuses` / `set_statuses`, pawns' `numbers` (numbered
   statuses), a grid's `cell_height` and `cell_width` and a panel's `scale`: say `"api": "1.2"` to use them.
+  1.3 added reading the map: `dm.map.read`, `kind`, `bounds`, `is_floor`,
+  `wall_at`, `door_at`, `room_at` and `rooms` (see "Reading the map"): say `"api": "1.3"`.
 - `main`: the Lua file that runs when the addon starts.
 - `requires` (optional): ids of addons it can not run without, like
   `"requires": ["pf2e"]`. They start first; switching one on in settings
@@ -75,9 +77,45 @@ local dm = ...
 | `dm.files.bundled(name)` | the text of a file shipped in the addon's own folder (its rules tables, 2 MB at most), or `nil, why` |
 | `dm.files.open_text { title, extensions = { "json" }, on_open = fn(text, name) }` | asks the user for a text file (2 MB at most). The addon gets its text and name, never the path. Nothing happens if they cancel |
 | `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
+| `dm.map.read{ area, kinds }` | the open map as tables (below, "Reading the map") |
+| `dm.map.kind()` | `"drawn"` or `"picture"` |
+| `dm.map.bounds()` | `{ x0, y0, x1, y1 }` around everything drawn (works as `read`'s area), or nil on an empty map |
+| `dm.map.is_floor(x, y)` | true on a room cell or a cell a polygon floor covers |
+| `dm.map.wall_at(x, y, side)` | true when that side of the cell has a wall (a door's edge has one too). side is `"n"`, `"e"`, `"s"` or `"w"`; `wall_at{ x, y, side }` works too |
+| `dm.map.door_at(x, y, side)` | the door on that edge, `{ x, y, side, type, state, hidden }`, or nil |
+| `dm.map.room_at(x, y)` | the cells `{ x, y }` of the room around a floor cell, up to walls and doors; `{}` off the floor |
+| `dm.map.rooms()` | every room: `{ cells, x0, y0, x1, y1 }` |
 | `dm.map.badge({ [pawn id] = { text, color } })` | a short text (24 characters at most) in a dark pill on the middle of those pawns, in its color, on this app only; `{}` clears them |
 | `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()`. The app's own keys come first (F9 is its frame rate counter) |
 | `dm.statuses.timed(on)` | says this addon counts status turns down. Statuses show turns left and timers only while some addon says so |
+
+### Reading the map
+
+`dm.map.read()` gives the whole open map; `dm.map.read{ area = { x0 = 0, y0 = 0, x1 = 9, y1 = 9 }, kinds = { "walls", "doors" } }`
+only what touches those cells (both corners inside), and only those kinds.
+Cells are 5 ft, x to the right, y down. What comes back:
+
+| key | |
+|---|---|
+| `kind` | `"drawn"` or `"picture"` |
+| `picture` | a picture map: where the picture sits, `{ x, y, w, h }` in cells |
+| `floor` | floor cells, `{ x, y }` (room cells and the cells polygon floors cover) |
+| `floor_shapes` | polygon floors: each a list of rings, each ring a list of `{ x, y }` points (cell corners are whole numbers) |
+| `walls` | `{ x, y, side }`. An edge is given once, as the `"n"` or `"e"` side of a cell: the south side of (2, 3) is `{ x = 2, y = 4, side = "n" }` |
+| `doors` | `{ x, y, side, type, state, hidden }`; state is `"open"`, `"closed"` or `"locked"` |
+| `angled_walls` | `{ x1, y1, x2, y2, doors }` between cell corners; doors `{ t, type, state, hidden }`, t from 0 to 1 along the wall |
+| `vertex_doors` | doors centered on a cell corner: `{ x, y, horizontal, type, state, hidden }` |
+| `stairs` | `{ x, y, direction }`, direction `"up"`, `"down"`, `"left"` or `"right"` |
+| `labels` | `{ id, x, y, w, h, text, align, size, color, hidden, players_edit, made_by }`; size 0 fits the box, color is nil for the default |
+| `objects` | `{ id, type, x, y, w, h, name, hidden }`; type is the object type's id |
+| `images` | `{ id, x, y, w, h, file, fit, turns, hidden }`; file is relative to the images folder |
+| `pawns` | as `dm.map.pawns()` |
+| `revealed` | the cells players see `{ x, y }` |
+| `regions` | prepared reveal regions `{ id, name, notes, points }`, points in cells. The DM's only |
+
+`hidden` is the DM only flag. A player's addon reads the copy of the map the
+DM's app sent, so it only ever gets what that player can see: nothing
+hidden, no regions.
 
 ### Map data
 
