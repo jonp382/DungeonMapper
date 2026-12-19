@@ -11346,6 +11346,27 @@ try { Directory.Delete(imgDir, true); } catch { }
             Check(All<Avalonia.Controls.Button>(demoFrame).Single(b => b.Classes.Contains("chip") && b.Classes.Contains("on")) is var on && All<Avalonia.Controls.TextBlock>(on).Any(x => x.Text == "three"),
                 "addon ui: choice chips, the picked one on");
             Check(All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "no pawns on this map"), "addon ui: a list's empty text");
+            // the demo's map section (API 1.3): dig a room, number the rooms, copy room 1 to a new map
+            {
+                var md = proj.Maps[0].Doc;
+                int mapsAt = proj.Maps.Count;
+                ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Content as string == "dig a room"));
+                bool dug = md.Cells.Count == 15 && md.Doors.Count == 1 && md.Stairs.Count == 1;
+                ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Content as string == "number rooms"));
+                bool numbered = md.Labels.Select(l => l.Text).OrderBy(x => x).SequenceEqual(new[] { "1", "2" });
+                bool summary = All<Avalonia.Controls.TextBlock>(demoFrame).Any(b => b.Text == "15 floor cells · 2 rooms · 1 doors · 1 stairs · 2 labels · 0 objects (drawn map)");
+                Check(dug && numbered && summary && !Status().Contains(":"),
+                    $"ui demo: dig a room and number rooms build on the map, and the panel reads it back ({md.Cells.Count} cells, {md.Doors.Count} doors, labels {string.Join(",", md.Labels.Select(l => l.Text))}; {Status()})");
+                ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Content as string == "copy room 1 to a new map"));
+                var copies = proj.Maps[^1].Doc; // each copy: the 12 room cells and the corridor cell in the one cell margin
+                Check(proj.Maps.Count == mapsAt + 1 && proj.ActiveName == "copies of room 1" && copies.Cells.Count == 4 * 13 && copies.Doors.Count == 4 && copies.Stairs.Count == 4,
+                    $"ui demo: copy room 1 makes a new map with it four times (as is, turned, mirrored, both) and opens it ({copies.Cells.Count} cells, {copies.Doors.Count} doors; {Status()})");
+                t.GetMethod("SwitchMap", flags)!.Invoke(w, new object[] { 0 });
+                proj.Maps.RemoveAt(proj.Maps.Count - 1);
+                md.ApplyFrom(new MapDocument());
+                t.GetMethod("RefreshMapList", flags)!.Invoke(w, null);
+                Pump();
+            }
             var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
             lib.Pawns.Add(new PawnTemplate { Id = "gob", Name = "Goblin", Affiliation = "Enemy" });
             var udoc = proj.Maps[0].Doc;

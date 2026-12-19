@@ -46,6 +46,79 @@ local styled = {
   { text = "center", sub = "aligned", style = { text_align = "center", fill = "#a98af2" } },
 }
 
+-- the map itself (API 1.3): read it, build on it, copy between maps
+local function map_summary()
+  local m = dm.map.read{ kinds = { "floor", "doors", "stairs", "labels", "objects" } }
+  if not m.kind then return "no map" end
+  return #(m.floor or {}) .. " floor cells · " .. #dm.map.rooms() .. " rooms · " .. #m.doors .. " doors · "
+    .. #m.stairs .. " stairs · " .. #m.labels .. " labels · " .. #m.objects .. " objects (" .. m.kind .. " map)"
+end
+
+local function maps_summary()
+  local names = {}
+  for _, m in ipairs(dm.maps.list()) do names[#names + 1] = m.name .. (m.open and " (open)" or "") end
+  return "maps: " .. table.concat(names, ", ")
+end
+
+-- a build that is refused changes nothing and raises an error: pcall turns it
+-- into a status line instead of switching the addon off
+local function try_build(what, fn)
+  local ok, err = pcall(fn)
+  if not ok then dm.status(what .. ": " .. tostring(err), "error")
+  elseif err == false then dm.status(what .. ": only the DM changes the map", "warning") end
+end
+
+local function number_rooms()
+  try_build("number rooms", function()
+    return dm.map.build("number the rooms", function(b)
+      for i, r in ipairs(dm.map.rooms()) do
+        b.label{ x = r.x0, y = r.y0, text = tostring(i), hidden = false }
+      end
+    end)
+  end)
+end
+
+-- a 4 x 3 room east of everything, a corridor to it, a door into it
+local function dig_room()
+  try_build("dig a room", function()
+    return dm.map.build("dig a room", function(b)
+      local box = dm.map.bounds() or { x0 = 0, y0 = 0, x1 = -3, y1 = 0 }
+      local x, y = box.x1 + 4, box.y0
+      b.room(x, y, x + 3, y + 2)
+      b.floor(x - 3, y + 1, x - 1, y + 1)
+      b.wall(x - 3, y + 1, "n"); b.wall(x - 3, y + 1, "s"); b.wall(x - 2, y + 1, "n"); b.wall(x - 2, y + 1, "s")
+      b.wall(x - 1, y + 1, "n"); b.wall(x - 1, y + 1, "s")
+      b.door(x, y + 1, "w", { state = "closed", hidden = false })
+      -- the corridor's west end: a door when floor is right next to it, else a wall
+      if dm.map.is_floor(x - 4, y + 1) then b.door(x - 3, y + 1, "w", { hidden = false }) else b.wall(x - 3, y + 1, "w") end
+      b.stair(x + 3, y + 2, "down")
+    end)
+  end)
+end
+
+-- room 1 onto a new map four times: as it is, turned 90, mirrored, both
+local function copy_room()
+  local rooms = dm.map.rooms()
+  if #rooms == 0 then dm.status("copy room 1: this map has no rooms", "warning") return end
+  local r = rooms[1]
+  local here
+  for _, m in ipairs(dm.maps.list()) do if m.open then here = m.id end end
+  local new, why = dm.maps.create{ name = "copies of room 1" }
+  if not new then dm.status("copy room 1: " .. why, "warning") return end
+  local w, h = r.x1 - r.x0 + 1, r.y1 - r.y0 + 1
+  local area = { x0 = r.x0 - 1, y0 = r.y0 - 1, x1 = r.x1 + 1, y1 = r.y1 + 1 }
+  try_build("copy room 1", function()
+    return dm.maps.build(new, "copy room 1", function(b)
+      b.stamp{ from = here, area = area, x = 0, y = 0 }
+      b.stamp{ from = here, area = area, x = w + 4, y = 0, rotate = 90 }
+      b.stamp{ from = here, area = area, x = 0, y = math.max(w, h) + 4, mirror = "x" }
+      b.stamp{ from = here, area = area, x = w + 4, y = math.max(w, h) + 4, mirror = "x", rotate = 90 }
+      b.label{ x = 0, y = -2, w = 8, text = "as is · turned · mirrored · both", hidden = false }
+    end)
+  end)
+  dm.maps.open(new)
+end
+
 function draw()
   local items = {}
   for i, p in ipairs(dm.map.pawns()) do
@@ -83,6 +156,14 @@ function draw()
     { kind = "row",
       { kind = "button", label = "wave", on_click = wave },
       { kind = "text", text = waves_text(), style = "muted" } },
+    { kind = "divider" },
+    { kind = "section", title = "the map", description = "dm.map.read, dm.map.build and dm.maps (API 1.3). each change is one undo step" },
+    { kind = "text", text = map_summary(), style = "muted" },
+    { kind = "text", text = maps_summary(), style = "muted" },
+    { kind = "row",
+      { kind = "button", label = "number rooms", tip = "a label with its number in each room's top left cell", on_click = number_rooms },
+      { kind = "button", label = "dig a room", tip = "a room east of everything, with a corridor, a door and a stair", on_click = dig_room } },
+    { kind = "button", label = "copy room 1 to a new map", tip = "a new map with room 1 four times: as it is, turned, mirrored, both", on_click = copy_room },
     { kind = "divider" },
     { kind = "section", title = "pawns on this map", description = "click one to find it" },
     { kind = "list", items = items, empty = "no pawns on this map" },
