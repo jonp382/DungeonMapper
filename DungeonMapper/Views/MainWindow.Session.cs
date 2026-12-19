@@ -377,13 +377,55 @@ public partial class MainWindow
         return null;
     }
 
+    // addons listening for player_move may refuse a player's move (the crawl
+    // game: no walking through walls, so far a turn). each gets the route as
+    // that player sees the map: built from their copy, so nothing hidden
+    // (unseen cells, DM only doors) counts or leaks through a refusal
+    private string? AddonsJudgeMoves(MapDocument doc, PawnRequest r, PlayerPawns.PlayerSight? sight)
+    {
+        if (_pluginManager is not { } pm) return null;
+        var listening = _pluginHosts.Where(h => h.Entry.State == PluginSupport.PluginState.On && h.Entry.Instance?.Listens("player_move") == true).ToList();
+        if (listening.Count == 0) return null;
+        var lib = ActiveLibrary;
+        IEnumerable<(CellKey from, CellKey to)> Heroes(IEnumerable<(string id, CellKey to)> places) =>
+            places.SelectMany(x => PlayerPawns.HeroCells(doc, lib, new[] { x.id }).Select(c => (c, x.to)));
+        var moves = (r.Action switch
+        {
+            PawnAction.Move => new[] { (r.From, r.To) },
+            PawnAction.MoveMany => r.Moves.Select(m => (m.from, m.to)),
+            PawnAction.Place => Heroes(new[] { (r.TemplateId, r.To) }),
+            PawnAction.Status => Array.Empty<(CellKey, CellKey)>(),
+            _ => Heroes(r.Placements.Select(p => (p.id, p.cell))),
+        }).Where(m => m.Item1 != m.Item2 && doc.Pawns.ContainsKey(m.Item1)).ToList();
+        if (moves.Count == 0) return null;
+        var view = PlayerView.Build(doc, sight?.Lit, sight?.Shown);
+        var rm = new Route.Map(view, c => view.Revealed.Contains(c) && PlayerPawns.Ground(view, c));
+        var routes = moves.Select(m => rm.Find(m.Item1, m.Item2, null, _settings.RoutePathfinderDiagonals)).ToList();
+        foreach (var h in listening)
+        {
+            if (h.Entry.Instance is not { } a) continue;
+            var infos = h.PawnsOn(doc).ToDictionary(i => i.Id);
+            for (int i = 0; i < moves.Count; i++)
+            {
+                if (!infos.TryGetValue(doc.Pawns[moves[i].Item1].Id, out var info)) continue;
+                string? why = null;
+                int k = i;
+                if (!pm.Guard(h.Entry, () => why = a.JudgePlayerMove(r.Name, info, moves[k].Item1, moves[k].Item2, routes[k])))
+                    return $"the DM's {h.Entry.Name} plugin failed";
+                if (why is not null) return $"{h.Entry.Name}: {why}";
+            }
+        }
+        return null;
+    }
+
     private void OnPawnRequest(SessionHost host, PawnRequest r)
     {
         var shown = ShownMap();
         if (shown is null) { host.Notice(r, "the DM is not showing a map"); return; }
         var doc = shown.Doc;
         var lib = ActiveLibrary;
-        using var seenAs = PlayerPawns.SeenAs(SightOf(doc, r.Name));
+        var sight = SightOf(doc, r.Name);
+        using var seenAs = PlayerPawns.SeenAs(sight);
         bool OnOtherMap(string id) => _project.Maps.Any(m => m.Doc != doc && m.Doc.Pawns.Values.Any(p => p.TemplateId == id));
         string Name(string id) => lib.Find(id) is { } tpl ? PawnName(tpl) : "pawn";
         string? why = r.Action switch
@@ -395,6 +437,7 @@ public partial class MainWindow
             _ => PlayerPawns.CheckDeploy(doc, lib, r.Placements, OnOtherMap),
         };
         why ??= NotYourHero(doc, r);
+        why ??= AddonsJudgeMoves(doc, r, sight);
         if (why is not null) { host.Notice(r, why); return; }
         // pawns players can not see on the landing cells step aside (user,
         // Dec 8): refusing the move would show players where they stand

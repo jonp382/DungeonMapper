@@ -133,6 +133,34 @@ public sealed partial class LuaAddon
         return null;
     }
 
+    /// a player asks to move a pawn (the DM's app): each player_move handler
+    /// runs with the route as that player sees the map (nil: no way there
+    /// over cells they have seen); one returning false (and a reason) refuses
+    /// it. null when allowed
+    public string? JudgePlayerMove(string player, PawnInfo p, CellKey from, CellKey to, RouteResult? route)
+    {
+        if (_stopped || !_handlers.TryGetValue("player_move", out var list)) return null;
+        var f = new LuaTable(); f["x"] = from.X; f["y"] = from.Y;
+        var t = new LuaTable(); t["x"] = to.X; t["y"] = to.Y;
+        LuaValue r = LuaValue.Nil;
+        if (route is not null)
+        {
+            var rt = new LuaTable();
+            rt["feet"] = route.Feet;
+            rt["cells"] = CellsToLua(route.Cells);
+            rt["closed_doors"] = route.ClosedDoors;
+            rt["locked_doors"] = route.LockedDoors;
+            r = rt;
+        }
+        foreach (var fn in list.ToList())
+        {
+            var res = Call(fn, player, PawnToLua(p), f, t, r);
+            if (res.Length > 0 && res[0].Type == LuaValueType.Boolean && !res[0].Read<bool>())
+                return res.Length > 1 && res[1].Type == LuaValueType.String ? res[1].Read<string>() : "refused";
+        }
+        return null;
+    }
+
     private sealed class NoLinks : IAddonLinks
     {
         public static readonly NoLinks Instance = new();
@@ -254,7 +282,7 @@ public sealed partial class LuaAddon
     /// the most text an addon reads from a file or decodes as json
     public const int MaxTextFile = 2 * 1024 * 1024;
 
-    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed", "pawn_opened", "pawn_moved"];
+    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed", "pawn_opened", "pawn_moved", "player_move"];
 
     private LuaTable BuildApi()
     {
