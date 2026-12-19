@@ -75,6 +75,7 @@ local dm = ...
 | `dm.campaign.data()` | a copy of this addon's data for the whole campaign (below) |
 | `dm.campaign.edit(step, fn(data))` | changes it as one undo step; false for players |
 | `dm.campaign.add_pawn_type{ name, side, hero }` | adds a pawn type (side: Player, Ally, Enemy or Neutral) as one undo step: its id, or nil and why (players can not) |
+| `dm.campaign.add_object_type{ name, color, border, caption }` | adds an object type (colors `#rrggbb`; `caption = true` writes its name on it) as one undo step: its id, or nil and why (players can not) |
 | `dm.campaign.statuses()` | the campaign's status presets: a list of `{ name, color, thickness, turns, numbered, drops }` (turns -1 = permanent; drops: the number goes down one each turn) |
 | `dm.campaign.set_statuses(list, step)` | adds statuses, or replaces the ones with the same name (capitals aside; the old name stays, pawns refer to it), as one undo step named `step`: how many, or nil and why (players can not). each `{ name, color = "#rrggbb", thickness = 3, turns = -1, numbered, drops }` |
 | `dm.campaign.door_types()` | the campaign's door types: `{ name, color, see_through }` (the names `b.door` takes) |
@@ -176,6 +177,7 @@ Players can not build: for them it does nothing and returns false.
 | `b.pawn{ type, x, y, hidden }` | a pawn of that pawn type (an id from `dm.campaign.pawn_types`) on an empty cell; returns its id. A hero is one of a kind: placing it again moves it, and placing one that stands on another map moves it here (statuses kept). Heroes are shown to players unless `hidden` |
 | `b.move_pawn(id, x, y)` | moves the pawn with that id to an empty cell, everything else kept; false when there is no such pawn on this map |
 | `b.remove(id)` | takes away the label, object, image or pawn with that id; false when none has it |
+| `b.fog{ radius, own_view }` | sight fog on this map: players see what their heroes see, out to `radius` feet (default 30, 0: as far as walls allow); `own_view = true` gives each player only their own heroes' view. `b.fog(false)` turns it off. Not on picture maps |
 | `b.data()`, `b.set_data(t)` | this addon's data on the map being built (like `dm.map.data`), read and replaced in the same undo step: what made the map, so a later click can redo it. An empty table removes it |
 | `b.stamp{ from, area, x, y, rotate, mirror }` | copy and paste: copies `area` `{ x0, y0, x1, y1 }` of the map with id `from` (this one too) and pastes it with its top-left on `x, y`. Instead of `area`, `room = { x, y }` copies only the room around that cell, and `cells = { {x, y}, ... }` only those cells: what stands on them and the walls and doors on their edges, nothing of the rooms around them (their bounding box's top-left goes on `x, y`). Floor, walls, doors, stairs, labels, objects, images and pawns come along, hidden ones stay hidden. `mirror = "x"` flips left and right, `"y"` top and bottom, then `rotate` turns it clockwise by 90, 180 or 270. Text and pictures are moved, not mirrored. An area holding a hero is refused |
 | `b.erase(x0, y0, x1, y1, { kinds, fix_walls })` | the eraser. `kinds` limits it to some of `"floor"`, `"walls"`, `"stairs"`, `"labels"`, `"pawns"`, `"objects"`, `"images"`; `fix_walls` (default true) walls the floor left at the rectangle's edge |
@@ -385,6 +387,6 @@ Everything an addon adds goes away when it is switched off.
 
 ## What the bundled addons offer other addons
 
-**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`. Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
+**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`, `set_type_max(pawn type id, n or nil)` (every pawn of that type). Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
 
 **dungeon-gen** (the DM's app): `make{ code, seed, rooms, min_side, max_side, gap, spread, loops, style, wind, width, stairs, numbers, name, open }`: a dungeon on a new map (opened when `open`). Returns `{ map, code, rooms = { { number, x0, y0, x1, y1, cells } ... }, first, last }`, or nil and why.

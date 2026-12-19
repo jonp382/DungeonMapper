@@ -207,6 +207,18 @@ public partial class MainWindow
             return t.Id;
         }
 
+        public string? AddObjectType(string name, string color, string border, bool caption)
+        {
+            if (w.Joined) return null;
+            var t = w.ActiveObjects.Add(new ObjectType { Name = name, Look = new ObjectLook
+            {
+                ColorA = color, ColorB = color, BorderColor = border, Caption = caption ? ObjectCaption.Name : ObjectCaption.None,
+            } });
+            w.ObjectViewsChanged($"add object type {name}");
+            w.NotifyPluginsMapChanged();
+            return t.Id;
+        }
+
         public IReadOnlyList<StatusInfo> Statuses =>
             w.PanelPresets.PawnStatuses.Where(s => s.Name != CampaignPresets.NoStatus)
                 .Select(s => new StatusInfo(s.Name, $"#{s.R:x2}{s.G:x2}{s.B:x2}", s.Thickness, s.DefaultTurns, s.Numbered, s.NumberDrops)).ToList();

@@ -18,6 +18,7 @@
     <None Include="../addons/barrowmaze/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/barrowmaze/%(Filename)%(Extension)" />
     <None Include="../addons/dice/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/dice/%(Filename)%(Extension)" />
     <None Include="../addons/dungeon-gen/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/dungeon-gen/%(Filename)%(Extension)" />
+    <None Include="../addons/crawl/*" CopyToOutputDirectory="PreserveNewest" Link="testplugins/crawl/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <PropertyGroup>

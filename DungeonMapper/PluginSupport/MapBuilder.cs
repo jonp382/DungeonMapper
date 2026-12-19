@@ -361,6 +361,15 @@ public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes,
         addonId is not null && doc.PluginData.TryGetValue(addonId, out var d) ? (System.Text.Json.Nodes.JsonObject)d.DeepClone() : new();
 
     /// replaces the building addon's data on this map (empty removes it)
+    /// sight fog on this map: players see what their heroes see out to
+    /// radiusFeet (0: walls only), each player only their own heroes' when
+    /// ownView. off: null. picture maps have none
+    public void Fog(bool on, int radiusFeet, bool ownView)
+    {
+        if (doc.Backdrop is not null) Fail("picture maps have no sight fog");
+        doc.Fog = on ? new SightFogSettings { RadiusFeet = Math.Clamp(radiusFeet, 0, SightFogSettings.MaxFeet), Shared = !ownView } : null;
+    }
+
     public void SetData(System.Text.Json.Nodes.JsonObject data)
     {
         if (addonId is null) Fail("this build can not keep addon data");

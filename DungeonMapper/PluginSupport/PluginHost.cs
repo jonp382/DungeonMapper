@@ -137,6 +137,8 @@ public interface IPluginHost
     /// adds a pawn type to the campaign as one undo step (a hired follower):
     /// its id, or null for a player
     string? AddPawnType(string name, string side, bool hero) => null;
+    /// a new object type (the DM's), one undo step: its id, null for players
+    string? AddObjectType(string name, string color, string border, bool caption) => null;
     /// the campaign's status presets (not "none")
     IReadOnlyList<StatusInfo> Statuses => Array.Empty<StatusInfo>();
     /// adds statuses or replaces the ones with the same name (capitals aside;

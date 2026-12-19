@@ -218,6 +218,16 @@ public sealed partial class LuaAddon
         });
         // the addon's own data on this map (like dm.map.data / dm.map.edit), in the build's step
         F("data", (ctx, o) => ctx.Return(ToLua(b.Data())));
+        F("fog", (ctx, o) =>
+        {
+            var v = Arg(ctx, o);
+            if (v.Type == LuaValueType.Boolean && !v.Read<bool>()) { b.Fog(false, 0, false); return 0; }
+            var t = v.TryRead<LuaTable>(out var tt) ? tt : new LuaTable();
+            int radius = t["radius"].Type == LuaValueType.Number ? (int)t["radius"].Read<double>() : 30;
+            bool own = t["own_view"].Type == LuaValueType.Boolean && t["own_view"].Read<bool>();
+            b.Fog(true, radius, own);
+            return 0;
+        });
         F("set_data", (ctx, o) =>
         {
             var v = FromLua(Arg(ctx, o), 0, "b.set_data's data") as System.Text.Json.Nodes.JsonObject

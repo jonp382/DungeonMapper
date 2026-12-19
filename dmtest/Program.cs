@@ -14926,6 +14926,80 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     }
 }
 
+// --- the crawl addon in the window: a new run makes a dungeon on a new map
+// with sight fog, the party in room 1, monsters and chests in the others ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_crawl_" + Guid.NewGuid().ToString("N")[..8]);
+    foreach (var id in new[] { "combat", "dungeon-gen", "crawl" })
+    {
+        Directory.CreateDirectory(Path.Combine(root, id));
+        foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
+            File.Copy(f, Path.Combine(root, id, Path.GetFileName(f)));
+    }
+    DungeonMapper.Views.MainWindow.PluginFolderOverride = root;
+    int oldCall = DungeonMapper.PluginSupport.LuaAddon.CallLimitMs;
+    DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = 30000;
+    var w = new DungeonMapper.Views.MainWindow();
+    try
+    {
+        var t = typeof(DungeonMapper.Views.MainWindow);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        w.Show();
+        void Pump() { for (int i = 0; i < 3; i++) Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        var m = (DungeonMapper.PluginSupport.PluginManager)t.GetProperty("Plugins", flags)!.GetValue(w)!;
+        var proj = (MapProject)t.GetField("_project", flags)!.GetValue(w)!;
+        var lib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        var objs = (ObjectLibrary)t.GetProperty("ActiveObjects", flags)!.GetValue(w)!;
+        string Status() => ((Avalonia.Controls.TextBlock)t.GetField("StatusText", flags)!.GetValue(w)!).Text ?? "";
+        var crawl = m.Plugins.First(p => p.Id == "crawl");
+        Check(crawl.State == DungeonMapper.PluginSupport.PluginState.On, $"crawl: the addon starts with what it needs ({crawl.Error})");
+        var ci = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", flags)!.GetValue(crawl)!;
+        var none = ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1));
+        Pump();
+        Check(none[0]!.ToJsonString() == "false" && Status().Contains("party is empty"), $"crawl: no heroes, no run ({Status()})");
+        lib.Pawns.Add(new PawnTemplate { Id = "h-a", Name = "Wren", Affiliation = "Player", Hero = true });
+        lib.Pawns.Add(new PawnTemplate { Id = "h-b", Name = "Moss", Affiliation = "Player", Hero = true });
+        proj.Maps[0].Doc.Pawns[new CellKey(50, 50)] = new Pawn { Cell = new CellKey(50, 50), TemplateId = "h-a", DmOnly = false };
+        int mapsBefore = proj.Maps.Count;
+        var ok = ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1));
+        Pump();
+        var run = proj.Maps.Last();
+        var rd = run.Doc;
+        var enemyIds = lib.Pawns.Where(p => p.Affiliation == "Enemy").Select(p => p.Id).ToHashSet();
+        var monsters = rd.Pawns.Values.Where(p => enemyIds.Contains(p.TemplateId)).ToList();
+        var heroesOn = rd.Pawns.Values.Where(p => p.TemplateId is "h-a" or "h-b").ToList();
+        var chest = objs.Types.FirstOrDefault(x => x.Name == "Chest");
+        Check(ok[0]!.ToJsonString() == "true" && proj.Maps.Count == mapsBefore + 1 && run.Name == "crawl depth 1" && proj.ActiveName == "crawl depth 1",
+            $"crawl: a new run makes \"crawl depth 1\" and opens it ({Status()})");
+        Check(rd.Fog is { RadiusFeet: 30, Shared: true } && heroesOn.Count == 2 && heroesOn.All(p => !p.DmOnly) && !proj.Maps[0].Doc.Pawns.ContainsKey(new CellKey(50, 50)),
+            "crawl: sight fog on, both heroes on the new map (one moved off the old map)");
+        var room1 = rd.RevealRoomCells(heroesOn[0].Cell);
+        Check(heroesOn.All(p => room1.Contains(p.Cell)) && monsters.Count > 0 && monsters.All(p => !room1.Contains(p.Cell) && !p.DmOnly)
+              && chest is not null && rd.Objects.Count(o => o.TypeId == chest.Id) >= 1,
+            $"crawl: the party starts together in a room with no monsters; other rooms have monsters and chests ({monsters.Count} monsters, {rd.Objects.Count} chests)");
+        var data = rd.PluginData["crawl"];
+        Check(data["dm"]!["monsters"]!.AsObject().Count == monsters.Count && PlayerView.Build(rd).PluginData.GetValueOrDefault("crawl")?["dm"] is null
+              && rd.Revealed.Count > 0 && rd.Revealed.All(c => !monsters.Any(p => p.Cell == c) || SightFog.Lit(rd, lib).Contains(c)),
+            "crawl: what is where is kept DM only; the heroes' first look is revealed");
+        var mt = lib.Pawns.First(p => p.Name == "Goblin" || p.Name == "Giant Rat" || p.Name == "Kobold" || p.Name == "Skeleton");
+        var combatData = proj.PluginData.GetValueOrDefault("combat");
+        Check(combatData?["dm"]?["types"]?[mt.Id]?["max"] is not null, $"crawl: monster types get their max hp in combat ({combatData?.ToJsonString()})");
+        int typesBefore = lib.Pawns.Count;
+        ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1));
+        Pump();
+        Check(lib.Pawns.Count == typesBefore && objs.Types.Count(x => x.Name == "Chest") == 1 && proj.Maps.Count == mapsBefore + 2,
+            "crawl: another run reuses the monster and chest types");
+    }
+    catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }
+    finally
+    {
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
+        w.Close();
+        DungeonMapper.Views.MainWindow.PluginFolderOverride = null;
+        try { Directory.Delete(root, true); } catch { }
+    }
+}
+
 // --- addon browser: the Addons release's index, unzipping, install / update / remove ---
 {
     static byte[] Zip(params (string name, string text)[] files)

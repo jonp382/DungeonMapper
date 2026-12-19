@@ -183,10 +183,18 @@ public sealed partial class LuaAddon
     private LuaValue[] CallWithin(int limitMs, LuaFunction fn, params LuaValue[] args)
     {
         if (_stopped) return [];
+        // a call made inside a slow click (an addon calling another, an
+        // event it emits) may run as long as that click
+        limitMs = Math.Max(limitMs, _outerLimit);
+        int was = _outerLimit;
+        _outerLimit = limitMs;
         LuaValue[] result = [];
-        Run(limitMs, ct => result = _state.CallAsync(fn, args, ct).GetAwaiter().GetResult());
+        try { Run(limitMs, ct => result = _state.CallAsync(fn, args, ct).GetAwaiter().GetResult()); }
+        finally { _outerLimit = was; }
         return result;
     }
+
+    [ThreadStatic] private static int _outerLimit;
 
     // a click: slow = true on its piece gives it SlowLimitMs instead of CallLimitMs
     private Action ClickCall(LuaFunction f, bool slow) => slow ? () => CallWithin(SlowLimitMs, f) : () => Call(f);
@@ -454,6 +462,24 @@ public sealed partial class LuaAddon
             bool hero = spec["hero"].Type == LuaValueType.Boolean && spec["hero"].Read<bool>();
             var id = _host.AddPawnType(name, side, hero);
             return id is null ? ctx.Return(LuaValue.Nil, "only the DM adds pawn types") : ctx.Return(id);
+        });
+        // a new object type (the DM's): { name, color = "#rrggbb", border = "#rrggbb", caption }
+        camp["add_object_type"] = Fn("add_object_type", ctx =>
+        {
+            var spec = TableArg(ctx, 0, "dm.campaign.add_object_type's description");
+            string name = (OptText(spec, "name") ?? "").Trim();
+            if (name.Length == 0) throw new DataError("an object type needs a name");
+            if (name.Length > 60) throw new DataError("an object type's name is 60 letters at most");
+            string Color(string key, string def)
+            {
+                var c = OptText(spec, key) ?? def;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$")) throw new DataError($"dm.campaign.add_object_type's {key} is like #a07040");
+                return c.ToLowerInvariant();
+            }
+            string color = Color("color", ObjectLook.DefaultA), border = Color("border", ObjectLook.DefaultBorder);
+            bool caption = spec["caption"].Type == LuaValueType.Boolean && spec["caption"].Read<bool>();
+            var id = _host.AddObjectType(name, color, border, caption);
+            return id is null ? ctx.Return(LuaValue.Nil, "only the DM adds object types") : ctx.Return(id);
         });
         // status presets: dm.campaign.statuses() lists them; set_statuses(list,
         // step) adds or replaces by name, one undo step (the DM's)
