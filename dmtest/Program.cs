@@ -14994,60 +14994,10 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         List<DungeonMapper.PluginSupport.UiNode> Panel() => All(h.Panels["dungeon"].Content).ToList();
         void Click(string label) => Check(m.Guard(entry, Panel().First(n => n.Label == label).OnClick!), $"dungeon generator: \"{label}\" runs ({entry.Error})");
         string Said() => said.LastOrDefault(x => x.id == "dungeon-gen").text ?? "";
-        m.Guard(entry, h.Bar["dungeon"].OnClick);
-        Check(h.Shown.Contains("dungeon") && Panel().Any(n => n.Label == "generate"), "dungeon generator: its bar button shows the panel");
-        // a fixed code, so the dungeon is known
-        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-4242-10-3-6-2-3-20-3-50-3-1-1"));
-        Check(Said().StartsWith("dungeon code loaded: seed 4242") && Panel().Any(n => n.Label == "seed" && n.NumberValue == 4242),
-            $"dungeon generator: a pasted code loads the seed and settings ({Said()})");
-        Click("generate");
-        var made = h.MapList.Last();
-        var g = made.doc;
-        var rooms = new HashSet<CellKey>();
-        int roomCount = 0;
-        var left = g.FloorCells();
-        while (left.Count > 0) { var r = g.RevealRoomCells(left.First()); r.IntersectWith(left); r.Add(left.First()); left.ExceptWith(r); roomCount++; }
-        // every floor cell reaches every other through open edges: the dungeon is connected
-        var all = g.FloorCells();
-        var seen = new HashSet<CellKey> { all.First() };
-        var q = new Queue<CellKey>(seen);
-        while (q.Count > 0)
+        // floor cells reached from the first through open edges and doors (a corner door's two edges too)
+        (int reached, int floor) Reach(MapDocument d)
         {
-            var c = q.Dequeue();
-            foreach (var (dx, dy, side) in new[] { (1, 0, Side.East), (-1, 0, Side.West), (0, 1, Side.South), (0, -1, Side.North) })
-            {
-                var n = new CellKey(c.X + dx, c.Y + dy);
-                if (all.Contains(n) && !g.HasWall(new EdgeKey(c, side)) && seen.Add(n)) q.Enqueue(n);
-            }
-        }
-        Check(made.name == "dungeon 4242" && ReferenceEquals(h.Map, g) && g.Labels.Count == 10 && g.Labels.All(l => l.DmOnly) && g.Stairs.Count == 2
-              && g.Revealed.Count == 0 && seen.Count == all.Count && all.Count > 10 * 9,
-            $"dungeon generator: generate makes \"dungeon 4242\" and opens it: 10 numbered rooms (DM only), stairs up and down, nothing revealed, every cell reachable ({made.name}, {g.Labels.Count} labels, {g.Stairs.Count} stairs, {seen.Count}/{all.Count} reachable)");
-        Check(g.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == "DG1-4242-10-3-6-2-3-20-3-50-3-1-1" && PlayerView.Build(g).PluginData.GetValueOrDefault("dungeon-gen")?["dm"] is null,
-            "dungeon generator: the map keeps its code, never sent to players");
-        // the same code again: the same dungeon
-        var json1 = MapSerializer.ToCompactJson(g);
-        Click("generate");
-        var again = h.MapList.Last().doc;
-        string Shape(MapDocument d) => string.Join(";", d.Cells.OrderBy(c => c.X).ThenBy(c => c.Y)) + "|" + string.Join(";", d.Walls.Where(w => w.Value).Select(w => w.Key.ToString()).OrderBy(x => x));
-        Check(!ReferenceEquals(again, g) && Shape(again) == Shape(g), "dungeon generator: the same code makes the same dungeon");
-        h.Raise();
-        Click("regenerate");
-        Check(h.MapList.Count == 3 && Shape(again) != Shape(g) && again.Labels.Count == 10 && again.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() != "DG1-4242-10-3-6-2-3-20-3-50-3-1-1"
-              && h.Steps.Last().StartsWith("regenerate dungeon"),
-            $"dungeon generator: regenerate redraws the open generated map with a new seed, one step ({h.Steps.Last()}, {again.PluginData["dungeon-gen"]["dm"]!["code"]})");
-        // bigger: 40 rooms in the time limit
-        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-777-40-2-8-2-3-15-3-50-3-1-1"));
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        Click("generate");
-        Check(h.MapList.Last().doc.Labels.Count == 40, $"dungeon generator: 40 rooms ({sw.ElapsedMilliseconds} ms)");
-        // every width and style: still one connected dungeon. 10 ft corridors have no cell with floor on neither side across
-        foreach (var code in new[] { "DG1-91-14-2-8-2-3-15-1-50-1-1-1", "DG1-91-14-2-8-2-3-15-2-100-2-1-1", "DG1-91-60-2-8-2-3-15-2-100-3-1-1" })
-        {
-            m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!(code));
-            sw.Restart();
-            Click("generate");
-            var d = h.MapList.Last().doc;
+            var through = d.VertexDoors.Keys.SelectMany(MapDocument.VertexStraddles).ToHashSet();
             var fl = d.FloorCells();
             var sn = new HashSet<CellKey> { fl.First() };
             var qq = new Queue<CellKey>(sn);
@@ -15057,11 +15007,70 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 foreach (var (dx, dy, side) in new[] { (1, 0, Side.East), (-1, 0, Side.West), (0, 1, Side.South), (0, -1, Side.North) })
                 {
                     var n = new CellKey(c.X + dx, c.Y + dy);
-                    if (fl.Contains(n) && !d.HasWall(new EdgeKey(c, side)) && sn.Add(n)) qq.Enqueue(n);
+                    var e = EdgeKey.Normalize(c, side);
+                    bool open = !d.HasWall(e) || d.Doors.ContainsKey(e) || through.Contains(e);
+                    if (fl.Contains(n) && open && sn.Add(n)) qq.Enqueue(n);
                 }
             }
-            Check(sn.Count == fl.Count && d.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == code,
-                $"dungeon generator: {code} makes one connected dungeon ({sn.Count}/{fl.Count} reachable, {sw.ElapsedMilliseconds} ms)");
+            return (sn.Count, fl.Count);
+        }
+        m.Guard(entry, h.Bar["dungeon"].OnClick);
+        Check(h.Shown.Contains("dungeon") && Panel().Any(n => n.Label == "generate"), "dungeon generator: its bar button shows the panel");
+        // a fixed code, so the dungeon is known
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-4242-10-3-6-2-3-20-3-50-3-1-1-2-standard.6,secret.1h"));
+        Check(Said().StartsWith("dungeon code loaded: seed 4242") && Panel().Any(n => n.Label == "seed" && n.NumberValue == 4242),
+            $"dungeon generator: a pasted code loads the seed and settings ({Said()})");
+        Click("generate");
+        var made = h.MapList.Last();
+        var g = made.doc;
+        var rooms = new HashSet<CellKey>();
+        int roomCount = 0;
+        var left = g.FloorCells();
+        while (left.Count > 0) { var r = g.RevealRoomCells(left.First()); r.IntersectWith(left); r.Add(left.First()); left.ExceptWith(r); roomCount++; }
+        var (seenCount, allCount) = Reach(g);
+        Check(made.name == "dungeon 4242" && ReferenceEquals(h.Map, g) && g.Labels.Count == 10 && g.Labels.All(l => l.DmOnly) && g.Stairs.Count == 2
+              && g.Revealed.Count == 0 && seenCount == allCount && allCount > 10 * 9,
+            $"dungeon generator: generate makes \"dungeon 4242\" and opens it: 10 numbered rooms (DM only), stairs up and down, nothing revealed, every cell reachable ({made.name}, {g.Labels.Count} labels, {g.Stairs.Count} stairs, {seenCount}/{allCount} reachable)");
+        Check(g.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == "DG1-4242-10-3-6-2-3-20-3-50-3-1-1-2-standard.6,secret.1h" && PlayerView.Build(g).PluginData.GetValueOrDefault("dungeon-gen")?["dm"] is null,
+            "dungeon generator: the map keeps its code, never sent to players");
+        // the same code again: the same dungeon
+        var json1 = MapSerializer.ToCompactJson(g);
+        Click("generate");
+        var again = h.MapList.Last().doc;
+        string Shape(MapDocument d) => string.Join(";", d.Cells.OrderBy(c => c.X).ThenBy(c => c.Y)) + "|" + string.Join(";", d.Walls.Where(w => w.Value).Select(w => w.Key.ToString()).OrderBy(x => x));
+        Check(!ReferenceEquals(again, g) && Shape(again) == Shape(g), "dungeon generator: the same code makes the same dungeon");
+        h.Raise();
+        Click("regenerate");
+        Check(h.MapList.Count == 3 && Shape(again) != Shape(g) && again.Labels.Count == 10 && again.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() != "DG1-4242-10-3-6-2-3-20-3-50-3-1-1-2-standard.6,secret.1h"
+              && h.Steps.Last().StartsWith("regenerate dungeon"),
+            $"dungeon generator: regenerate redraws the open generated map with a new seed, one step ({h.Steps.Last()}, {again.PluginData["dungeon-gen"]["dm"]!["code"]})");
+        // bigger: 40 rooms in the time limit
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-777-40-2-8-2-3-15-3-50-3-1-1-2-standard.6,secret.1h"));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Click("generate");
+        Check(h.MapList.Last().doc.Labels.Count == 40, $"dungeon generator: 40 rooms ({sw.ElapsedMilliseconds} ms)");
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-5-12-3-6-2-3-15-3-50-1-1-1-5-standard.0,secret.0"));
+        Click("generate");
+        var od = h.MapList.Last().doc;
+        Check(od.Doors.Count == 0 && od.VertexDoors.Count == 0 && Reach(od).reached == Reach(od).floor, "dungeon generator: open weight only: no doors, every join open");
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-5-12-3-6-2-3-15-3-50-1-1-1-0-port%20cullis.3"));
+        Click("generate");
+        od = h.MapList.Last().doc;
+        Check(od.Doors.Count > 0 && od.Doors.Values.All(x => x.Type == "standard" && !x.DmOnly) && Panel().Any(n => n.Label == "port cullis"),
+            "dungeon generator: a door type this campaign lacks (from a pasted code) becomes its first type");
+        // every width and style: still one connected dungeon. 10 ft corridors have no cell with floor on neither side across
+        foreach (var code in new[] { "DG1-91-14-2-8-2-3-15-1-50-1-1-1-2-standard.6,secret.1h", "DG1-91-14-2-8-2-3-15-2-100-2-1-1-2-standard.6,secret.1h", "DG1-91-60-2-8-2-3-15-2-100-3-1-1-2-standard.6,secret.1h" })
+        {
+            m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!(code));
+            sw.Restart();
+            Click("generate");
+            var d = h.MapList.Last().doc;
+            var (rc, fc) = Reach(d);
+            var doorsAll = d.Doors.Values.Select(x => (x.Type, x.DmOnly)).Concat(d.VertexDoors.Values.Select(x => (x.Type, x.DmOnly))).ToList();
+            Check(doorsAll.Count > 0 && doorsAll.All(x => x.DmOnly == (x.Type == "secret")) && (code.Split("-")[10] == "1" ? d.VertexDoors.Count == 0 : d.VertexDoors.Count > 0),
+                $"dungeon generator: {code}: doors at the joins, secret ones hidden, standard ones not; 10 ft joins get corner doors ({d.Doors.Count} doors, {d.VertexDoors.Count} corner doors)");
+            Check(rc == fc && d.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == code,
+                $"dungeon generator: {code} makes one connected dungeon ({rc}/{fc} reachable, {sw.ElapsedMilliseconds} ms)");
         }
     }
     finally

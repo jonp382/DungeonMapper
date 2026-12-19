@@ -15,10 +15,26 @@ local function defaults()
     loops = 15,
     style = "mixed", wind = 50, width = "mixed",
     stairs = true, numbers = true,
+    -- joins: a weight per door type (by name, the code keeps the names) and
+    -- for "open, no door"; hidden: that type's doors start DM only
+    open = 2,
+    doors = {},
   }
 end
 
+-- the campaign's door types, with their default weights: standard 6, the
+-- rest 1, and secret-looking types hidden
+local function default_doors()
+  local out = {}
+  for _, t in ipairs(dm.campaign.door_types()) do
+    local n = t.name
+    out[#out + 1] = { name = n, weight = n == "standard" and 6 or 1, hidden = string.find(string.lower(n), "secret") ~= nil }
+  end
+  return out
+end
+
 local S = defaults()
+S.doors = default_doors()
 
 local function new_seed() return math.random(1, 999999) end
 S.seed = new_seed()
@@ -34,6 +50,8 @@ local function tidy(s)
   s.spread = clamp(s.spread, 0, 20)
   s.loops = clamp(s.loops, 0, 100)
   s.wind = clamp(s.wind, 0, 100)
+  s.open = clamp(s.open, 0, 99)
+  for _, d in ipairs(s.doors) do d.weight = clamp(d.weight, 0, 99) end
   return s
 end
 
@@ -41,19 +59,33 @@ local STYLES = { "straight", "winding", "mixed" }
 local WIDTHS = { "5 ft", "10 ft", "mixed" }
 local function index_of(list, v) for i, x in ipairs(list) do if x == v then return i end end return #list end
 
--- "DG1-48213-12-2-8-2-3-15-3-50-3-1-1": version, seed, rooms, sides, gap,
--- spread, loops, corridor style, winding, width, stairs, numbers
+-- a door type's name in a code: letters and digits as they are, the rest %XX
+local function esc(n) return (string.gsub(n, "[^%w]", function(c) return string.format("%%%02X", string.byte(c)) end)) end
+local function unesc(n) return (string.gsub(n, "%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
+
+-- "DG1-48213-12-2-8-2-3-15-3-50-3-1-1-2-standard.6,secret.1h": version,
+-- seed, rooms, sides, gap, spread, loops, corridor style, winding, width,
+-- stairs, numbers, open weight, door types (name.weight, h when hidden)
 local function code_of(s)
+  local doors = {}
+  for _, d in ipairs(s.doors) do doors[#doors + 1] = esc(d.name) .. "." .. d.weight .. (d.hidden and "h" or "") end
   return table.concat({ VERSION, s.seed, s.rooms, s.min_side, s.max_side, s.gap, s.spread, s.loops,
-    index_of(STYLES, s.style), s.wind, index_of(WIDTHS, s.width), s.stairs and 1 or 0, s.numbers and 1 or 0 }, "-")
+    index_of(STYLES, s.style), s.wind, index_of(WIDTHS, s.width), s.stairs and 1 or 0, s.numbers and 1 or 0,
+    s.open, table.concat(doors, ",") }, "-")
 end
 
 local function parse_code(text)
   local parts = {}
   for p in string.gmatch((text or ""):gsub("%s", ""), "[^%-]+") do parts[#parts + 1] = p end
-  if parts[1] ~= VERSION or #parts < 13 then return nil, "not a dungeon code (they look like " .. code_of(defaults()) .. ")" end
+  if parts[1] ~= VERSION or #parts < 14 then return nil, "not a dungeon code (they look like " .. code_of(defaults()) .. ")" end
+  local doors = {}
+  for item in string.gmatch(parts[15] or "", "[^,]+") do
+    local name, w, h = string.match(item, "^([^%.]+)%.(%d+)(h?)$")
+    if not name then return nil, "the door part \"" .. item .. "\" is not name.weight" end
+    doors[#doors + 1] = { name = unesc(name), weight = tonumber(w), hidden = h == "h" }
+  end
   local n = {}
-  for i = 2, 13 do
+  for i = 2, 14 do
     n[i] = tonumber(parts[i])
     if not n[i] then return nil, "part " .. i .. " of the code is not a number" end
   end
@@ -61,6 +93,7 @@ local function parse_code(text)
     seed = n[2], rooms = n[3], min_side = n[4], max_side = n[5], gap = n[6], spread = n[7], loops = n[8],
     style = STYLES[n[9]] or "mixed", wind = n[10], width = WIDTHS[n[11]] or "mixed",
     stairs = n[12] == 1, numbers = n[13] == 1,
+    open = n[14], doors = doors,
   }
 end
 
@@ -362,13 +395,14 @@ local function generate(s)
     local jk = rx .. "," .. ry .. side
     if joined[jk] then return end
     joined[jk] = true
-    joins[#joins + 1] = { x = rx, y = ry, side = side }
+    local j = { x = rx, y = ry, side = side }
+    joins[#joins + 1] = j
     if w == 2 then
       local px, py = rx, ry
       if side == "n" or side == "s" then px = rx + 1 else py = ry + 1 end
       local ox, oy = px, py
       if side == "n" then oy = py - 1 elseif side == "s" then oy = py + 1 elseif side == "e" then ox = px + 1 else ox = px - 1 end
-      if blocked[key(px, py)] and dug[key(ox, oy)] then joins[#joins + 1] = { x = px, y = py, side = side } end
+      if blocked[key(px, py)] and dug[key(ox, oy)] then j.wide = true end
     end
   end
   local exits = {}
@@ -420,6 +454,18 @@ local function generate(s)
     if fp ~= fq then return fp < fq end
     return p < q
   end)
+  -- what each opening gets: a door type by weight, or nothing (open)
+  local total = s.open
+  for _, d in ipairs(s.doors) do total = total + d.weight end
+  for _, j in ipairs(joins) do
+    if total > 0 then
+      local roll = r.next() * total
+      for _, d in ipairs(s.doors) do
+        roll = roll - d.weight
+        if roll < 0 then j.door = d break end
+      end
+    end
+  end
   return { rooms = rooms, cells = cells, dug = dug, joins = joins, order = order, box = box }
 end
 
@@ -435,7 +481,33 @@ local function draw(b, s, g)
       if not g.dug[key(c[1] + dir[1], c[2] + dir[2])] then b.wall(c[1], c[2], dir[3]) end
     end
   end
-  for _, j in ipairs(g.joins) do b.wall(j.x, j.y, j.side, false) end
+  -- door types the code names but this campaign lacks become its first type
+  local have, first = {}, nil
+  for _, t in ipairs(dm.campaign.door_types()) do have[t.name] = true; first = first or t.name end
+  local function along(j)
+    if j.side == "n" or j.side == "s" then return j.x + 1, j.y end
+    return j.x, j.y + 1
+  end
+  for _, j in ipairs(g.joins) do
+    local d = j.door
+    if not d then
+      b.wall(j.x, j.y, j.side, false)
+      if j.wide then local px, py = along(j); b.wall(px, py, j.side, false) end
+    else
+      local opts = { type = have[d.name] and d.name or first, hidden = d.hidden }
+      if j.wide then
+        -- 10 ft: the app's corner door, centered across the two cells
+        local vx, vy, horiz
+        if j.side == "n" then vx, vy, horiz = j.x + 1, j.y, true
+        elseif j.side == "s" then vx, vy, horiz = j.x + 1, j.y + 1, true
+        elseif j.side == "e" then vx, vy, horiz = j.x + 1, j.y + 1, false
+        else vx, vy, horiz = j.x, j.y + 1, false end
+        b.vertex_door(vx, vy, horiz, opts)
+      else
+        b.door(j.x, j.y, j.side, opts)
+      end
+    end
+  end
   for n, i in ipairs(g.order) do
     local rm = g.rooms[i]
     if s.numbers then b.label{ x = rm.x0, y = rm.y0, text = tostring(n) } end
@@ -448,6 +520,7 @@ end
 
 -- ---- the panel ----
 
+local doors_rows
 local panel = dm.panel { id = "dungeon", title = "dungeon generator", width = 300 }
 local redraw
 
@@ -498,6 +571,19 @@ end
 
 local function set(field) return function(v) S[field] = v; tidy(S); redraw() end end
 
+-- a row per door type: its weight and the hidden tick
+doors_rows = function()
+  local col = { kind = "column" }
+  for _, d in ipairs(S.doors) do
+    col[#col + 1] = { kind = "row",
+      { kind = "number", label = d.name, value = d.weight, min = 0, max = 99,
+        on_change = function(v) d.weight = v; tidy(S); redraw() end },
+      { kind = "toggle", label = "hidden", value = d.hidden, on_change = function(v) d.hidden = v; redraw() end } }
+  end
+  if #S.doors == 0 then col[1] = { kind = "text", style = "muted", text = "this campaign has no door types" } end
+  return col
+end
+
 function redraw()
   if not panel.shown() then if button then button.set { active = false } end return end
   local here = open_code()
@@ -533,6 +619,9 @@ function redraw()
     { kind = "choice", label = "width", options = WIDTHS, value = S.width, on_change = set("width"),
       tip = "mixed: mostly 10 ft, with the odd 5 ft stretch as a choke point" },
     { kind = "number", label = "extra links for loops (%)", value = S.loops, min = 0, max = 100, on_change = set("loops") },
+    { kind = "section", title = "doors", description = "what goes where a corridor meets a room, by weight. hidden: those doors start DM only (secret doors)" },
+    doors_rows(),
+    { kind = "number", label = "open, no door", value = S.open, min = 0, max = 99, on_change = set("open") },
     { kind = "section", title = "extras" },
     { kind = "toggle", label = "stairs up in room 1, down in the last", value = S.stairs, on_change = set("stairs") },
     { kind = "toggle", label = "room numbers (DM only labels)", value = S.numbers, on_change = set("numbers") },
