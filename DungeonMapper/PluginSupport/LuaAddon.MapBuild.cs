@@ -195,8 +195,19 @@ public sealed partial class LuaAddon
         {
             var s = TableArg(ctx, o, "b.stamp's description");
             string from = OptText(s, "from") ?? throw new DataError("b.stamp needs from (a map id from dm.maps.list)");
-            var area = AreaOpt(s) ?? throw new DataError("b.stamp needs an area { x0, y0, x1, y1 } to copy");
-            b.Stamp(from, area.X0, area.Y0, area.X1, area.Y1, ReqInt(s, "x"), ReqInt(s, "y"), OptInt(s, "rotate") ?? 0, OptText(s, "mirror"));
+            int x = ReqInt(s, "x"), y = ReqInt(s, "y"), rot = OptInt(s, "rotate") ?? 0;
+            string? mirror = OptText(s, "mirror");
+            int given = (s["area"].Type != LuaValueType.Nil ? 1 : 0) + (s["room"].Type != LuaValueType.Nil ? 1 : 0) + (s["cells"].Type != LuaValueType.Nil ? 1 : 0);
+            if (given != 1) throw new DataError("b.stamp copies one of: area { x0, y0, x1, y1 }, room { x, y } or cells { {x, y}, ... }");
+            if (AreaOpt(s) is { } area) b.Stamp(from, area.X0, area.Y0, area.X1, area.Y1, x, y, rot, mirror);
+            else if (s["room"].TryRead<LuaTable>(out var rt))
+            {
+                var at = Points(new LuaTable { [1] = rt }, "b.stamp's room");
+                b.StampCells(from, b.RoomOn(from, at[0].x, at[0].y), x, y, rot, mirror);
+            }
+            else if (s["cells"].TryRead<LuaTable>(out var ct))
+                b.StampCells(from, Points(ct, "b.stamp's cells").Select(p => new CellKey(p.x, p.y)).ToList(), x, y, rot, mirror);
+            else throw new DataError("b.stamp's room is { x, y } and its cells a list of { x, y }");
             return 0;
         });
         F("erase", (ctx, o) =>

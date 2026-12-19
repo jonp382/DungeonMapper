@@ -106,13 +106,15 @@ local function copy_room()
   local new, why = dm.maps.create{ name = "copies of room 1" }
   if not new then dm.status("copy room 1: " .. why, "warning") return end
   local w, h = r.x1 - r.x0 + 1, r.y1 - r.y0 + 1
-  local area = { x0 = r.x0 - 1, y0 = r.y0 - 1, x1 = r.x1 + 1, y1 = r.y1 + 1 }
+  -- room: only that room's cells, its walls and doors and what stands in it,
+  -- nothing of the rooms around it (area = { x0, y0, x1, y1 } copies a rectangle)
+  local room = { x = r.cells[1].x, y = r.cells[1].y }
   try_build("copy room 1", function()
     return dm.maps.build(new, "copy room 1", function(b)
-      b.stamp{ from = here, area = area, x = 0, y = 0 }
-      b.stamp{ from = here, area = area, x = w + 4, y = 0, rotate = 90 }
-      b.stamp{ from = here, area = area, x = 0, y = math.max(w, h) + 4, mirror = "x" }
-      b.stamp{ from = here, area = area, x = w + 4, y = math.max(w, h) + 4, mirror = "x", rotate = 90 }
+      b.stamp{ from = here, room = room, x = 0, y = 0 }
+      b.stamp{ from = here, room = room, x = w + 4, y = 0, rotate = 90 }
+      b.stamp{ from = here, room = room, x = 0, y = math.max(w, h) + 4, mirror = "x" }
+      b.stamp{ from = here, room = room, x = w + 4, y = math.max(w, h) + 4, mirror = "x", rotate = 90 }
       b.label{ x = 0, y = -2, w = 8, text = "as is · turned · mirrored · both", hidden = false }
     end)
   end)

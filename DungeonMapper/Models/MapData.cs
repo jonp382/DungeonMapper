@@ -773,7 +773,7 @@ public sealed partial class MapDocument
     }
 
     /// even-odd point test against floor rings (outer ring plus holes)
-    private static bool PointInRings(double px, double py, List<List<(double x, double y)>> rings)
+    internal static bool PointInRings(double px, double py, List<List<(double x, double y)>> rings)
     {
         bool inside = false;
         foreach (var ring in rings)

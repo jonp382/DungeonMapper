@@ -227,7 +227,64 @@ public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes,
     /// floor, walls, doors, stairs, labels, objects, images and pawns, hidden
     /// flags kept. mirror "x" flips left and right, "y" top and bottom, before
     /// turning clockwise by rotate degrees (0, 90, 180, 270). heroes are refused
-    public void Stamp(string source, int x0, int y0, int x1, int y1, int x, int y, int rotate, string? mirror)
+    public void Stamp(string source, int x0, int y0, int x1, int y1, int x, int y, int rotate, string? mirror) =>
+        Stamp(source, x0, y0, x1, y1, null, x, y, rotate, mirror);
+
+    /// Stamp of only some cells (a room): what stands on them and the walls
+    /// and doors on their edges, nothing of the neighbours. (x, y) is where
+    /// the top-left of the cells' bounding box goes
+    public void StampCells(string source, IReadOnlyCollection<CellKey> cells, int x, int y, int rotate, string? mirror)
+    {
+        if (cells.Count == 0) Fail("no cells to copy");
+        Stamp(source, cells.Min(c => c.X), cells.Min(c => c.Y), cells.Max(c => c.X), cells.Max(c => c.Y), cells.ToHashSet(), x, y, rotate, mirror);
+    }
+
+    /// the cells of the room around (x, y) on the map with key source (none
+    /// when that cell is not floor)
+    public IReadOnlyCollection<CellKey> RoomOn(string source, int x, int y)
+    {
+        var src = mapByKey?.Invoke(source) ?? Fail<MapDocument>($"no map with the id \"{source}\" (dm.maps.list gives them)");
+        var c = new CellKey(x, y);
+        if (!src.IsFloorCell(c)) Fail($"{x},{y} is not floor on that map, so there is no room there");
+        return src.RevealRoomCells(c);
+    }
+
+    // a snapshot cut down to some cells: floor, stairs, pawns and labels on
+    // them, objects and images wholly on them, walls and doors on their edges,
+    // angled walls through them, polygon floors under them
+    private static MapDocument.RegionSnapshot OnlyCells(MapDocument.RegionSnapshot snap, HashSet<CellKey> keep)
+    {
+        bool EdgeKept(EdgeKey e) => keep.Contains(e.Cell) || keep.Contains(e.NeighborCell());
+        bool RectKept(int x, int y, int w, int h)
+        {
+            for (int i = x; i < x + w; i++)
+                for (int j = y; j < y + h; j++)
+                    if (!keep.Contains(new CellKey(i, j))) return false;
+            return true;
+        }
+        var s = new MapDocument.RegionSnapshot { OriginX = snap.OriginX, OriginY = snap.OriginY };
+        foreach (var c in snap.Cells) if (keep.Contains(c)) s.Cells.Add(c);
+        foreach (var (e, w) in snap.Walls) if (EdgeKept(e)) s.Walls[e] = w;
+        foreach (var (e, d) in snap.Doors) if (EdgeKept(e)) s.Doors[e] = d;
+        foreach (var (c, st) in snap.Stairs) if (keep.Contains(c)) s.Stairs[c] = st;
+        foreach (var l in snap.Labels) if (keep.Contains(l.Cell)) s.Labels.Add(l);
+        foreach (var p in snap.Pawns) if (keep.Contains(p.Cell)) s.Pawns.Add(p);
+        foreach (var o in snap.Objects) if (RectKept(o.X, o.Y, o.W, o.H)) s.Objects.Add(o);
+        foreach (var im in snap.Images) if (RectKept(im.X, im.Y, im.W, im.H)) s.Images.Add(im);
+        foreach (var w in snap.AngledWalls)
+        {
+            if (!keep.Any(c => MapDocument.AngledWallIntersectsRect(w, c.X, c.Y, c.X, c.Y))) continue;
+            s.AngledWalls.Add(w);
+            if (snap.AngledDoors.TryGetValue(w, out var ds)) s.AngledDoors[w] = ds;
+        }
+        foreach (var (k, d) in snap.VertexDoors)
+            if (MapDocument.VertexStraddles(k).Any(EdgeKept)) s.VertexDoors[k] = d;
+        foreach (var fr in snap.FloodRegions)
+            if (keep.Any(c => MapDocument.PointInRings(c.X + 0.5, c.Y + 0.5, fr.Rings))) s.FloodRegions.Add(fr);
+        return s;
+    }
+
+    private void Stamp(string source, int x0, int y0, int x1, int y1, HashSet<CellKey>? only, int x, int y, int rotate, string? mirror)
     {
         var src = mapByKey?.Invoke(source) ?? Fail<MapDocument>($"no map with the id \"{source}\" (dm.maps.list gives them)");
         var r = Rect(x0, y0, x1, y1);
@@ -239,6 +296,7 @@ public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes,
             _ => Fail<bool?>($"mirror is \"x\" (left and right) or \"y\" (top and bottom), not \"{mirror}\""),
         };
         var snap = src.CaptureRegion(r.x0, r.y0, r.x1, r.y1);
+        if (only is not null) snap = OnlyCells(snap, only);
         foreach (var p in snap.Pawns)
             if (pawnTypes.FirstOrDefault(t => t.Id == p.TemplateId) is { Hero: true } h)
                 Fail($"the area holds {h.Name}, a hero: addons can not copy heroes");

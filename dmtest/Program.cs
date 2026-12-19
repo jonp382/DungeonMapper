@@ -10969,6 +10969,24 @@ try { Directory.Delete(imgDir, true); } catch { }
             string? heroWhy = null;
             try { hb2.Stamp(heroMap.Key, 0, 0, 1, 1, 30, 30, 0, null); } catch (DungeonMapper.PluginSupport.BuildError e) { heroWhy = e.Message; }
             Check(heroWhy is not null && heroWhy.Contains("hero"), $"plugins: b.stamp refuses an area holding a hero ({heroWhy})");
+            // a room only: two rooms side by side with a door between, a label and an object in the right one
+            var pair = new MapDocument();
+            pair.AddRoom(0, 0, 2, 2);
+            pair.AddRoom(3, 0, 5, 2);
+            pair.TryPlaceDoor(new EdgeKey(new CellKey(2, 1), Side.East), out _);
+            pair.Labels.Add(new MapLabel { Cell = new CellKey(4, 1), Text = "next door" });
+            pair.Objects.Add(new MapObject { TypeId = "statue", X = 3, Y = 0, W = 2 });
+            pair.Labels.Add(new MapLabel { Cell = new CellKey(1, 1), Text = "mine" });
+            mapsHost.MapList.Add(("pair", pair));
+            var only = new MapDocument();
+            var ob = new DungeonMapper.PluginSupport.MapBuilder(only, ["standard"], new HashSet<string>(), [], mapsHost.MapByKey);
+            ob.StampCells(pair.Key, ob.RoomOn(pair.Key, 1, 1), 10, 10, 0, null);
+            Check(only.Cells.Count == 9 && only.Cells.All(c => c.X >= 10 && c.X <= 12) && only.Labels.Select(l => l.Text).SequenceEqual(new[] { "mine" }) && only.Objects.Count == 0
+                  && only.Doors.ContainsKey(EdgeKey.Normalize(new CellKey(12, 11), Side.East)) && only.HasWall(new EdgeKey(new CellKey(10, 10), Side.West)),
+                $"plugins: b.stamp's room copies that room, its walls and the door on its edge, nothing of the room next door ({only.Cells.Count} cells, labels {string.Join(",", only.Labels.Select(l => l.Text))}, {only.Objects.Count} objects)");
+            string? notFloor = null;
+            try { ob.RoomOn(pair.Key, 9, 9); } catch (DungeonMapper.PluginSupport.BuildError e) { notFloor = e.Message; }
+            Check(notFloor is not null && notFloor.Contains("not floor"), $"plugins: b.stamp's room on a cell with no floor is refused ({notFloor})");
         }
 
         DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
@@ -11358,8 +11376,8 @@ try { Directory.Delete(imgDir, true); } catch { }
                 Check(dug && numbered && summary && !Status().Contains(":"),
                     $"ui demo: dig a room and number rooms build on the map, and the panel reads it back ({md.Cells.Count} cells, {md.Doors.Count} doors, labels {string.Join(",", md.Labels.Select(l => l.Text))}; {Status()})");
                 ClickIt(All<Avalonia.Controls.Button>(demoFrame).First(b => b.Content as string == "copy room 1 to a new map"));
-                var copies = proj.Maps[^1].Doc; // each copy: the 12 room cells and the corridor cell in the one cell margin
-                Check(proj.Maps.Count == mapsAt + 1 && proj.ActiveName == "copies of room 1" && copies.Cells.Count == 4 * 13 && copies.Doors.Count == 4 && copies.Stairs.Count == 4,
+                var copies = proj.Maps[^1].Doc; // each copy: the 12 room cells, not the corridor next to it
+                Check(proj.Maps.Count == mapsAt + 1 && proj.ActiveName == "copies of room 1" && copies.Cells.Count == 4 * 12 && copies.Doors.Count == 4 && copies.Stairs.Count == 4,
                     $"ui demo: copy room 1 makes a new map with it four times (as is, turned, mirrored, both) and opens it ({copies.Cells.Count} cells, {copies.Doors.Count} doors; {Status()})");
                 t.GetMethod("SwitchMap", flags)!.Invoke(w, new object[] { 0 });
                 proj.Maps.RemoveAt(proj.Maps.Count - 1);
