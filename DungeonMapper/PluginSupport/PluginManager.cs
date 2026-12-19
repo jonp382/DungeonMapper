@@ -306,6 +306,27 @@ public sealed class PluginManager
         public IReadOnlyList<string>? Exports(string id) =>
             m.Find(id) is { State: PluginState.On, Instance: { } a } ? a.ExportNames : null;
 
+        public int Emit(string name, JsonArray args)
+        {
+            if (m._callDepth >= MaxCallDepth) throw new AddonException($"addons calling addons went more than {MaxCallDepth} deep");
+            string full = from.Id + "." + name;
+            int heard = 0;
+            m._callDepth++;
+            try
+            {
+                foreach (var to in m._plugins.ToList())
+                {
+                    if (to == from || to is not { State: PluginState.On, Instance: { } a } || !a.Listens(full)) continue;
+                    bool declared = (to.Manifest?.Requires?.Contains(from.Id) ?? false) || (to.Manifest?.Optional?.Contains(from.Id) ?? false);
+                    if (!declared) continue;
+                    // a listener that fails is switched off; the emitter carries on
+                    if (m.Guard(to, () => a.FireFromAddon(full, (JsonArray)args.DeepClone()))) heard++;
+                }
+            }
+            finally { m._callDepth--; }
+            return heard;
+        }
+
         public JsonArray Call(string id, string name, JsonArray args)
         {
             var to = m.Find(id);

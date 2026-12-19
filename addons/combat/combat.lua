@@ -190,6 +190,23 @@ local function find_pawn(id)
   for _, p in ipairs(dm.map.pawns()) do if p.id == id then return p end end
 end
 
+-- whose turn it is: { round, side, init, pawns = { ids } }, nil out of combat
+local function turn_info(d)
+  d = d or data()
+  if not d.active then return nil end
+  local groups = order(d)
+  if #groups == 0 then return nil end
+  local g = groups[current_index(d, groups)]
+  return { round = d.round or 1, side = g.side, init = g.init, pawns = ids(g) }
+end
+
+-- other addons (a game) hear the fight: started, turn_changed(turn), ended
+local function tell(name)
+  if name == "ended" then dm.emit("ended") return end
+  local t = turn_info()
+  if t then dm.emit(name, t) end
+end
+
 -- ---- the DM's actions (each one undo step) ----
 
 local function start()
@@ -204,6 +221,8 @@ local function start()
     d.current = groups[1].key
   end)
   dm.status("combat started: round 1")
+  tell("started")
+  tell("turn_changed")
 end
 
 -- a toast per status that wore off (user: one each; the floating text over
@@ -241,6 +260,7 @@ local function next_turn(step)
   local who = groups[nexti].pawns[1].name
   dm.status((new_round and ("round " .. (d.round + 1) .. ": ") or "") .. who .. "'s turn"
     .. (worn > 0 and (" (" .. worn .. (worn == 1 and " status" or " statuses") .. " wore off)") or ""))
+  tell("turn_changed")
 end
 
 local function end_combat()
@@ -259,6 +279,7 @@ local function end_combat()
   end)
   worn_toasts(gone)
   dm.status("combat ended" .. (worn > 0 and (": " .. worn .. (worn == 1 and " status" or " statuses") .. " wore off") or ""))
+  tell("ended")
 end
 
 local function set_init(id, name, value)
@@ -502,6 +523,64 @@ dm.on("setting_changed", function(k)
   end
   draw()
 end)
+-- ---- for other addons (a game): run a fight without the panel ----
+if dm.is_dm() then
+  dm.provide {
+    -- start{ [pawn id] = initiative, ... }: those initiatives and combat on,
+    -- one undo step. true, or false and why
+    start = function(inits)
+      if type(inits) ~= "table" then return false, "start needs { [pawn id] = initiative }" end
+      if data().active then return false, "combat is already on" end
+      local known = {}
+      for _, p in ipairs(dm.map.pawns()) do if not p.hidden then known[p.id] = true end end
+      local any = false
+      for id, v in pairs(inits) do
+        if not known[id] then return false, "no pawn players can see has the id " .. tostring(id) end
+        if type(v) ~= "number" then return false, "initiatives are numbers" end
+        any = true
+      end
+      if not any then return false, "no pawns to start with" end
+      local set = {}
+      for id, v in pairs(inits) do set[id] = { init = v } end
+      local groups = order({ pawns = set })
+      dm.map.edit("start combat", function(d)
+        d.pawns = set
+        d.active = true
+        d.round = 1
+        d.current = groups[1].key
+      end)
+      tell("started")
+      tell("turn_changed")
+      return true
+    end,
+    active = function() return data().active == true end,
+    turn = function() return turn_info() end,
+    -- the current turn ends (statuses count down): the new turn
+    end_turn = function() next_turn() return turn_info() end,
+    stop = function() end_combat() return true end,
+    -- a pawn's hp and max (nil when it has none)
+    hp = function(id)
+      local p = find_pawn(id)
+      if not p then return nil end
+      local hp, max = health(data(), dm.campaign.data(), p)
+      return hp, max
+    end,
+    set_hp = function(id, value)
+      local p = find_pawn(id)
+      if not p or type(value) ~= "number" then return false end
+      set_hp(p, value)
+      return true
+    end,
+    -- this pawn's own max hp (nil: its type's again); hp starts full
+    set_max = function(id, value)
+      local p = find_pawn(id)
+      if not p then return false end
+      edit_health(p, "max", value and math.max(1, math.floor(value)) or nil)
+      return true
+    end,
+  }
+end
+
 dm.on("map_changed", draw)
 dm.on("addons_changed", draw)
 pcall(bind_key)

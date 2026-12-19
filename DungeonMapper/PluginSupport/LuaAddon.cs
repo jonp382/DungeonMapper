@@ -28,6 +28,9 @@ public interface IAddonLinks
     /// calls one of them; arguments and results are copied as data.
     /// throws AddonException with the message for the caller
     JsonArray Call(string id, string name, JsonArray args);
+    /// dm.emit: the addons that declared this one and listen for name hear
+    /// it, now, with the arguments copied as data. how many heard it
+    int Emit(string name, JsonArray args) => 0;
 }
 
 /// one running Lua addon (agent/plugins.md): its own sandboxed Lua state
@@ -137,6 +140,12 @@ public sealed partial class LuaAddon
         public IReadOnlyList<string>? Exports(string id) => null;
         public JsonArray Call(string id, string name, JsonArray args) => throw new AddonException($"the {id} addon is off");
     }
+
+    /// whether it listens for that event ("id.event" for another addon's)
+    public bool Listens(string name) => !_stopped && _handlers.ContainsKey(name);
+
+    /// another addon's event reached it: its handlers run with the data
+    public void FireFromAddon(string name, JsonArray args) => Fire(name, args.Select(a => ToLua(a)).ToArray());
 
     /// the names of the functions it provides
     public IReadOnlyList<string> ExportNames => _exports.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
@@ -282,7 +291,16 @@ public sealed partial class LuaAddon
         dm["on"] = Fn("on", ctx =>
         {
             var name = Text(ctx, 0, "dm.on's event");
-            if (!Events.Contains(name)) throw new DataError($"dm.on: no event \"{name}\" (there are: {string.Join(", ", Events)})");
+            // another addon's event: "id.event", from an addon named in plugin.json
+            if (name.IndexOf('.') is int dot and > 0)
+            {
+                var from = name[..dot];
+                if (!_links.Declared(from))
+                    throw new DataError($"dm.on: add \"{from}\" to requires or optional in plugin.json first");
+                if (!System.Text.RegularExpressions.Regex.IsMatch(name[(dot + 1)..], "^[a-z_][a-z0-9_]{0,39}$"))
+                    throw new DataError($"dm.on: \"{name}\" is not an addon event (like combat.turn_changed)");
+            }
+            else if (!Events.Contains(name)) throw new DataError($"dm.on: no event \"{name}\" (there are: {string.Join(", ", Events)})");
             var fn = Func(ctx, 1, "dm.on's handler");
             if (!_handlers.TryGetValue(name, out var list)) _handlers[name] = list = new();
             list.Add(fn);
@@ -329,6 +347,15 @@ public sealed partial class LuaAddon
                 _exports[k.Read<string>()] = f;
             }
             return 0;
+        });
+        dm["emit"] = Fn("emit", ctx =>
+        {
+            var name = Text(ctx, 0, "dm.emit's event");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z_][a-z0-9_]{0,39}$"))
+                throw new DataError("dm.emit: event names are like turn_changed (lowercase letters, digits and _)");
+            var args = new JsonArray();
+            for (int i = 1; i < ctx.ArgumentCount; i++) args.Add(FromLua(ctx.GetArgument(i), 0, $"dm.emit's argument"));
+            return ctx.Return(_links.Emit(name, args));
         });
         dm["addon"] = Fn("addon", ctx =>
         {

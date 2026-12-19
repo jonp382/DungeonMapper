@@ -63,6 +63,8 @@ local dm = ...
 | `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `pawn_moved(pawn, from, to)` (a pawn on the open map stands somewhere new: a drag, a player, an addon, an undo; `from` and `to` are `{ x, y }`), `stop()` |
 | `dm.provide{name = fn, ...}` | functions other addons may call (names like `max_hp`) |
 | `dm.addon(id)` | another addon's provided functions, or nil when it is off. Only addons named in `requires` or `optional` |
+| `dm.emit(name, ...)` | tells the addons that name this one in `requires` or `optional` (and listen) that something happened, now; the arguments are copied as data. Returns how many heard it. Names like `turn_changed` |
+| `dm.on("id.event", fn)` | hears another addon's `dm.emit` (like `combat.turn_changed`); the addon must be in `requires` or `optional` |
 | `dm.player_name()` | this player's name while joined, else "" |
 | `dm.send(action, data)` | a player: sends an action, with a table of data, to the DM's copy of this addon. false when not joined |
 | `dm.map.name()` | the open map's name |
@@ -380,3 +382,9 @@ Every piece can also have a `tip`.
 `addons/combat` is a whole addon built on this: initiative, turns, a strip,
 players ending their turn. `addons/ui-demo` shows every piece. Handle methods work with `.` or `:`.
 Everything an addon adds goes away when it is switched off.
+
+## What the bundled addons offer other addons
+
+**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`. Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
+
+**dungeon-gen** (the DM's app): `make{ code, seed, rooms, min_side, max_side, gap, spread, loops, style, wind, width, stairs, numbers, name, open }`: a dungeon on a new map (opened when `open`). Returns `{ map, code, rooms = { { number, x0, y0, x1, y1, cells } ... }, first, last }`, or nil and why.

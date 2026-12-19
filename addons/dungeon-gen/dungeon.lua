@@ -726,6 +726,51 @@ function redraw()
   if button then button.set { active = true } end
 end
 
+-- ---- for other addons (a game): make a dungeon on a new map ----
+
+-- make{ code, seed, rooms, min_side, max_side, gap, spread, loops, style,
+-- wind, width, stairs, numbers, name, open }: a dungeon code, or the
+-- defaults, with any of those settings over it. returns
+-- { map, code, rooms = { { number, x0, y0, x1, y1, cells } ... in number
+-- order }, first = 1, last }, or nil and why
+local function make(o)
+  o = type(o) == "table" and o or {}
+  local s
+  if o.code then
+    local why
+    s, why = parse_code(o.code)
+    if not s then return nil, why end
+  else
+    s = defaults()
+    s.doors = default_doors()
+    s.seed = new_seed()
+  end
+  for _, k in ipairs({ "seed", "rooms", "min_side", "max_side", "gap", "spread", "loops", "wind", "open" }) do
+    if type(o[k]) == "number" then s[k] = o[k] end
+  end
+  if o.style then s.style = STYLES[index_of(STYLES, o.style)] end
+  if o.width then s.width = WIDTHS[index_of(WIDTHS, o.width)] end
+  if o.stairs ~= nil then s.stairs = o.stairs and true or false end
+  if o.numbers ~= nil then s.numbers = o.numbers and true or false end
+  tidy(s)
+  local id, why = dm.maps.create{ name = type(o.name) == "string" and o.name or ("dungeon " .. s.seed) }
+  if not id then return nil, why end
+  local g = generate(s)
+  local ok, err = pcall(dm.maps.build, id, "generate dungeon " .. s.seed, function(b) draw(b, s, g) end)
+  if not ok then return nil, tostring(err) end
+  if o.open then dm.maps.open(id) end
+  local rooms = {}
+  for n, i in ipairs(g.order) do
+    local rm = g.rooms[i]
+    local cells = {}
+    for y = rm.y0, rm.y1 do for x = rm.x0, rm.x1 do cells[#cells + 1] = { x = x, y = y } end end
+    rooms[n] = { number = n, x0 = rm.x0, y0 = rm.y0, x1 = rm.x1, y1 = rm.y1, cells = cells }
+  end
+  return { map = id, code = code_of(s), rooms = rooms, first = 1, last = #rooms }
+end
+
+if dm.is_dm() then dm.provide { make = make } end
+
 -- switching to a generated map brings its settings into the panel
 local shown_map
 dm.on("map_changed", function()

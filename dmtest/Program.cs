@@ -13913,7 +13913,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 && appStats.All(kv => Dn(hc2["stats"]![kv.Key]) == kv.Value) && Dn(hc2["max_hp"]) == Math.Max(1, Dn(app["hp"]) + conMod)
                 && Dn(hc2["xp"]) == new[] { 0, 2000, 4000, 8000, 15000, 30000, 65000, 125000, 200000, 350000 }[(int)Dn(app["level"]) - 1]
                 && hb.Campaign["guild"]!["applicants"]!.AsArray().Count == before - 1 && hb.Steps.Last() == "hire Wat",
-                $"guild hall: a hire is a Player hero pawn type and a follower, the rolled stats and CON's hp ({hired?.Name} {hc2?.ToJsonString()})");
+                $"guild hall: a hire is a Player hero pawn type and a follower, the rolled stats and CON's hp ({hired?.Name} {hc2?.ToJsonString()} / applicant {app?.ToJsonString()} / con mod {conMod})");
             // a "Choose" applicant: its 2d6 sums show, picking a class reads that class's table and rolls hp
             GuildP().First(n => n.Kind == "choice" && n.Label == "gold offered").OnChange!("100000");
             JsonNode? ch = null;
@@ -14731,6 +14731,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Addon("ping-a", "local dm = ...\ndm.provide { ping = function(n) return dm.addon('ping-b').ping(n + 1) end }", ",\"optional\":[\"ping-b\"]");
         Addon("ping-b", "local dm = ...\ndm.provide { ping = function(n) return dm.addon('ping-a').ping(n + 1) end }", ",\"optional\":[\"ping-a\"]");
         Addon("self-need", "local dm = ...", ",\"requires\":[\"self-need\"]");
+        // addon events: dm.emit to the addons that named the emitter
+        Addon("ev-src", "local dm = ...\ndm.provide { fire = function(n) return dm.emit('rang', n, { k = 'v' }) end }");
+        Addon("ev-hear", "local dm = ...\ndm.on('ev-src.rang', function(n, t) dm.status('heard ' .. n .. ' ' .. t.k) t.k = 'changed' end)", ",\"optional\":[\"ev-src\"]");
+        Addon("ev-also", "local dm = ...\ndm.on('ev-src.rang', function(n, t) dm.status('also ' .. t.k) end)", ",\"optional\":[\"ev-src\"]");
+        Addon("ev-deaf", "local dm = ...\ndm.on('ev-src.rang', function() end)");
+        Addon("ev-bad", "local dm = ...\ndm.on('ev-src.rang', function() error('no') end)", ",\"optional\":[\"ev-src\"]");
+        Addon("ev-name", "local dm = ...\ndm.provide { fire = function() dm.emit('Bad Name') end }");
         var said = new List<(string id, string text)>();
         var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => new TestHost(p.Id, said));
         m.Discover();
@@ -14762,6 +14769,19 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         try { pa.CallExport("ping", new System.Text.Json.Nodes.JsonArray(0)); } catch (DungeonMapper.PluginSupport.AddonException ex) { deep = ex.Message; }
         Check(deep.Contains("more than 8 deep"), $"deps: addons calling each other round and round stop ({deep})");
 
+        foreach (var id in new[] { "ev-src", "ev-hear", "ev-also", "ev-bad", "ev-name" }) m.Enable(E(id));
+        var src = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(E("ev-src"))!;
+        var heard = src.CallExport("fire", new System.Text.Json.Nodes.JsonArray(3));
+        Check(heard[0]!.ToJsonString() == "2" && Said("ev-hear").Contains("heard 3 v") && Said("ev-also").Contains("also v"),
+            $"addon events: the addons that named the emitter hear its event, each with its own copy of the data ({heard.ToJsonString()} / {string.Join(",", Said("ev-also"))})");
+        Check(E("ev-bad").State == DungeonMapper.PluginSupport.PluginState.Failed && E("ev-bad").Error!.Contains("no") && E("ev-src").State == DungeonMapper.PluginSupport.PluginState.On,
+            $"addon events: a listener that fails is switched off, the emitter carries on ({E("ev-bad").Error})");
+        Check(!m.Enable(E("ev-deaf")) && E("ev-deaf").Error!.Contains("requires or optional"), $"addon events: only an addon named in plugin.json can be listened to ({E("ev-deaf").Error})");
+        var en = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(E("ev-name"))!;
+        string badName = "";
+        try { en.CallExport("fire", new System.Text.Json.Nodes.JsonArray()); } catch (DungeonMapper.PluginSupport.AddonException ex) { badName = ex.Message; }
+        Check(badName.Contains("event names are like"), $"addon events: an event name is checked ({badName})");
+
         // switching the needed one off takes what needs it along
         var also = m.Disable(E("zz-base"));
         Check(also.Select(p => p.Id).SequenceEqual(new[] { "aa-user" }) && E("aa-user").State == DungeonMapper.PluginSupport.PluginState.Failed
@@ -14780,6 +14800,77 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     finally
     {
         DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = limit;
+        try { Directory.Delete(root, true); } catch { }
+    }
+}
+
+// --- a game addon runs combat and makes dungeons through their provides,
+// and hears combat's turns (the crawl game's base, Agent.md phase 3) ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_game_" + Guid.NewGuid().ToString("N")[..8]);
+    foreach (var id in new[] { "combat", "dungeon-gen" })
+    {
+        Directory.CreateDirectory(Path.Combine(root, id));
+        foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
+            File.Copy(f, Path.Combine(root, id, Path.GetFileName(f)));
+    }
+    Directory.CreateDirectory(Path.Combine(root, "game"));
+    File.WriteAllText(Path.Combine(root, "game", "plugin.json"), "{\"id\":\"game\",\"name\":\"game\",\"version\":\"1\",\"api\":\"1.3\",\"main\":\"a.lua\",\"optional\":[\"combat\",\"dungeon-gen\"]}");
+    File.WriteAllText(Path.Combine(root, "game", "a.lua"), """
+        local dm = ...
+        dm.on("combat.turn_changed", function(t) dm.status("turn " .. t.round .. " " .. t.side .. " " .. table.concat(t.pawns, ",")) end)
+        dm.on("combat.started", function() dm.status("fight on") end)
+        dm.on("combat.ended", function() dm.status("fight over") end)
+        dm.provide { go = function()
+          local c = dm.addon("combat")
+          local ok = c.start({ a1 = 15, g1 = 12, g2 = 12 })
+          local again, why = c.start({ a1 = 1 })
+          local t = c.turn()
+          local t2 = c.end_turn()
+          c.set_max("g1", 7)
+          local hp, max = c.hp("g1")
+          c.set_hp("g1", 3)
+          local hp2 = c.hp("g1")
+          local was = c.active()
+          c.stop()
+          local d = dm.addon("dungeon-gen").make{ seed = 77, rooms = 5, name = "depth 1" }
+          return table.concat({ tostring(ok), tostring(again), why, t.side, t2.side, table.concat(t2.pawns, "+"), hp, max, hp2,
+            tostring(was), tostring(c.active()), d.last, tostring(#d.rooms[1].cells > 0), d.map, string.sub(d.code, 1, 9) }, " ")
+        end }
+        """);
+    int oldCall = DungeonMapper.PluginSupport.LuaAddon.CallLimitMs;
+    DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = 20000;
+    try
+    {
+        var said = new List<(string id, string text)>();
+        var hosts = new Dictionary<string, TestHost>();
+        var a1 = new DungeonMapper.PluginSupport.PawnInfo("a1", 1, 1, "pc", "Ana", "Player", true, false, []);
+        var g1 = new DungeonMapper.PluginSupport.PawnInfo("g1", 2, 1, "gob", "Gob", "Enemy", false, false, []);
+        var g2 = new DungeonMapper.PluginSupport.PawnInfo("g2", 3, 1, "gob", "Gob", "Enemy", false, false, []);
+        var start = new MapDocument();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => hosts[p.Id] = new TestHost(p.Id, said)
+        {
+            PawnTypes = [new DungeonMapper.PluginSupport.PawnTypeInfo("pc", "Ana", "Player", true), new DungeonMapper.PluginSupport.PawnTypeInfo("gob", "Gob", "Enemy", false)],
+            PawnList = [a1, g1, g2],
+            Map = start,
+        });
+        m.Discover();
+        var game = m.Plugins.First(p => p.Id == "game");
+        Check(m.Enable(game) && m.Enable(m.Plugins.First(p => p.Id == "combat")) && m.Enable(m.Plugins.First(p => p.Id == "dungeon-gen")), $"game: it starts with combat and the dungeon generator ({game.Error})");
+        hosts["dungeon-gen"].MapList = [("start", start)];
+        var gi = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(game)!;
+        string r = "";
+        try { r = gi.CallExport("go", new System.Text.Json.Nodes.JsonArray())[0]!.ToString(); } catch (DungeonMapper.PluginSupport.AddonException ex) { r = ex.Message; }
+        var gs = said.Where(x => x.id == "game").Select(x => x.text).ToList();
+        Check(r.StartsWith("true false combat is already on Player Enemy g1+g2 7 7 3 true false 5 true ") && r.EndsWith(" DG1-77-5-"),
+            $"game: combat starts with given initiatives, gives the turn, ends it, sets hp and max, stops; the generator makes a dungeon and gives its rooms ({r})");
+        Check(gs.SequenceEqual(new[] { "fight on", "turn 1 Player a1", "turn 1 Enemy g1,g2", "fight over" }), $"game: it hears combat start, each turn and the end ({string.Join(" | ", gs)})");
+        Check(hosts["combat"].Steps.Count(x => x == "start combat") == 1 && hosts["dungeon-gen"].MapList.Last().name == "depth 1" && hosts["dungeon-gen"].MapList.Last().doc.Labels.Count == 5,
+            $"game: one step to start combat; the dungeon is on its own new map ({string.Join("|", hosts["combat"].Steps)})");
+    }
+    finally
+    {
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
         try { Directory.Delete(root, true); } catch { }
     }
 }
