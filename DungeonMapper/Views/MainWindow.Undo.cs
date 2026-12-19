@@ -89,7 +89,11 @@ public partial class MainWindow
         _editTimer?.Stop();
         var keys = new HashSet<string>();
         foreach (var d in _alsoTouched.Append(doc ?? _doc))
+        {
+            // sight fog: what the heroes see now is revealed, in this step
+            SightFog.Remember(d, ActiveLibrary, ActivePresets, _settings);
             if (EntryOf(d) is { } e) keys.Add(CampaignHistory.MapPart(e.Id));
+        }
         _alsoTouched.Clear();
         string? pending = _pendingEdit;
         _pendingEdit = null;

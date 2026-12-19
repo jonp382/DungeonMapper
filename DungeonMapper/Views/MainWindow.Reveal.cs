@@ -92,6 +92,26 @@ public partial class MainWindow
             else ToolPanel.AddHint("click an item to make it visible or DM only.");
             _toolInfo = ToolPanel.AddInfo("");
         }
+        // sight fog (drawn maps): the heroes' sight reveals the map
+        if (!picture)
+        {
+            ToolPanel.AddCheck("players see what their heroes see", _doc.Fog is not null, v =>
+            {
+                if (v == (_doc.Fog is not null)) return;
+                _doc.Fog = v ? new SightFogSettings() : null;
+                CommitStep(v ? "sight fog on" : "sight fog off");
+                BuildRevealPanel(); Canvas.Refresh(); FocusCanvas();
+            }, "what heroes have seen stays revealed, dimmed and empty once out of sight.");
+            if (_doc.Fog is { } fog)
+                ToolPanel.AddSlider("light radius (ft, 0 = as far as walls allow)", 0, SightFogSettings.MaxFeet, 5, fog.RadiusFeet, v =>
+                {
+                    int ft = (int)Math.Round(v / 5) * 5;
+                    if (_doc.Fog is not { } f || f.RadiusFeet == ft) return;
+                    f.RadiusFeet = ft;
+                    NoteEdit("light radius");
+                    Canvas.Refresh();
+                });
+        }
         // the whole map buttons live in the manage reveal dialog (step 4)
         ToolPanel.AddButton("manage reveal...", () => { CloseModals(); ShowRevealManagement(); });
         ToolPanel.AddButton("preview player view", () => SetPlayerPreview(true));

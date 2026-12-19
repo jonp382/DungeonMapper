@@ -4652,6 +4652,30 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
         Call("SetPlayerPreview", false);
         revealBtn.RaiseEvent(new Avalonia.Input.ContextRequestedEventArgs());
         Check(!canvas.RevealView && !OverlayOn() && !revealBtn.Classes.Contains("revealview"), "reveal view: a second right-click turns it off");
+
+        // sight fog in the window: the reveal panel's switch, a step remembers what the heroes see, the preview veils the rest
+        step = "sight fog";
+        var flib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        flib.Pawns.Add(new PawnTemplate { Id = "fog-hero", Name = "Scout", Affiliation = "Player" });
+        var fdoc = canvas.Document;
+        fdoc.AddRoom(40, 0, 44, 4);
+        fdoc.AddRoom(45, 0, 49, 4);
+        for (int y = 0; y < 5; y++) fdoc.SetWall(EdgeKey.Normalize(new CellKey(44, y), Side.East), true);
+        fdoc.TryPlaceDoor(EdgeKey.Normalize(new CellKey(44, 2), Side.East), out _);
+        fdoc.PlacePawn(new Pawn { Cell = new CellKey(41, 2), TemplateId = "fog-hero", DmOnly = false });
+        Call("SetTool", ToolMode.Reveal);
+        var fogBox = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.CheckBox>()
+            .First(b => (b.Content as string) == "players see what their heroes see"
+                || Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(b).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "players see what their heroes see")
+                || (b.Content as Avalonia.Controls.TextBlock)?.Text == "players see what their heroes see");
+        fogBox.IsChecked = true;
+        fdoc = canvas.Document;
+        Check(fdoc.Fog is not null && fdoc.Revealed.Contains(new CellKey(43, 3)) && !fdoc.Revealed.Contains(new CellKey(47, 2)),
+            "sight fog: the reveal panel turns it on, as a step that reveals what the heroes see");
+        Call("SetPlayerPreview", true);
+        var pv = canvas.Document;
+        Check(pv.Lit is { } plit && plit.Contains(new CellKey(41, 2)) && !plit.Contains(new CellKey(47, 2)), "sight fog: the player preview knows what is lit now");
+        Call("SetPlayerPreview", false);
     }
     catch (Exception ex)
     {
@@ -14968,6 +14992,69 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(cv.RouteNow() is null, "route canvas: gone after the player's drop");
         cv.RemoteDocument = null;
     }
+}
+
+// --- sight fog (Agent.md "Dungeon Crawl Game Design", vision): players see
+// what their heroes see, out to the light radius; seen stays revealed, dim ---
+{
+    var lib = new PawnLibrary();
+    lib.Pawns.Add(new PawnTemplate { Id = "hero", Name = "Hero", Affiliation = "Player" });
+    lib.Pawns.Add(new PawnTemplate { Id = "orc", Name = "Orc", Affiliation = "Enemy" });
+    MapDocument Two()
+    {
+        // room A 0..4 x 0..4, room B 5..9 x 0..4, a closed door between them at (4, 2) east
+        var d = new MapDocument();
+        d.AddRoom(0, 0, 4, 4);
+        d.AddRoom(5, 0, 9, 4);
+        d.SetWall(EdgeKey.Normalize(new CellKey(4, 0), Side.East), true);
+        for (int y = 0; y < 5; y++) d.SetWall(EdgeKey.Normalize(new CellKey(4, y), Side.East), true);
+        d.TryPlaceDoor(EdgeKey.Normalize(new CellKey(4, 2), Side.East), out _);
+        d.PlacePawn(new Pawn { Cell = new CellKey(1, 2), TemplateId = "hero", DmOnly = false });
+        d.PlacePawn(new Pawn { Cell = new CellKey(7, 2), TemplateId = "orc", DmOnly = false });
+        d.Fog = new SightFogSettings { RadiusFeet = 0 };
+        return d;
+    }
+    var fd = Two();
+    var lit = SightFog.Lit(fd, lib);
+    Check(lit.Count == 25 && lit.All(c => c.X <= 4), $"sight fog: a hero sees its own room, not past the closed door ({lit.Count} cells)");
+    fd.Doors[EdgeKey.Normalize(new CellKey(4, 2), Side.East)].State = DoorState.Open;
+    lit = SightFog.Lit(fd, lib);
+    Check(lit.Contains(new CellKey(7, 2)) && lit.Contains(new CellKey(9, 2)) && !lit.Contains(new CellKey(6, 0)), $"sight fog: through an open door, the cells in line ({lit.Count} cells)");
+    fd.Fog!.RadiusFeet = 10;
+    lit = SightFog.Lit(fd, lib);
+    Check(lit.Contains(new CellKey(3, 2)) && !lit.Contains(new CellKey(4, 2)) && !lit.Contains(new CellKey(7, 2)), $"sight fog: the light radius stops sight (10 ft: {lit.Count} cells)");
+    // remembering: what was seen is revealed; the players' copy dims it and leaves its pawns out
+    fd.Fog.RadiusFeet = 0;
+    int added = SightFog.Remember(fd, lib);
+    Check(added > 25 && fd.Revealed.Contains(new CellKey(9, 2)), $"sight fog: what the heroes see is revealed ({added} cells)");
+    fd.Doors[EdgeKey.Normalize(new CellKey(4, 2), Side.East)].State = DoorState.Closed;
+    lit = SightFog.Lit(fd, lib);
+    var view = PlayerView.Build(fd, lit);
+    Check(view.Lit is { } vl && vl.SetEquals(lit) && view.Revealed.Contains(new CellKey(9, 2)) && view.Cells.Contains(new CellKey(9, 2))
+          && view.Pawns.Values.All(p => p.TemplateId == "hero") && view.Pawns.Count == 1,
+        "sight fog: the players' copy keeps the remembered room (dim) without the orc in it, and says what is lit");
+    var back = MapSerializer.FromJson(MapSerializer.ToCompactJson(fd));
+    var backView = MapSerializer.FromJson(MapSerializer.ToCompactJson(view));
+    Check(back.Fog?.RadiusFeet == 0 && back.Lit is null && backView.Lit is { } bl && bl.SetEquals(lit) && backView.Fog is null,
+        "sight fog: the setting is saved with the map; the lit cells travel in the players' copy only");
+    // the orc steps into sight: it is sent
+    fd.Pawns.Remove(new CellKey(7, 2));
+    fd.PlacePawn(new Pawn { Cell = new CellKey(3, 3), TemplateId = "orc", DmOnly = false });
+    view = PlayerView.Build(fd, SightFog.Lit(fd, lib));
+    Check(view.Pawns.Values.Any(p => p.TemplateId == "orc"), "sight fog: a pawn in the heroes' sight is sent");
+    // a hero the DM hides sees nothing; sight fog off sends no lit cells
+    var hid = Two();
+    hid.Pawns[new CellKey(1, 2)].DmOnly = true;
+    Check(SightFog.Lit(hid, lib).Count == 0, "sight fog: a hero hidden by the DM sees nothing");
+    var off = Two();
+    off.Fog = null;
+    off.SetRevealed(off.FloorCells(), true);
+    var offView = PlayerView.Build(off, SightFog.Lit(off, lib));
+    Check(offView.Lit is null && offView.Pawns.Count == 2, "sight fog: off, the players' copy is as before (no lit cells, every revealed pawn)");
+    // a picture map has no sight fog
+    var picFog = Two();
+    picFog.Backdrop = new MapBackdrop { Hash = "", Width = 100, Height = 100, CellPx = 10 };
+    Check(SightFog.Lit(picFog, lib).Count == 0, "sight fog: picture maps have none");
 }
 
 // --- the dungeon generator addon (addons/dungeon-gen): a new map from the

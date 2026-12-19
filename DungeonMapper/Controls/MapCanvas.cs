@@ -53,7 +53,7 @@ public sealed partial class MapCanvas : Control
     public MapDocument Document
     {
         get => _remote ?? _preview ?? _document;
-        set { _document = value; if (_preview is not null) _preview = PlayerView.Build(_document); }
+        set { _document = value; if (_preview is not null) _preview = PreviewOf(_document); }
     }
     public ToolMode Mode { get; set; } = ToolMode.Select;
     public AppSettings Settings { get; set; } = AppSettings.Default();
@@ -143,7 +143,7 @@ public sealed partial class MapCanvas : Control
 
     public void Refresh()
     {
-        if (_preview is not null) _preview = PlayerView.Build(_document);
+        if (_preview is not null) _preview = PreviewOf(_document);
         InvalidateVisual();
     }
 
@@ -153,6 +153,9 @@ public sealed partial class MapCanvas : Control
 
     /// nothing can be edited: the preview or a joined session. the measure
     /// tool still works, it only reads
+    // the players' copy for the preview, with what the heroes see under sight fog
+    private MapDocument PreviewOf(MapDocument d) => PlayerView.Build(d, SightFog.Lit(d, Library, Presets, Settings));
+
     public bool ReadOnlyView => _preview is not null || _remote is not null;
     /// shows exactly what players would be sent. editing is off: left clicks
     /// do nothing, panning and zooming still work
@@ -162,7 +165,7 @@ public sealed partial class MapCanvas : Control
         set
         {
             if (value == PlayerPreview) return;
-            _preview = value ? PlayerView.Build(_document) : null;
+            _preview = value ? PreviewOf(_document) : null;
             InvalidateVisual();
         }
     }
@@ -170,6 +173,32 @@ public sealed partial class MapCanvas : Control
     /// the "player view preview" banner along the top (off in the settings
     /// demo, which has its own caption)
     public bool ShowPreviewBanner { get; set; } = true;
+
+    // sight fog, the players' view: revealed cells their heroes do not see
+    // now are veiled dark (remembered, not watched). one shape for them all
+    private static readonly IBrush UnlitVeil = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(150, 0, 0, 0));
+    private void DrawUnlit(DrawingContext ctx, Point topLeft, Point bottomRight)
+    {
+        if (!ReadOnlyView || Document.Lit is not { } lit) return;
+        var g = new StreamGeometry();
+        bool any = false;
+        using (var gc = g.Open())
+        {
+            foreach (var c in Document.Revealed)
+            {
+                if (lit.Contains(c) || c.X + 1 < topLeft.X || c.X > bottomRight.X || c.Y + 1 < topLeft.Y || c.Y > bottomRight.Y) continue;
+                var a = WorldToScreen(c.X, c.Y);
+                var b = WorldToScreen(c.X + 1, c.Y + 1);
+                gc.BeginFigure(a, true);
+                gc.LineTo(new Point(b.X, a.Y));
+                gc.LineTo(b);
+                gc.LineTo(new Point(a.X, b.Y));
+                gc.EndFigure(true);
+                any = true;
+            }
+        }
+        if (any) ctx.DrawGeometry(UnlitVeil, null, g);
+    }
 
     private void DrawPreviewBanner(DrawingContext ctx)
     {
@@ -1428,6 +1457,9 @@ public sealed partial class MapCanvas : Control
         // objects sit on the floor, under walls, doors, labels and pawns
         DrawObjects(ctx, topLeft, bottomRight, fadeNow);
 
+        // sight fog: seen before, out of sight now. over the floor and its
+        // objects, under the walls, so a remembered room keeps its outline
+        DrawUnlit(ctx, topLeft, bottomRight);
         DrawWallShadow(ctx, topLeft, bottomRight);
 
         // Walls, with door symbol where a door exists. Culled to the visible
@@ -2273,7 +2305,7 @@ public sealed partial class MapCanvas : Control
             InvalidateVisual();
             return;
         }
-        if (_preview is not null) { _preview = PlayerView.Build(_document); InvalidateVisual(); return; }
+        if (_preview is not null) { _preview = PreviewOf(_document); InvalidateVisual(); return; }
         ActionCompleted?.Invoke(StepName());
         InvalidateVisual();
     }

@@ -39,6 +39,10 @@ public sealed class MapFileDto
     // multiplayer: cells the DM has revealed to players. older files have
     // none, which loads as nothing revealed
     [JsonPropertyName("revealed")] public List<string> Revealed { get; set; } = new();
+    // sight fog: { "radius": feet }; absent = off
+    [JsonPropertyName("sight_fog")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SightFogDto? Fog { get; set; }
+    // the players' copy: the cells their heroes see now; absent = no sight fog
+    [JsonPropertyName("lit")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? Lit { get; set; }
     // plugins' data, by plugin id (MapDocument.PluginData). absent = none
     [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
     // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
@@ -936,6 +940,8 @@ public static class MapSerializer
             });
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
+        if (doc.Fog is { } fog) dto.Fog = new SightFogDto { Radius = fog.RadiusFeet };
+        if (doc.Lit is { } lit) dto.Lit = lit.Select(Key).ToList();
         if (doc.PluginData.Count > 0)
             dto.Plugins = doc.PluginData.ToDictionary(kv => kv.Key, kv => (System.Text.Json.Nodes.JsonObject)kv.Value.DeepClone());
         if (doc.PictureRegions.Count > 0)
@@ -1002,6 +1008,12 @@ public static class MapSerializer
             }
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
+        if (dto.Fog is { } fog) doc.Fog = new SightFogSettings { RadiusFeet = Math.Clamp(fog.Radius, 0, SightFogSettings.MaxFeet) };
+        if (dto.Lit is { } lit)
+        {
+            doc.Lit = new HashSet<CellKey>();
+            foreach (var s in lit) if (TryParseCell(s, out var c)) doc.Lit.Add(c);
+        }
         foreach (var (id, data) in dto.Plugins ?? new())
             if (data is not null && PluginSupport.PluginManager.ValidId(id)) doc.PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
         foreach (var rd in dto.PictureRegions ?? new())
@@ -1101,4 +1113,9 @@ public static class MapSerializer
         }
         return list;
     }
+}
+
+public sealed class SightFogDto
+{
+    [JsonPropertyName("radius")] public int Radius { get; set; }
 }

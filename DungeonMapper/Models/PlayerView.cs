@@ -32,11 +32,16 @@ public sealed class PlayerPackage
 ///    labels players made go wherever they are (the players placed them)
 public static class PlayerView
 {
-    public static MapDocument Build(MapDocument doc)
+    /// lit: with sight fog on (doc.Fog), the cells the heroes see now
+    /// (SightFog.Lit). they count as revealed, they go as the copy's Lit, and
+    /// pawns go only on them (what is out of sight shows dim and empty)
+    public static MapDocument Build(MapDocument doc, HashSet<CellKey>? lit = null)
     {
         var shown = new HashSet<CellKey>(doc.Revealed.Where(doc.IsFloorCell));
+        var litNow = doc.Fog is not null && doc.Backdrop is null ? new HashSet<CellKey>((lit ?? new()).Where(doc.IsFloorCell)) : null;
+        if (litNow is not null) shown.UnionWith(litNow);
         // the map's key stays: a player's addon names the shown map by it
-        var v = new MapDocument { Key = doc.Key };
+        var v = new MapDocument { Key = doc.Key, Lit = litNow };
         foreach (var c in shown) v.Revealed.Add(c);
         // a picture map: the grid and picture size go, never the picture (its
         // hash included), the reveal shapes or the prepared regions. players
@@ -72,7 +77,7 @@ public static class PlayerView
         foreach (var (c, s) in doc.Stairs)
             if (shown.Contains(c)) v.Stairs[c] = new Stair { Direction = s.Direction, TargetMap = s.TargetMap };
         foreach (var (c, p) in doc.Pawns)
-            if (!p.DmOnly && shown.Contains(c))
+            if (!p.DmOnly && shown.Contains(c) && (litNow is null || litNow.Contains(c)))
                 v.Pawns[c] = new Pawn { Id = p.Id, Cell = c, TemplateId = p.TemplateId, Statuses = p.CloneStatuses(), DmOnly = false };
         CopyPluginData(doc, v);
         foreach (var l in doc.Labels)
@@ -151,9 +156,9 @@ public static class PlayerView
     }
 
     public static PlayerPackage Package(MapDocument doc, PawnLibrary library, ObjectLibrary objects, CampaignPresets presets,
-        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject>? campaign = null)
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject>? campaign = null, HashSet<CellKey>? lit = null)
     {
-        var map = Build(doc);
+        var map = Build(doc, lit);
 
         var lib = new PawnLibrary();
         // the players' own pawns always go, so they can place them, and the

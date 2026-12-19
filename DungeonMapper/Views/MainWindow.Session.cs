@@ -222,7 +222,8 @@ public partial class MainWindow
         var shown = ShownMap();
         var pkg = shown is null
             ? new PlayerPackage()
-            : PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets, _project.PluginData);
+            : PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets, _project.PluginData,
+                SightFog.Lit(shown.Doc, ActiveLibrary, ActivePresets, _settings));
         if (shown?.Doc.Backdrop is { } b && pkg.Map.Backdrop is { } pb)
         {
             // a picture map: the masked tiles. built off the ui thread; while a

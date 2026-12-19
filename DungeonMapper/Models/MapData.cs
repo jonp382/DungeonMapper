@@ -291,6 +291,15 @@ public sealed partial class MapDocument
     // coordinates, independent of the floor (copy, move and erase leave it)
     public HashSet<CellKey> Revealed { get; } = new();
 
+    /// sight fog (Agent.md "Dungeon Crawl Game Design", vision): players see
+    /// what their heroes see, up to the light radius; what was seen is
+    /// revealed (stays, dimmed). null = off: the DM reveals by hand
+    public SightFogSettings? Fog { get; set; }
+
+    /// the players' copy only: the cells their heroes see now (sight fog);
+    /// revealed cells outside it are drawn dim. null = no sight fog
+    public HashSet<CellKey>? Lit { get; set; }
+
     /// plugins' data in this map, by plugin id (agent/plugins.md). the core
     /// never reads inside it: saved, undone and copied whole, kept when the
     /// plugin is missing. sent to players without each section's "dm" key and
@@ -1892,6 +1901,8 @@ public sealed partial class MapDocument
         foreach (var im in other.Images) Images.Add(im.Copy());
         Revealed.Clear();
         foreach (var c in other.Revealed) Revealed.Add(c);
+        Fog = other.Fog?.Clone();
+        Lit = other.Lit is null ? null : new HashSet<CellKey>(other.Lit);
         Key = other.Key;
         PluginData.Clear();
         foreach (var (id, data) in other.PluginData) PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
@@ -2210,4 +2221,12 @@ public sealed partial class MapDocument
         if (!any) return null;
         return (minX, minY, maxX, maxY);
     }
+}
+
+/// a map's sight fog: how far heroes see, in feet (0 = as far as the walls let them)
+public sealed class SightFogSettings
+{
+    public const int MaxFeet = 240;
+    public int RadiusFeet { get; set; } = 30;
+    public SightFogSettings Clone() => new() { RadiusFeet = RadiusFeet };
 }
