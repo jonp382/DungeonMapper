@@ -11,7 +11,7 @@ local VERSION = "DG1"
 local function defaults()
   return {
     seed = 1,
-    rooms = 12, min_side = 2, max_side = 8, gap = 2,
+    rooms = 12, min_side = 2, max_side = 8, gap = 2, spread = 3,
     loops = 15,
     stairs = true, numbers = true,
   }
@@ -30,28 +30,29 @@ local function tidy(s)
   s.min_side = clamp(s.min_side, 2, 20)
   s.max_side = clamp(s.max_side, s.min_side, 20)
   s.gap = clamp(s.gap, 1, 10)
+  s.spread = clamp(s.spread, 0, 20)
   s.loops = clamp(s.loops, 0, 100)
   return s
 end
 
--- "DG1-48213-12-2-8-2-15-1-1": version, seed, rooms, sides, gap, loops, stairs, numbers
+-- "DG1-48213-12-2-8-2-3-15-1-1": version, seed, rooms, sides, gap, spread, loops, stairs, numbers
 local function code_of(s)
-  return table.concat({ VERSION, s.seed, s.rooms, s.min_side, s.max_side, s.gap, s.loops,
+  return table.concat({ VERSION, s.seed, s.rooms, s.min_side, s.max_side, s.gap, s.spread, s.loops,
     s.stairs and 1 or 0, s.numbers and 1 or 0 }, "-")
 end
 
 local function parse_code(text)
   local parts = {}
   for p in string.gmatch((text or ""):gsub("%s", ""), "[^%-]+") do parts[#parts + 1] = p end
-  if parts[1] ~= VERSION or #parts < 9 then return nil, "not a dungeon code (they look like " .. code_of(defaults()) .. ")" end
+  if parts[1] ~= VERSION or #parts < 10 then return nil, "not a dungeon code (they look like " .. code_of(defaults()) .. ")" end
   local n = {}
-  for i = 2, 9 do
+  for i = 2, 10 do
     n[i] = tonumber(parts[i])
     if not n[i] then return nil, "part " .. i .. " of the code is not a number" end
   end
   return tidy {
-    seed = n[2], rooms = n[3], min_side = n[4], max_side = n[5], gap = n[6], loops = n[7],
-    stairs = n[8] == 1, numbers = n[9] == 1,
+    seed = n[2], rooms = n[3], min_side = n[4], max_side = n[5], gap = n[6], spread = n[7], loops = n[8],
+    stairs = n[9] == 1, numbers = n[10] == 1,
   }
 end
 
@@ -109,30 +110,44 @@ local function key(x, y) return x * 65536 + y end
 
 local DIRS = { { 1, 0, "e" }, { -1, 0, "w" }, { 0, 1, "s" }, { 0, -1, "n" } }
 
--- rooms scattered at random, at least gap cells apart (walls included)
+-- rooms grown as a cluster: each new room goes beside one already placed,
+-- gap to gap + spread cells from it, so neighbours are close and corridors
+-- short. a room that finds no place after many tries allows a wider spread
 local function place_rooms(s, r)
   local rooms = {}
-  local span = math.floor(math.sqrt(s.rooms) * (s.max_side + s.gap + 2) * 1.4)
   local function fits(x, y, w, h)
     for _, o in ipairs(rooms) do
       if x - s.gap <= o.x1 and x + w - 1 + s.gap >= o.x0 and y - s.gap <= o.y1 and y + h - 1 + s.gap >= o.y0 then return false end
     end
     return true
   end
-  for i = 1, s.rooms do
+  local function add(x, y, w, h)
+    rooms[#rooms + 1] = { x0 = x, y0 = y, x1 = x + w - 1, y1 = y + h - 1 }
+  end
+  add(0, 0, r.int(s.min_side, s.max_side), r.int(s.min_side, s.max_side))
+  local spread = s.spread
+  while #rooms < s.rooms do
     local placed = false
-    while not placed do
-      for _ = 1, 200 do
-        local w, h = r.int(s.min_side, s.max_side), r.int(s.min_side, s.max_side)
-        local x, y = r.int(0, span - w), r.int(0, span - h)
-        if fits(x, y, w, h) then
-          rooms[i] = { x0 = x, y0 = y, x1 = x + w - 1, y1 = y + h - 1, cx = x + (w - 1) / 2, cy = y + (h - 1) / 2 }
-          placed = true
-          break
-        end
-      end
-      if not placed then span = math.floor(span * 1.2) + 1 end
+    for _ = 1, 300 do
+      local w, h = r.int(s.min_side, s.max_side), r.int(s.min_side, s.max_side)
+      local a = rooms[r.int(1, #rooms)]
+      local d = s.gap + 1 + r.int(0, spread)
+      local side = r.int(1, 4)
+      local x, y
+      if side == 1 then x, y = a.x1 + d, r.int(a.y0 - h + 1, a.y1)
+      elseif side == 2 then x, y = a.x0 - d - w + 1, r.int(a.y0 - h + 1, a.y1)
+      elseif side == 3 then x, y = r.int(a.x0 - w + 1, a.x1), a.y1 + d
+      else x, y = r.int(a.x0 - w + 1, a.x1), a.y0 - d - h + 1 end
+      if fits(x, y, w, h) then add(x, y, w, h); placed = true; break end
     end
+    if not placed then spread = spread + 2 end
+  end
+  -- the top-left corner at 0, 0
+  local mx, my = 1e9, 1e9
+  for _, rm in ipairs(rooms) do mx = math.min(mx, rm.x0); my = math.min(my, rm.y0) end
+  for _, rm in ipairs(rooms) do
+    rm.x0, rm.x1, rm.y0, rm.y1 = rm.x0 - mx, rm.x1 - mx, rm.y0 - my, rm.y1 - my
+    rm.cx, rm.cy = (rm.x0 + rm.x1) / 2, (rm.y0 + rm.y1) / 2
   end
   return rooms
 end
@@ -397,7 +412,11 @@ function redraw()
     { kind = "row",
       { kind = "number", label = "smallest side", value = S.min_side, min = 2, max = 20, on_change = set("min_side") },
       { kind = "number", label = "largest side", value = S.max_side, min = 2, max = 20, on_change = set("max_side") } },
-    { kind = "number", label = "cells between rooms", value = S.gap, min = 1, max = 10, on_change = set("gap") },
+    { kind = "row",
+      { kind = "number", label = "cells between rooms", value = S.gap, min = 1, max = 10, on_change = set("gap"),
+        tip = "the least space between two rooms" },
+      { kind = "number", label = "extra space", value = S.spread, min = 0, max = 20, on_change = set("spread"),
+        tip = "how much farther apart neighbouring rooms may be: low for short corridors, high for long halls" } },
     { kind = "section", title = "corridors" },
     { kind = "number", label = "extra links for loops (%)", value = S.loops, min = 0, max = 100, on_change = set("loops") },
     { kind = "section", title = "extras" },
