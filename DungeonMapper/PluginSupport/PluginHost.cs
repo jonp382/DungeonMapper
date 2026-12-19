@@ -23,6 +23,12 @@ public sealed record PawnBadge(string Text, string Color);
 /// "picture", and whether it is the open one
 public sealed record MapInfo(string Id, string Name, string Kind, bool Open);
 
+/// a door type of the campaign: its name, "#rrggbb" color, see through
+public sealed record DoorTypeInfo(string Name, string Color, bool SeeThrough);
+
+/// an object type of the campaign (the object library): its id and name
+public sealed record ObjectTypeInfo(string Id, string Name);
+
 public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero);
 
 /// a status preset as an addon sees and sets it: color "#rrggbb", ring
@@ -118,6 +124,12 @@ public interface IPluginHost
 
     /// the campaign's pawn types (a player: the ones they were sent)
     IReadOnlyList<PawnTypeInfo> PawnTypes { get; }
+
+    /// the campaign's door types (a player: the ones they were sent)
+    IReadOnlyList<DoorTypeInfo> DoorTypes => [];
+
+    /// the campaign's object types (a player: the ones they were sent)
+    IReadOnlyList<ObjectTypeInfo> ObjectTypes => [];
 
     /// adds a pawn type to the campaign as one undo step (a hired follower):
     /// its id, or null for a player

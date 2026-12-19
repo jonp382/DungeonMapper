@@ -174,6 +174,12 @@ public partial class MainWindow
             return true;
         }
 
+        public IReadOnlyList<DoorTypeInfo> DoorTypes =>
+            w.PanelPresets.DoorTypes.Select(t => new DoorTypeInfo(t.Name, $"#{t.R:x2}{t.G:x2}{t.B:x2}", t.SeeThrough)).ToList();
+
+        public IReadOnlyList<ObjectTypeInfo> ObjectTypes =>
+            (w.Joined ? w.Canvas.ObjectTypes : w.ActiveObjects).Types.Select(t => new ObjectTypeInfo(t.Id, t.Name)).ToList();
+
         public IReadOnlyList<PawnTypeInfo> PawnTypes =>
             w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero)).ToList();
 

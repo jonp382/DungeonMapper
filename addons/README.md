@@ -23,7 +23,8 @@ an edited addon, switch it off and on again; no restart is needed.
   1.3 added reading the map: `dm.map.read`, `kind`, `bounds`, `is_floor`,
   `wall_at`, `door_at`, `room_at` and `rooms` (see "Reading the map"), and
   building on it with `dm.map.build` ("Building on the map"), and the
-  campaign's other maps with `dm.maps` ("Other maps"): say `"api": "1.3"`.
+  campaign's other maps with `dm.maps` ("Other maps"), `dm.campaign.door_types`
+  and `object_types`, and `slow = true` on clicks (see "UI"): say `"api": "1.3"`.
 - `main`: the Lua file that runs when the addon starts.
 - `requires` (optional): ids of addons it can not run without, like
   `"requires": ["pf2e"]`. They start first; switching one on in settings
@@ -73,6 +74,8 @@ local dm = ...
 | `dm.campaign.add_pawn_type{ name, side, hero }` | adds a pawn type (side: Player, Ally, Enemy or Neutral) as one undo step: its id, or nil and why (players can not) |
 | `dm.campaign.statuses()` | the campaign's status presets: a list of `{ name, color, thickness, turns, numbered, drops }` (turns -1 = permanent; drops: the number goes down one each turn) |
 | `dm.campaign.set_statuses(list, step)` | adds statuses, or replaces the ones with the same name (capitals aside; the old name stays, pawns refer to it), as one undo step named `step`: how many, or nil and why (players can not). each `{ name, color = "#rrggbb", thickness = 3, turns = -1, numbered, drops }` |
+| `dm.campaign.door_types()` | the campaign's door types: `{ name, color, see_through }` (the names `b.door` takes) |
+| `dm.campaign.object_types()` | the campaign's object types: `{ id, name }` (the ids `b.object` takes) |
 | `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero }` (players: the ones they were sent) |
 | `dm.json.decode(text)` | json text to Lua tables (lists start at 1; a json null leaves a hole). Not json: `nil, why` |
 | `dm.json.encode(value)` | a table to json text |
@@ -281,6 +284,11 @@ most 16 KB. The `ui-demo` wave button shows the whole loop.
 
 The app draws everything in its own style. You describe what you want, and
 you redraw by calling `set` again.
+
+Anything clickable (a bar button, a button, a list row, a grid cell) may say
+`slow = true` (API 1.3): its click may run for 30 s instead of 5 s before it
+is stopped, for heavy work like generating a dungeon. The app does not respond
+while it runs, so keep it to clicks the user asked for.
 
 ```lua
 local b = dm.bar.button { id = "x", label = "turns", tip = "...", active = false, on_click = fn }

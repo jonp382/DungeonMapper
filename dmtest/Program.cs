@@ -10987,11 +10987,38 @@ try { Directory.Delete(imgDir, true); } catch { }
             string? notFloor = null;
             try { ob.RoomOn(pair.Key, 9, 9); } catch (DungeonMapper.PluginSupport.BuildError e) { notFloor = e.Message; }
             Check(notFloor is not null && notFloor.Contains("not floor"), $"plugins: b.stamp's room on a cell with no floor is refused ({notFloor})");
+
+            // phase 4: door and object types; slow = true clicks get the longer limit
+            Plugin("types", Manifest("types"), "local dm = ...\ndm.on('map_changed', function() local d = dm.campaign.door_types() local o = dm.campaign.object_types() dm.status(#d .. ' ' .. d[2].name .. ' ' .. d[2].color .. ' ' .. tostring(d[2].see_through) .. ' ' .. o[1].id .. ' ' .. o[1].name) end)");
+            Plugin("slowclick", Manifest("slowclick"), """
+                local dm = ...
+                local function forever() local n = 0 while true do n = n + 1 end end
+                dm.bar.button { id = "slow", label = "slow", slow = true, on_click = forever }
+                dm.bar.button { id = "quick", label = "quick", on_click = forever }
+                """);
+            m.Discover();
+            var th = mh("types");
+            Check(m.Guard(m.Plugins.First(p => p.Id == "types"), th.Raise) && Said("types") == "2 secret #f5dc8c true statue Statue",
+                $"plugins: dm.campaign.door_types and object_types list them ({Said("types")})");
+            int oldSlow = DungeonMapper.PluginSupport.LuaAddon.SlowLimitMs;
+            DungeonMapper.PluginSupport.LuaAddon.SlowLimitMs = 1200;
+            var sh = mh("slowclick");
+            var sw1 = System.Diagnostics.Stopwatch.StartNew();
+            bool quickOk = m.Guard(m.Plugins.First(p => p.Id == "slowclick"), sh.Bar["quick"].OnClick);
+            long quickMs = sw1.ElapsedMilliseconds;
+            m.Enable(m.Plugins.First(p => p.Id == "slowclick"));
+            sh = hosts["slowclick"];
+            sw1.Restart();
+            bool slowOk = m.Guard(m.Plugins.First(p => p.Id == "slowclick"), sh.Bar["slow"].OnClick);
+            long slowMs = sw1.ElapsedMilliseconds;
+            DungeonMapper.PluginSupport.LuaAddon.SlowLimitMs = oldSlow;
+            Check(!quickOk && !slowOk && quickMs < 1000 && slowMs >= 1100 && m.Plugins.First(p => p.Id == "slowclick").Error!.Contains("1.2 s"),
+                $"plugins: a click marked slow = true may run longer before it is stopped ({quickMs} ms vs {slowMs} ms; {m.Plugins.First(p => p.Id == "slowclick").Error})");
         }
 
         DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
         DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
-        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild", "mapsapi" }) Directory.Delete(Path.Combine(root, f), true);
+        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild", "mapsapi", "types", "slowclick" }) Directory.Delete(Path.Combine(root, f), true);
         File.WriteAllText(Path.Combine(root, "good", "sample.lua"), sampleLua);
 
         // the app: started at startup, settings > plugins, switched off and remembered
@@ -11114,6 +11141,7 @@ try { Directory.Delete(imgDir, true); } catch { }
         var host = (DungeonMapper.PluginSupport.IPluginHost)hosts[0]!;
         Check(host.IsDm && host.MapName == proj.ActiveName, "plugin host: the DM's app, the open map's name");
         Check(ReferenceEquals(host.Map, wdoc), "plugin host: dm.map.read reads the DM's open map");
+        Check(host.DoorTypes.Any(d => d.Name == "standard" && d.Color.StartsWith('#')) && host.DoorTypes.Any(d => d.SeeThrough), $"plugin host: the campaign's door types ({string.Join(", ", host.DoorTypes.Select(d => d.Name))})");
         // dm.maps in the window: create (not opened, one undo step), build on it, open it
         int mapsBefore = proj.Maps.Count, openCells = wdoc.Cells.Count;
         var made = host.CreateMap("crypt");
@@ -14948,7 +14976,9 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public IReadOnlyList<DungeonMapper.PluginSupport.PawnInfo> Pawns => PawnList;
     public MapDocument? Map { get; set; }
     public bool Joined;
-    public List<string> DoorTypes = ["standard", "secret"];
+    public List<string> DoorNames = ["standard", "secret"];
+    public IReadOnlyList<DungeonMapper.PluginSupport.DoorTypeInfo> DoorTypes => DoorNames.Select(n => new DungeonMapper.PluginSupport.DoorTypeInfo(n, "#f5dc8c", n == "secret")).ToList();
+    public IReadOnlyList<DungeonMapper.PluginSupport.ObjectTypeInfo> ObjectTypes => [new("statue", "Statue")];
     // more maps (dm.maps): Map is the open one when it is in the list
     public List<(string name, MapDocument doc)> MapList = new();
     public IReadOnlyList<DungeonMapper.PluginSupport.MapInfo> Maps => MapList.Count == 0 && Map is { } only
@@ -14959,7 +14989,7 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     {
         if (Joined || MapByKey(key) is not { } d) return false;
         var before = MapSerializer.ToCompactJson(d);
-        try { build(new DungeonMapper.PluginSupport.MapBuilder(d, DoorTypes, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(d, DoorNames, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
         catch { d.ApplyFrom(MapSerializer.FromJson(before)); throw; }
         Steps.Add(stepName);
         return true;
@@ -14982,7 +15012,7 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     {
         if (Joined || Map is null) return false;
         var before = MapSerializer.ToCompactJson(Map);
-        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorTypes, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorNames, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
         catch { Map.ApplyFrom(MapSerializer.FromJson(before)); throw; }
         Steps.Add(stepName);
         return true;

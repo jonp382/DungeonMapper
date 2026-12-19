@@ -42,6 +42,8 @@ public sealed partial class LuaAddon
     public static int CallLimitMs = 5000;
     /// how long its main file may run when it starts
     public static int StartLimitMs = 5000;
+    /// how long a click marked slow = true may run (a dungeon generator)
+    public static int SlowLimitMs = 30000;
     /// how deep saved data may nest (and where a table that holds itself stops)
     private const int MaxDepth = 64;
 
@@ -160,13 +162,18 @@ public sealed partial class LuaAddon
     }
 
     /// calls an addon function (a handler, a click) with the time limit
-    public LuaValue[] Call(LuaFunction fn, params LuaValue[] args)
+    public LuaValue[] Call(LuaFunction fn, params LuaValue[] args) => CallWithin(CallLimitMs, fn, args);
+
+    private LuaValue[] CallWithin(int limitMs, LuaFunction fn, params LuaValue[] args)
     {
         if (_stopped) return [];
         LuaValue[] result = [];
-        Run(CallLimitMs, ct => result = _state.CallAsync(fn, args, ct).GetAwaiter().GetResult());
+        Run(limitMs, ct => result = _state.CallAsync(fn, args, ct).GetAwaiter().GetResult());
         return result;
     }
+
+    // a click: slow = true on its piece gives it SlowLimitMs instead of CallLimitMs
+    private Action ClickCall(LuaFunction f, bool slow) => slow ? () => CallWithin(SlowLimitMs, f) : () => Call(f);
 
     private static void Run(int limitMs, Action<CancellationToken> call)
     {
@@ -377,6 +384,30 @@ public sealed partial class LuaAddon
             }
             return ctx.Return(list);
         });
+        camp["door_types"] = Fn("door_types", ctx =>
+        {
+            var list = new LuaTable();
+            int i = 1;
+            foreach (var t in _host.DoorTypes)
+            {
+                var e = new LuaTable();
+                e["name"] = t.Name; e["color"] = t.Color; e["see_through"] = t.SeeThrough;
+                list[i++] = e;
+            }
+            return ctx.Return(list);
+        });
+        camp["object_types"] = Fn("object_types", ctx =>
+        {
+            var list = new LuaTable();
+            int i = 1;
+            foreach (var t in _host.ObjectTypes)
+            {
+                var e = new LuaTable();
+                e["id"] = t.Id; e["name"] = t.Name;
+                list[i++] = e;
+            }
+            return ctx.Return(list);
+        });
         // a new pawn type (the DM's): { name, side = "Player" | "Ally" | "Enemy" | "Neutral", hero }
         camp["add_pawn_type"] = Fn("add_pawn_type", ctx =>
         {
@@ -540,7 +571,8 @@ public sealed partial class LuaAddon
             string? tip = OptText(spec, "tip");
             bool active = OptBool(spec, "active");
             var click = OptFunc(spec, "on_click") ?? throw new DataError("a bar button needs on_click");
-            void Push() => _host.SetBarButton(key, new BarButtonSpec(label, tip, active, () => Call(click)));
+            bool slow = OptBool(spec, "slow");
+            void Push() => _host.SetBarButton(key, new BarButtonSpec(label, tip, active, ClickCall(click, slow)));
             Push();
             var h = new LuaTable();
             h["set"] = Fn("set", c =>
@@ -549,6 +581,7 @@ public sealed partial class LuaAddon
                 label = OptText(ch, "label") ?? label;
                 tip = OptText(ch, "tip") ?? tip;
                 if (ch["active"].Type != LuaValueType.Nil) active = OptBool(ch, "active");
+                if (ch["slow"].Type != LuaValueType.Nil) slow = OptBool(ch, "slow");
                 click = OptFunc(ch, "on_click") ?? click;
                 Push();
                 return 0;
@@ -770,7 +803,7 @@ public sealed partial class LuaAddon
         _ => LuaValue.Nil,
     };
 
-    private Action? Click(LuaTable t, string field) => OptFunc(t, field) is { } f ? () => Call(f) : null;
+    private Action? Click(LuaTable t, string field) => OptFunc(t, field) is { } f ? ClickCall(f, OptBool(t, "slow")) : null;
     private Action<object>? Change(LuaTable t) => OptFunc(t, "on_change") is { } f ? v => Call(f, FromNet(v)) : null;
 
     /// a list of UI pieces (a panel's content, a row, a pawn menu section)
