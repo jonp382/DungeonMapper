@@ -89,6 +89,7 @@ public sealed partial class LuaAddon
             addon._state.CallAsync(chunk, [addon.BuildApi()], ct).GetAwaiter().GetResult();
         });
         host.MapChanged += addon.OnMapChanged;
+        host.PawnMoved += addon.OnPawnMoved;
         host.SettingChanged += addon.OnSettingChanged;
         host.PlayerActionHandler = addon.OnPlayerAction;
         return addon;
@@ -106,6 +107,12 @@ public sealed partial class LuaAddon
     }
 
     private void OnMapChanged() => Fire("map_changed");
+    private void OnPawnMoved(PawnInfo p, int fromX, int fromY)
+    {
+        var from = new LuaTable(); from["x"] = fromX; from["y"] = fromY;
+        var to = new LuaTable(); to["x"] = p.X; to["y"] = p.Y;
+        Fire("pawn_moved", PawnToLua(p), from, to);
+    }
     private void OnSettingChanged(string key, JsonNode? value) => Fire("setting_changed", key, ToLua(value));
 
     /// a player's action reached the DM: each player_action handler runs; one
@@ -230,7 +237,7 @@ public sealed partial class LuaAddon
     /// the most text an addon reads from a file or decodes as json
     public const int MaxTextFile = 2 * 1024 * 1024;
 
-    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed", "pawn_opened"];
+    private static readonly string[] Events = ["map_changed", "stop", "setting_changed", "player_action", "addons_changed", "pawn_opened", "pawn_moved"];
 
     private LuaTable BuildApi()
     {

@@ -200,12 +200,45 @@ public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes,
     {
         Coord(x, y);
         var t = pawnTypes.FirstOrDefault(p => p.Id == template) ?? Fail<PawnTypeInfo>($"no pawn type with the id \"{template}\"");
-        if (t.Hero) Fail($"{t.Name} is a hero: addons can not place heroes yet");
         var cell = new CellKey(x, y);
+        if (t.Hero)
+        {
+            // a hero is one of a kind: placing it moves it, from this map or
+            // another (the host takes it off the others in the same step)
+            var here = doc.Pawns.Values.FirstOrDefault(p => p.TemplateId == template);
+            if (doc.Pawns.TryGetValue(cell, out var on) && on != here) Fail($"a pawn already stands on {x},{y}");
+            HeroesPlaced.Add(template);
+            if (here is not null)
+            {
+                doc.Pawns.Remove(here.Cell);
+                var moved = here.MovedTo(cell);
+                if (hidden is { } hh) moved.DmOnly = hh;
+                doc.Pawns[cell] = moved;
+                return moved.Id;
+            }
+        }
         if (doc.Pawns.ContainsKey(cell)) Fail($"a pawn already stands on {x},{y}");
-        var p = new Pawn { Cell = cell, TemplateId = template, DmOnly = hidden ?? true };
+        var p = new Pawn { Cell = cell, TemplateId = template, DmOnly = hidden ?? !t.Hero };
         doc.PlacePawn(p);
         return p.Id;
+    }
+
+    /// heroes placed in this build: the host takes their copies off every other map
+    public HashSet<string> HeroesPlaced { get; } = new();
+
+    /// moves the pawn with that id on this map to (x, y), everything else about
+    /// it kept. false when there is no such pawn here
+    public bool MovePawn(string id, int x, int y)
+    {
+        Coord(x, y);
+        var p = doc.Pawns.Values.FirstOrDefault(q => q.Id == id);
+        if (p is null) return false;
+        var to = new CellKey(x, y);
+        if (p.Cell == to) return true;
+        if (doc.Pawns.ContainsKey(to)) Fail($"a pawn already stands on {x},{y}");
+        doc.Pawns.Remove(p.Cell);
+        doc.Pawns[to] = p.MovedTo(to);
+        return true;
     }
 
     /// removes the label, object, image or pawn with that id

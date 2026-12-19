@@ -75,6 +75,9 @@ public interface IPluginHost
     /// the open map to read (dm.map.read and its helpers), never changed
     /// through this: a player gets the players' copy the DM sent. null when none
     MapDocument? Map => null;
+    /// the campaign's see-through door types and the sight door padding (cells)
+    Func<string, bool>? SeeThrough => null;
+    double DoorPad => 0;
 
     /// the campaign's maps in list order (a player: only the map they are shown)
     IReadOnlyList<MapInfo> Maps => Map is { } m ? [new MapInfo(m.Key, MapName, m.Backdrop is null ? "drawn" : "picture", true)] : [];
@@ -154,6 +157,9 @@ public interface IPluginHost
     /// the open map changed (switched, loaded, edited, undone, a new copy from
     /// the DM). can come more often than the map really changes
     event Action? MapChanged;
+    /// a pawn on the open map stands somewhere else than before (any move:
+    /// a drag, a player, an addon, an undo): the pawn and where it came from
+    event Action<PawnInfo, int, int>? PawnMoved { add { } remove { } }
 
     /// centers the map on a pawn (by id); false when it is not on the open map
     bool FindPawn(string pawnId);

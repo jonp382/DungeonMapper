@@ -34,6 +34,9 @@ public partial class MainWindow
     // the hosts of the plugins that are on, told when the map changes
     private readonly List<WindowHost> _pluginHosts = new();
     private bool _pluginMapChangePosted, _pluginAddonsPosted;
+    // where each pawn of the open map stood at the last map change (pawn_moved)
+    private MapDocument? _pawnSpotsDoc;
+    private Dictionary<string, CellKey> _pawnSpots = new();
     // the map the DM sent last (joined), for MapName
     private string _remoteMapName = "map";
     // the addons' campaign data the DM sent last (joined): the Player characters only
@@ -47,6 +50,8 @@ public partial class MainWindow
         public bool IsDm => !w.Joined;
         public string MapName => w.Joined ? w._remoteMapName : w._project.ActiveName;
         public MapDocument? Map => w.PanelDoc;
+        public Func<string, bool>? SeeThrough => n => w.ActivePresets.FindDoorType(n).SeeThrough;
+        public double DoorPad => Math.Clamp(w._settings.SightDoorPadding, 0, AppSettings.MaxSightDoorPadding) / 60.0;
 
         public IReadOnlyList<PawnInfo> Pawns => PawnsOn(w.PanelDoc);
 
@@ -141,6 +146,11 @@ public partial class MainWindow
                 w.Canvas.Refresh();
                 throw;
             }
+            // heroes placed here come off every other map, in this step
+            // (it keeps its statuses: the same hero walked through)
+            foreach (var tid in b.HeroesPlaced)
+                if (w.TakeHeroFromMapsExcept(doc, tid) is { } was && doc.Pawns.Values.FirstOrDefault(q => q.TemplateId == tid) is { } now)
+                    now.Statuses = was.Statuses.Select(x => x.Clone()).ToList();
             w.CommitStep(string.IsNullOrWhiteSpace(stepName) ? $"{p.Name} build" : stepName, doc);
             w.Canvas.Refresh();
             w.PawnViewsChanged();
@@ -238,6 +248,8 @@ public partial class MainWindow
 
         public event Action? MapChanged;
         public void RaiseMapChanged() => MapChanged?.Invoke();
+        public event Action<PawnInfo, int, int>? PawnMoved;
+        public void RaisePawnMoved(PawnInfo pawn, int fx, int fy) => PawnMoved?.Invoke(pawn, fx, fy);
 
         public string PlayerName => w._client is not null ? w._playerName.Trim() : "";
 
@@ -352,7 +364,24 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             _pluginMapChangePosted = false;
-            foreach (var h in _pluginHosts.ToList()) _pluginManager?.Guard(h.Entry, h.RaiseMapChanged);
+            // pawns that stand elsewhere than at the last change (same map)
+            var doc = PanelDoc;
+            var now = doc.Pawns.Values.ToDictionary(q => q.Id, q => q.Cell);
+            var moved = ReferenceEquals(_pawnSpotsDoc, doc)
+                ? now.Where(kv => _pawnSpots.TryGetValue(kv.Key, out var was) && was != kv.Value).Select(kv => (kv.Key, _pawnSpots[kv.Key])).ToList()
+                : new List<(string, CellKey)>();
+            _pawnSpotsDoc = doc;
+            _pawnSpots = now;
+            foreach (var h in _pluginHosts.ToList())
+            {
+                if (moved.Count > 0)
+                {
+                    var infos = h.PawnsOn(doc).ToDictionary(i => i.Id);
+                    foreach (var (id, from) in moved)
+                        if (infos.TryGetValue(id, out var info)) _pluginManager?.Guard(h.Entry, () => h.RaisePawnMoved(info, from.X, from.Y));
+                }
+                _pluginManager?.Guard(h.Entry, h.RaiseMapChanged);
+            }
             QueueAddonPawnSections(); // the pawn menu's addon part follows the map
         });
     }

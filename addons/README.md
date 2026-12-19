@@ -60,7 +60,7 @@ local dm = ...
 | `dm.toast{ text, color, hide_after }` | a one line notice stacked over the map with an ✕ (where settings > plugins > toast position says, top left by default; newest nearest the edge, at most 8). `color` is `#rrggbb` (its border); `hide_after` is seconds, left out it stays until closed. Give your addon a setting for hiding, if it wants one |
 | `dm.is_dm()` | false while joined as a player |
 | `dm.today()` | the date on this computer, like `"2026-12-12"` |
-| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `stop()` |
+| `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `pawn_moved(pawn, from, to)` (a pawn on the open map stands somewhere new: a drag, a player, an addon, an undo; `from` and `to` are `{ x, y }`), `stop()` |
 | `dm.provide{name = fn, ...}` | functions other addons may call (names like `max_hp`) |
 | `dm.addon(id)` | another addon's provided functions, or nil when it is off. Only addons named in `requires` or `optional` |
 | `dm.player_name()` | this player's name while joined, else "" |
@@ -97,6 +97,9 @@ local dm = ...
 | `dm.map.door_at(x, y, side)` | the door on that edge, `{ x, y, side, type, state, hidden }`, or nil |
 | `dm.map.room_at(x, y)` | the cells `{ x, y }` of the room around a floor cell, up to walls and doors; `{}` off the floor |
 | `dm.map.rooms()` | every room: `{ cells, x0, y0, x1, y1 }` |
+| `dm.map.route(from, to, opts)` | the shortest walk between two cells (each `x, y` or `{ x, y }`), like the route tool: `{ feet, cells, closed_doors, locked_doors, pawns }`, nil when there is no way. Doors and pawns are counted, not walls. `opts`: `pawns = false` ignores pawns, `diagonals = "5-10"` for alternating diagonals (default `"5"`) |
+| `dm.map.sees(from, to)` | whether a straight line between the two cells' centers is clear of walls and closed doors (see-through door types let it pass) |
+| `dm.map.seen_from(x, y, feet)` | the floor cells seen from a cell out to `feet` (0 or none: as far as walls allow), like sight fog |
 | `dm.map.badge({ [pawn id] = { text, color } })` | a short text (24 characters at most) in a dark pill on the middle of those pawns, in its color, on this app only; `{}` clears them |
 | `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()`. The app's own keys come first (F9 is its frame rate counter) |
 | `dm.statuses.timed(on)` | says this addon counts status turns down. Statuses show turns left and timers only while some addon says so |
@@ -168,7 +171,8 @@ Players can not build: for them it does nothing and returns false.
 | `b.remove_stair(x, y)` | false when there was none |
 | `b.label{ x, y, w, h, text, align, size, color, hidden, players_edit }` | a label; returns its id |
 | `b.object{ type, x, y, w, h, name, hidden }` | an object; type is an object type's id. Returns its id |
-| `b.pawn{ type, x, y, hidden }` | a pawn of that pawn type (an id from `dm.campaign.pawn_types`) on an empty cell; returns its id. Heroes are refused for now |
+| `b.pawn{ type, x, y, hidden }` | a pawn of that pawn type (an id from `dm.campaign.pawn_types`) on an empty cell; returns its id. A hero is one of a kind: placing it again moves it, and placing one that stands on another map moves it here (statuses kept). Heroes are shown to players unless `hidden` |
+| `b.move_pawn(id, x, y)` | moves the pawn with that id to an empty cell, everything else kept; false when there is no such pawn on this map |
 | `b.remove(id)` | takes away the label, object, image or pawn with that id; false when none has it |
 | `b.data()`, `b.set_data(t)` | this addon's data on the map being built (like `dm.map.data`), read and replaced in the same undo step: what made the map, so a later click can redo it. An empty table removes it |
 | `b.stamp{ from, area, x, y, rotate, mirror }` | copy and paste: copies `area` `{ x0, y0, x1, y1 }` of the map with id `from` (this one too) and pastes it with its top-left on `x, y`. Instead of `area`, `room = { x, y }` copies only the room around that cell, and `cells = { {x, y}, ... }` only those cells: what stands on them and the walls and doors on their edges, nothing of the rooms around them (their bounding box's top-left goes on `x, y`). Floor, walls, doors, stairs, labels, objects, images and pawns come along, hidden ones stay hidden. `mirror = "x"` flips left and right, `"y"` top and bottom, then `rotate` turns it clockwise by 90, 180 or 270. Text and pictures are moved, not mirrored. An area holding a hero is refused |

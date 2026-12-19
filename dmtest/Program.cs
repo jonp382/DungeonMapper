@@ -10961,7 +10961,22 @@ try { Directory.Delete(imgDir, true); } catch { }
                 end)
                 """);
             Plugin("errbuild", Manifest("errbuild"), "local dm = ...\ndm.on('map_changed', function() local ok, e = pcall(dm.map.build, 'x', function(b) b.room(30, 30, 31, 31) error('stop') end) dm.status(tostring(ok)) end)");
-            Plugin("herobuild", Manifest("herobuild"), "local dm = ...\ndm.on('map_changed', function() local ok, e = pcall(dm.map.build, 'x', function(b) b.pawn{ type = 'hero', x = 1, y = 1 } end) dm.status(tostring(ok) .. ' ' .. e) end)");
+            Plugin("herobuild", Manifest("herobuild"), """
+                local dm = ...
+                dm.on("map_changed", function()
+                  local said = {}
+                  dm.map.build("heroes and moves", function(b)
+                    local a = b.pawn{ type = "hero", x = 1, y = 1 }
+                    local c = b.pawn{ type = "hero", x = 0, y = 1 }
+                    said[#said + 1] = tostring(a == c)
+                    local gob
+                    for _, p in ipairs(dm.map.read{ kinds = { "pawns" } }.pawns) do if p.template == "gob" then gob = p.id end end
+                    said[#said + 1] = tostring(b.move_pawn(gob, 3, 1))
+                    said[#said + 1] = tostring(b.move_pawn("nope", 1, 1))
+                  end)
+                  dm.status(table.concat(said, " "))
+                end)
+                """);
             Plugin("erasebuild", Manifest("erasebuild"), "local dm = ...\ndm.on('map_changed', function() dm.map.build('erase', function(b) b.erase(6, 0, 8, 2, { kinds = { 'walls' } }) b.line(10, 0, 12, 2) end) end)");
             Plugin("playerbuild", Manifest("playerbuild"), "local dm = ...\ndm.on('map_changed', function() dm.status(tostring(dm.map.build('x', function(b) b.room(0, 0, 1, 1) end))) end)");
             m.Discover();
@@ -10993,8 +11008,46 @@ try { Directory.Delete(imgDir, true); } catch { }
             var hb = mh("herobuild");
             hb.Map = bmap;
             hb.PawnTypes = bh.PawnTypes;
-            Check(m.Guard(m.Plugins.First(p => p.Id == "herobuild"), hb.Raise) && Said("herobuild").StartsWith("false ") && Said("herobuild").Contains("hero"),
-                $"plugins: b.pawn refuses heroes for now ({Said("herobuild")})");
+            hb.PawnList = [new DungeonMapper.PluginSupport.PawnInfo(bmap.Pawns[new CellKey(2, 1)].Id, 2, 1, "gob", "Goblin", "Enemy", false, false, [])];
+            Check(m.Guard(m.Plugins.First(p => p.Id == "herobuild"), hb.Raise) && Said("herobuild") == "true true false"
+                  && bmap.Pawns.Values.Count(p => p.TemplateId == "hero") == 1 && bmap.Pawns[new CellKey(0, 1)] is { TemplateId: "hero", DmOnly: false }
+                  && bmap.Pawns[new CellKey(3, 1)] is { TemplateId: "gob" } && !bmap.Pawns.ContainsKey(new CellKey(2, 1)),
+                $"plugins: b.pawn places a hero once (again moves it, shown to players); b.move_pawn moves by id, false for none ({Said("herobuild")} {m.Plugins.First(p => p.Id == "herobuild").Error})");
+            // route and sight reads, and pawn_moved
+            {
+                var sm = new MapDocument();
+                sm.AddRoom(0, 0, 3, 3);
+                sm.AddRoom(5, 0, 8, 3);
+                sm.AddRoom(4, 1, 4, 1); // a 1-cell gap joining them
+                sm.SetWall(EdgeKey.Normalize(new CellKey(4, 1), Side.West), false);
+                sm.TryPlaceDoor(EdgeKey.Normalize(new CellKey(4, 1), Side.East), out _);
+                sm.Doors.Values.First().State = DoorState.Closed;
+                sm.PlacePawn(new Pawn { Cell = new CellKey(4, 1), TemplateId = "gob" });
+                Plugin("seer", Manifest("seer"), """
+                    local dm = ...
+                    dm.on("map_changed", function()
+                      local r = dm.map.route(0, 1, 7, 1)
+                      local r2 = dm.map.route({ x = 0, y = 1 }, { x = 7, y = 1 }, { pawns = false, diagonals = "5-10" })
+                      local none = dm.map.route(0, 1, 20, 20)
+                      dm.status(table.concat({ r.feet, #r.cells, r.closed_doors, r.pawns, r2.pawns, tostring(none),
+                        tostring(dm.map.sees(0, 0, 3, 3)), tostring(dm.map.sees(1, 1, 6, 1)),
+                        #dm.map.seen_from(1, 1), #dm.map.seen_from(1, 1, 5) }, " "))
+                    end)
+                    dm.on("pawn_moved", function(p, from, to) dm.status(p.name .. " " .. from.x .. "," .. from.y .. " to " .. to.x .. "," .. to.y) end)
+                    """);
+                Plugin("badroute", Manifest("badroute"), "local dm = ...\ndm.on('map_changed', function() dm.map.route(0, 0, 1, 1, { diagonals = 'fast' }) end)");
+                m.Discover();
+                var se = mh("seer");
+                se.Map = sm;
+                Check(m.Guard(m.Plugins.First(p => p.Id == "seer"), se.Raise) && Said("seer") == "35 8 1 1 0 nil true false 17 9",
+                    $"plugins: dm.map.route gives feet, cells, doors and pawns in the way (options for pawns and 5-10 diagonals; nil with no way); dm.map.sees and dm.map.seen_from look past nothing closed ({Said("seer")} {m.Plugins.First(p => p.Id == "seer").Error})");
+                var br = mh("badroute");
+                br.Map = sm;
+                Check(!m.Guard(m.Plugins.First(p => p.Id == "badroute"), br.Raise) && m.Plugins.First(p => p.Id == "badroute").Error!.Contains("diagonals"),
+                    "plugins: dm.map.route names a bad option");
+                se.RaiseMoved(new DungeonMapper.PluginSupport.PawnInfo("x", 3, 2, "gob", "Goblin", "Enemy", false, false, []), 2, 1);
+                Check(Said("seer") == "Goblin 2,1 to 3,2", $"plugins: pawn_moved gives the pawn, where from and where to ({Said("seer")})");
+            }
             var xb = mh("erasebuild");
             xb.Map = bmap;
             Check(m.Guard(m.Plugins.First(p => p.Id == "erasebuild"), xb.Raise) && bmap.Cells.Contains(new CellKey(7, 1)) && !bmap.HasWall(EdgeKey.Normalize(new CellKey(6, 1), Side.West))
@@ -11268,6 +11321,29 @@ try { Directory.Delete(imgDir, true); } catch { }
             "plugin host: dm.maps.build changes that map, not the open one, as an undo step");
         Check(host.OpenMap(made!) && proj.ActiveName == "crypt" && ReferenceEquals(host.Map, proj.Maps[^1].Doc) && host.OpenMap(wdoc.Key) && ReferenceEquals(host.Map, wdoc),
             "plugin host: dm.maps.open switches the open map");
+        // a hero an addon places comes off its other map, statuses kept, in one undo step
+        wlib.Pawns.Add(new PawnTemplate { Id = "wren", Name = "Wren", Affiliation = "Player", Hero = true });
+        wdoc.Pawns[K(9, 9)] = new Pawn { Cell = K(9, 9), TemplateId = "wren", DmOnly = false, Statuses = S("blessed") };
+        t.GetMethods(flags).First(mm => mm.Name == "CommitStep" && mm.GetParameters().Length == 2).Invoke(w, new object?[] { "place Wren", wdoc });
+        var crypt = proj.Maps[^1].Doc;
+        Check(host.BuildOn(made!, "through the portal", b => b.Pawn("wren", 1, 1, null)) && !wdoc.Pawns.ContainsKey(K(9, 9))
+              && crypt.Pawns[K(1, 1)] is { TemplateId: "wren", DmOnly: false } wp && wp.Statuses.Single().Name == "blessed",
+            "plugin host: a hero placed by an addon leaves its other map and keeps its statuses");
+        t.GetMethod("DoUndo", flags)!.Invoke(w, null);
+        Pump();
+        Check(wdoc.Pawns.ContainsKey(K(9, 9)) && !crypt.Pawns.Values.Any(p => p.TemplateId == "wren"), "plugin host: undo puts the hero back where it was");
+        t.GetMethod("DoUndo", flags)!.Invoke(w, null);
+        Pump();
+        // pawn_moved: the window tells of pawns that stand elsewhere since the last change
+        var movedSeen = new List<string>();
+        host.PawnMoved += (p, fx, fy) => movedSeen.Add($"{p.Name} {fx},{fy}>{p.X},{p.Y}");
+        t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+        var gp = wdoc.Pawns[K(3, 3)];
+        wdoc.Pawns.Remove(K(3, 3)); wdoc.Pawns[K(4, 3)] = gp.MovedTo(K(4, 3));
+        t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+        wdoc.Pawns.Remove(K(4, 3)); wdoc.Pawns[K(3, 3)] = gp;
+        t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+        Check(movedSeen.SequenceEqual(new[] { "Goblin 3,3>4,3", "Goblin 4,3>3,3" }), $"plugin host: pawn_moved for each pawn that moved, once ({string.Join(" | ", movedSeen)})");
         proj.Maps.RemoveAt(proj.Maps.Count - 1);
         var pi = host.Pawns.Single();
         Check(pi is { Name: "Goblin", Affiliation: "Enemy", X: 3, Y: 3, Hidden: true } && pi.Id == wdoc.Pawns[K(3, 3)].Id && pi.Statuses.SequenceEqual(new[] { "prone" }),
@@ -15440,6 +15516,8 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     }
     public event Action? MapChanged;
     public void Raise() => MapChanged?.Invoke();
+    public event Action<DungeonMapper.PluginSupport.PawnInfo, int, int>? PawnMoved;
+    public void RaiseMoved(DungeonMapper.PluginSupport.PawnInfo p, int fx, int fy) => PawnMoved?.Invoke(p, fx, fy);
     public bool FindPawn(string pawnId) => PawnList.Any(p => p.Id == pawnId);
     public string PlayerName { get; set; } = "";
     public List<(string action, System.Text.Json.Nodes.JsonObject data)> Sent = new();

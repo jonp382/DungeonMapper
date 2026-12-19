@@ -55,6 +55,53 @@ public sealed partial class LuaAddon
             if (doc is null || !doc.IsFloorCell(c)) return ctx.Return(new LuaTable());
             return ctx.Return(CellsToLua(Sorted(doc.RevealRoomCells(c))));
         });
+        // route and sight (crawl phase 2): an enemy finds its way, a hero
+        // spots it. a player's addon gets answers on their copy only
+        map["route"] = Fn("route", ctx =>
+        {
+            var (from, i) = CellAt(ctx, 0, "dm.map.route's from");
+            var (to, j) = CellAt(ctx, i, "dm.map.route's to");
+            bool pawns = true, pathfinder = false;
+            if (ctx.ArgumentCount > j && ctx.GetArgument(j).TryRead<LuaTable>(out var o))
+            {
+                if (o["pawns"].Type == LuaValueType.Boolean) pawns = o["pawns"].Read<bool>();
+                if (o["diagonals"].Type == LuaValueType.String)
+                    pathfinder = o["diagonals"].Read<string>() switch
+                    {
+                        "5-10" => true,
+                        "5" => false,
+                        var v => throw new DataError($"dm.map.route's diagonals is \"5\" or \"5-10\", not \"{v}\""),
+                    };
+            }
+            if (_host.Map is not { } doc) return ctx.Return(LuaValue.Nil);
+            var rm = new Route.Map(doc, c => PlayerPawns.Ground(doc, c));
+            HashSet<CellKey>? cells = null;
+            if (pawns) { cells = new HashSet<CellKey>(doc.Pawns.Keys); cells.Remove(from); cells.Remove(to); }
+            var r = rm.Find(from, to, cells, pathfinder);
+            if (r is null) return ctx.Return(LuaValue.Nil);
+            var t = new LuaTable();
+            t["feet"] = r.Feet;
+            t["cells"] = CellsToLua(r.Cells);
+            t["closed_doors"] = r.ClosedDoors;
+            t["locked_doors"] = r.LockedDoors;
+            t["pawns"] = r.Pawns;
+            return ctx.Return(t);
+        });
+        map["sees"] = Fn("sees", ctx =>
+        {
+            var (a, i) = CellAt(ctx, 0, "dm.map.sees's from");
+            var (b, _) = CellAt(ctx, i, "dm.map.sees's to");
+            return ctx.Return(_host.Map is { } doc && SightFog.LineClear(doc, a, b, _host.SeeThrough, _host.DoorPad));
+        });
+        map["seen_from"] = Fn("seen_from", ctx =>
+        {
+            var (c, i) = CellAt(ctx, 0, "dm.map.seen_from");
+            int feet = 0;
+            if (ctx.ArgumentCount > i && ctx.GetArgument(i).Type == LuaValueType.Number)
+                feet = Math.Clamp((int)ctx.GetArgument(i).Read<double>(), 0, SightFogSettings.MaxFeet);
+            if (_host.Map is not { } doc) return ctx.Return(new LuaTable());
+            return ctx.Return(CellsToLua(Sorted(SightFog.CellsSeen(doc, c, feet, _host.SeeThrough, _host.DoorPad))));
+        });
         map["rooms"] = Fn("rooms", ctx =>
         {
             var list = new LuaTable();
@@ -132,6 +179,17 @@ public sealed partial class LuaAddon
 
     private static CellKey CellArg(LuaFunctionExecutionContext ctx, int i, string fn) =>
         new(IntArg(ctx, i, $"{fn}'s x"), IntArg(ctx, i + 1, $"{fn}'s y"));
+
+    // a cell as (x, y) or ({ x, y }) at i, and the argument after it
+    private static (CellKey cell, int next) CellAt(LuaFunctionExecutionContext ctx, int i, string fn)
+    {
+        if (ctx.ArgumentCount > i && ctx.GetArgument(i).TryRead<LuaTable>(out var t))
+        {
+            if (t["x"].Type != LuaValueType.Number || t["y"].Type != LuaValueType.Number) throw new DataError($"{fn} needs x and y");
+            return (new CellKey((int)Math.Floor(t["x"].Read<double>()), (int)Math.Floor(t["y"].Read<double>())), i + 1);
+        }
+        return (CellArg(ctx, i, fn), i + 2);
+    }
 
     // (x, y, side) or ({ x, y, side }); side "n", "e", "s", "w" (or the whole word)
     private static EdgeKey EdgeArg(LuaFunctionExecutionContext ctx, string fn, int at = 0)

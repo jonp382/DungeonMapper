@@ -190,6 +190,12 @@ public sealed partial class LuaAddon
             string type = OptText(s, "type") ?? OptText(s, "template") ?? throw new DataError("a pawn needs a type (a pawn type's id)");
             return ctx.Return(b.Pawn(type, ReqInt(s, "x"), ReqInt(s, "y"), OptHidden(s)));
         });
+        F("move_pawn", (ctx, o) =>
+        {
+            var idv = Arg(ctx, o);
+            if (idv.Type != LuaValueType.String) throw new DataError("b.move_pawn needs a pawn's id");
+            return ctx.Return(b.MovePawn(idv.Read<string>(), I(ctx, o + 1, "x"), I(ctx, o + 2, "y")));
+        });
         F("remove", (ctx, o) => ctx.Return(b.Remove(Text(ctx, o, "b.remove's id"))));
         F("stamp", (ctx, o) =>
         {

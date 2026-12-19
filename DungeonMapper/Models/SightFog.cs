@@ -60,12 +60,22 @@ public static class SightFog
         if (cached.Key != key) { cached.Key = key; cached.ByHero = new(); }
         if (cached.ByHero.TryGetValue(h, out var known)) return known;
 
+        var lit = CellsSeen(doc, h, fog.RadiusFeet, seeThrough, doorPadCells);
+        if (cached.ByHero.Count > 256) cached.ByHero.Clear(); // heroes walk far: keep it small
+        cached.ByHero[h] = lit;
+        return lit;
+    }
+
+    /// the floor cells seen from cell h out to radiusFeet (0: as far as the
+    /// walls let them), h itself always. closed doors block unless see-through
+    public static HashSet<CellKey> CellsSeen(MapDocument doc, CellKey h, int radiusFeet, Func<string, bool>? seeThrough = null, double doorPadCells = 0)
+    {
         var lit = new HashSet<CellKey> { h };
         var floor = doc.FloorCells();
         if (floor.Count > 0)
         {
             var segs = Sight.Blockers(doc, doorPadCells, seeThrough);
-            double r = fog.RadiusFeet / 5.0;
+            double r = radiusFeet / 5.0;
             if (r <= 0)
             {
                 // as far as the walls let them: past the far corner of the map
@@ -81,9 +91,17 @@ public static class SightFog
                     if (floor.Contains(c) && Seen(poly, x, y)) lit.Add(c);
                 }
         }
-        if (cached.ByHero.Count > 256) cached.ByHero.Clear(); // heroes walk far: keep it small
-        cached.ByHero[h] = lit;
         return lit;
+    }
+
+    /// whether a straight line from the center of a to the center of b
+    /// crosses no wall or closed door (see-through doors let it through)
+    public static bool LineClear(MapDocument doc, CellKey a, CellKey b, Func<string, bool>? seeThrough = null, double doorPadCells = 0)
+    {
+        if (a == b) return true;
+        var segs = Sight.Blockers(doc, doorPadCells, seeThrough);
+        var (res, _) = Sight.Line(a.X + 0.5, a.Y + 0.5, b.X + 0.5, b.Y + 0.5, double.MaxValue, segs, Array.Empty<(double, double)>());
+        return res != SightLine.Blocked;
     }
 
     /// with the campaign's see-through door types and the sight door padding setting
