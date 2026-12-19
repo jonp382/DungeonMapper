@@ -13904,7 +13904,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             var hired = added.LastOrDefault();
             var hc2 = hired is null ? null : hb.Campaign["characters"]![hired.Id];
             var hSkills = hc2?["skills"]?.AsArray().Select(x => x!).ToList() ?? new();
-            double finalCon = appStats["con"] + hSkills.Where(x => x["to"]?.ToString() == "CON" && x["add"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<double>(out _)).Sum(x => Dn(x["add"]));
+            double finalCon = appStats["con"] + hSkills.Where(x => x["to"]?.ToString() == "CON" && x["add"] is System.Text.Json.Nodes.JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number).Sum(x => Dn(x["add"]));
             double conMod = Math.Floor((finalCon - 10) / 2);
             Check(bgStats.All(kv => hSkills.Any(x => x["name"]?.ToString() == bgName && x["to"]?.ToString() == kv.Key.ToUpperInvariant() && Dn(x["add"]) == kv.Value)),
                 $"guild hall: the background's stat changes are named bonuses ({string.Join(", ", bgStats.Select(kv => kv.Key + " " + kv.Value))} / {string.Join(" / ", hSkills.Select(x => x.ToJsonString()))})");
@@ -14930,7 +14930,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
 // with sight fog, the party in room 1, monsters and chests in the others ---
 {
     var root = Path.Combine(Path.GetTempPath(), "dmtest_crawl_" + Guid.NewGuid().ToString("N")[..8]);
-    foreach (var id in new[] { "combat", "dungeon-gen", "crawl" })
+    foreach (var id in new[] { "combat", "dungeon-gen", "crawl", "inventory" })
     {
         Directory.CreateDirectory(Path.Combine(root, id));
         foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", id)))
@@ -14989,6 +14989,48 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Pump();
         Check(lib.Pawns.Count == typesBefore && objs.Types.Count(x => x.Name == "Chest") == 1 && proj.Maps.Count == mapsBefore + 2,
             "crawl: another run reuses the monster and chest types");
+
+        // part 2, exploring: a hero on a hidden trap sets it off; next to a chest opens it
+        System.Text.Json.Nodes.JsonObject Secret() => proj.Maps.Last().Doc.PluginData["crawl"]["dm"]!.AsObject();
+        for (int i = 0; i < 6 && Secret()["traps"]!.AsObject().Count == 0; i++) { ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1)); Pump(); }
+        var ed = proj.Maps.Last().Doc;
+        Check(proj.ActiveName == proj.Maps.Last().Name && Secret()["traps"]!.AsObject().Count > 0
+              && ed.Objects.Where(o => Secret()["traps"]!.AsObject().ContainsKey(o.Id)).All(o => o.DmOnly && o.Name != ""),
+            "crawl: traps are hidden objects with their kind's name");
+        Check(combatData is not null && proj.PluginData["combat"]["types"]?["h-a"]?["max"]?.ToString() == "12", $"crawl: a hero with no max hp gets 12 ({proj.PluginData["combat"].ToJsonString()})");
+        void Move(string tid, CellKey to)
+        {
+            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+            var hp = ed.Pawns.Values.First(x => x.TemplateId == tid);
+            ed.Pawns.Remove(hp.Cell);
+            ed.Pawns[to] = hp.MovedTo(to);
+            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump(); Pump();
+        }
+        var trapId = Secret()["traps"]!.AsObject().First().Key;
+        var trapObj = ed.Objects.First(o => o.Id == trapId);
+        var trapCell = new CellKey(trapObj.X, trapObj.Y);
+        Move("h-a", trapCell);
+        var sprung = ed.Objects.FirstOrDefault(o => o.X == trapCell.X && o.Y == trapCell.Y);
+        var log = ed.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
+        Check(sprung is { DmOnly: false } && sprung.Name.StartsWith("sprung ") && log.Last().StartsWith("Wren ") && (log.Last().Contains("jumps clear") || log.Last().Contains("damage")),
+            $"crawl: a hero on a hidden trap sets it off: shown to players, sprung, in the log ({string.Join(" / ", log)})");
+        Check(PlayerView.Build(ed).PluginData["crawl"]["log"]!.AsArray().Count == log.Count, "crawl: players get the log");
+        var chestId = Secret()["chests"]!.AsObject().First().Key;
+        var chestObj = ed.Objects.First(o => o.Id == chestId);
+        var near = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(chestObj.X + dx, chestObj.Y + dy)))
+            .First(c => (c.X, c.Y) != (chestObj.X, chestObj.Y) && ed.IsFloorCell(c) && !ed.Pawns.ContainsKey(c) && !ed.Objects.Any(o => o.X == c.X && o.Y == c.Y));
+        Move("h-b", near);
+        var opened = ed.Objects.FirstOrDefault(o => o.X == chestObj.X && o.Y == chestObj.Y);
+        var openType = objs.Types.FirstOrDefault(x => x.Name == "Open chest");
+        string? Gold() => proj.PluginData.GetValueOrDefault("inventory")?["holders"]?["t:h-b"]?["money"]?["gp"]?.ToString();
+        log = ed.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
+        Check(opened is not null && openType is not null && opened.TypeId == openType.Id && !opened.DmOnly && Gold() is { } g && double.Parse(g) >= 6
+              && log.Last().StartsWith("Moss opens a chest: " + Gold() + " gold"),
+            $"crawl: a hero next to a chest opens it: an open chest, the gold in the hero's inventory, in the log ({log.Last()} / {proj.PluginData.GetValueOrDefault("inventory")?.ToJsonString()})");
+        string? goldNow = Gold();
+        Move("h-a", ed.Pawns.Values.First(x => x.TemplateId == "h-a").Cell);
+        Move("h-b", near);
+        Check(Gold() == goldNow, "crawl: an open chest gives nothing again");
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }
     finally

@@ -387,6 +387,6 @@ Everything an addon adds goes away when it is switched off.
 
 ## What the bundled addons offer other addons
 
-**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`, `set_type_max(pawn type id, n or nil)` (every pawn of that type). Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
+**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`, `type_max(pawn type id)`, `set_type_max(pawn type id, n or nil)` (every pawn of that type). Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
 
 **dungeon-gen** (the DM's app): `make{ code, seed, rooms, min_side, max_side, gap, spread, loops, style, wind, width, stairs, numbers, name, open }`: a dungeon on a new map (opened when `open`). Returns `{ map, code, rooms = { { number, x0, y0, x1, y1, cells } ... }, first, last }`, or nil and why.

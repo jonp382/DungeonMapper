@@ -571,6 +571,8 @@ if dm.is_dm() then
       set_hp(p, value)
       return true
     end,
+    -- a pawn type's max hp (nil: none set)
+    type_max = function(type_id) return type_max(dm.campaign.data(), type_id) end,
     -- every pawn of a type starts with this max hp (nil: none)
     set_type_max = function(type_id, value)
       for _, t in ipairs(dm.campaign.pawn_types()) do
