@@ -191,7 +191,7 @@ public partial class MainWindow
             (w.Joined ? w.Canvas.ObjectTypes : w.ActiveObjects).Types.Select(t => new ObjectTypeInfo(t.Id, t.Name)).ToList();
 
         public IReadOnlyList<PawnTypeInfo> PawnTypes =>
-            w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero)).ToList();
+            w.PanelLibrary.Pawns.Select(t => new PawnTypeInfo(t.Id, PawnName(t), t.Affiliation, t.Hero, t.PlayedBy)).ToList();
 
         public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => w.FloatAddonPanelText(p, panelKey, text, color, anchor);
         public void Toast(string text, string? color, double? hideAfter) => w.ShowAddonToast(text, color, hideAfter);

@@ -7,17 +7,28 @@
 -- hero that ends next to a chest opens it: gold and potions, into its
 -- inventory (the inventory addon) or the party's stash. what happens goes in
 -- a log everyone sees in a strip; rolls go to the dice log when it is on.
--- later parts: fights, the portal down, XP and levels.
+-- part 3, fights: when a monster sees a hero (60 ft, walls and closed doors
+-- block) combat starts: every party hero and every monster that sees one roll
+-- a d20 for initiative; monsters that see a hero later join. on a monster's
+-- turn it walks (30 ft) toward the nearest standing hero and attacks when next
+-- to it: d20 + attack against the hero's AC, damage to its hp. on a hero's
+-- turn its player picks "attack" in a monster's pawn menu (once a turn, next
+-- to it). a monster at 0 hp is slain (its XP to the hero); the fight ends when
+-- no monster in it is left, or every hero is down.
+-- later parts: the portal down, levels.
 --
 -- campaign data (this addon's part):
 --   settings = { rooms, radius, own_view, party = { [type id] = false } (left out: in) }
 --   types[monster key] = pawn type id (made the first time a run needs it)
 --   chest_type = object type id
 --   run = { depth, map } (the run's current map)
+--   heroes[type id] = { ac, attack, damage, xp } (left out: the defaults)
 --   stash = { gold, items = { name = qty } } (loot when the inventory addon is off)
 -- map data: depth; log = { latest lines } (everyone);
 --   dm.monsters[pawn id] = monster key; dm.chests[object id] = { tier };
 --   dm.traps[object id] = { kind, spotted, sprung, looked = { [type id] = true } }
+--   dm.fighting[pawn id] = true (monsters in the fight); attacked = { turn, [hero pawn id] = true };
+--   in_fight (players' apps show the attack buttons by it)
 local dm = ...
 
 local function gen() return dm.addon("dungeon-gen") end
@@ -50,6 +61,9 @@ local TRAPS = {
 local TRAP_BY_KEY = {}
 for _, t in ipairs(TRAPS) do TRAP_BY_KEY[t.key] = t end
 local SPOT_DC = 13
+local SIGHT = 12 -- cells (60 ft) a monster sees a hero at, and a hero a monster
+local SPEED = 6  -- cells (30 ft) a monster walks on its turn
+local HERO = { ac = 12, attack = 3, damage = "1d8" }
 local HERO_HP = 12 -- a hero's max hp when it has none yet
 
 local function lives_at(m, depth) return depth >= m.from and (not m.to or depth <= m.to) end
@@ -415,10 +429,320 @@ local function explore(hero)
   end)
 end
 
-dm.on("pawn_moved", function(p)
-  if not p.hero or p.side ~= "Player" or not party_type(p.template) or not on_run_map() then return end
-  explore(p)
+-- ---- fights ----
+
+local acting = false -- monsters are taking their turns (their moves start nothing)
+
+local function hero_stats(template)
+  local h = (dm.campaign.data().heroes or {})[template] or {}
+  return { ac = h.ac or HERO.ac, attack = h.attack or HERO.attack, damage = h.damage or HERO.damage }
+end
+
+-- the pawns on the map: party heroes (standing: hp left) and monsters
+local function sides()
+  local secret = dm.map.data().dm or {}
+  local heroes_up, monsters = {}, {}
+  local cb = combat()
+  for _, p in ipairs(dm.map.pawns()) do
+    if not p.hidden then
+      if p.hero and p.side == "Player" and party_type(p.template) then
+        local hp = cb.hp(p.id)
+        if not hp or hp > 0 then heroes_up[#heroes_up + 1] = p end
+      elseif (secret.monsters or {})[p.id] then
+        p.kind = BY_KEY[secret.monsters[p.id]]
+        monsters[#monsters + 1] = p
+      end
+    end
+  end
+  return heroes_up, monsters
+end
+
+local function sees_one(m, heroes_up)
+  for _, h in ipairs(heroes_up) do
+    if cheb(m, h) <= SIGHT and dm.map.sees(m, h) then return true end
+  end
+  return false
+end
+
+-- one map step for the fight: moves, removals, log lines, data changes
+local function fight_step(step, lines, fn)
+  dm.map.build("crawl: " .. step, function(b)
+    local data = b.data()
+    data.dm = data.dm or {}
+    if fn then fn(b, data) end
+    data.log = data.log or {}
+    for _, l in ipairs(lines) do table.insert(data.log, l) end
+    while #data.log > 8 do table.remove(data.log, 1) end
+    b.set_data(data)
+  end)
+end
+
+-- a fight starts, or monsters that now see a hero join the one going on
+local function check_fight()
+  if acting or not on_run_map() then return end
+  local heroes_up, monsters = sides()
+  if #heroes_up == 0 then return end
+  local fighting = (dm.map.data().dm or {}).fighting or {}
+  local cb = combat()
+  local seers = {}
+  for _, m in ipairs(monsters) do
+    if not fighting[m.id] and sees_one(m, heroes_up) then seers[#seers + 1] = m end
+  end
+  if #seers == 0 then return end
+  acting = true
+  local ok, err = pcall(function()
+    if cb.active() then
+      local names = {}
+      for _, m in ipairs(seers) do
+        cb.join(m.id, roll("1d20", m.name .. "'s initiative"))
+        names[#names + 1] = m.name
+      end
+      fight_step("more monsters join", { table.concat(names, ", ") .. " join the fight" }, function(_, data)
+        data.dm.fighting = data.dm.fighting or {}
+        for _, m in ipairs(seers) do data.dm.fighting[m.id] = true end
+      end)
+      return
+    end
+    local inits = {}
+    for _, h in ipairs(heroes_up) do inits[h.id] = roll("1d20", h.name .. "'s initiative") end
+    for _, m in ipairs(seers) do inits[m.id] = roll("1d20", m.name .. "'s initiative") end
+    fight_step("a fight starts", { seers[1].name .. (#seers > 1 and (" and " .. (#seers - 1) .. " more") or "") .. " spot the party: fight!" }, function(_, data)
+      data.dm.fighting = {}
+      for _, m in ipairs(seers) do data.dm.fighting[m.id] = true end
+      data.attacked = nil
+      data.in_fight = true
+    end)
+    cb.start(inits)
+  end)
+  acting = false
+  if not ok then error(err, 0) end
+end
+
+-- the fight is over when no monster in it is left, or no hero stands
+local function check_end(lines)
+  local cb = combat()
+  if not cb.active() then return true end
+  local heroes_up, monsters = sides()
+  local fighting = (dm.map.data().dm or {}).fighting or {}
+  local left = 0
+  for _, m in ipairs(monsters) do if fighting[m.id] then left = left + 1 end end
+  if #heroes_up == 0 then
+    lines[#lines + 1] = "the party has fallen"
+  elseif left > 0 then
+    return false
+  else
+    lines[#lines + 1] = "the fight is over"
+  end
+  fight_step("the fight ends", lines, function(_, data) data.dm.fighting = nil data.attacked = nil data.in_fight = nil end)
+  cb.stop()
+  return true
+end
+
+-- an attack: d20 + bonus against AC, then damage. lines for the log
+local function attack(who, bonus, damage, target, ac, lines)
+  local d20 = roll("1d20", who.name .. " attacks " .. target.name)
+  if d20 + bonus < ac and d20 ~= 20 then
+    lines[#lines + 1] = who.name .. " misses " .. target.name
+    return 0
+  end
+  local dmg = roll(damage, who.name .. "'s damage to " .. target.name)
+  if d20 == 20 then dmg = dmg + roll(damage, "critical") end
+  lines[#lines + 1] = who.name .. (d20 == 20 and " crits " or " hits ") .. target.name .. " for " .. dmg
+  return dmg
+end
+
+-- a monster's turn: walk toward the nearest standing hero, attack next to it
+local function monster_turn(m)
+  local heroes_up = sides()
+  if #heroes_up == 0 then return end
+  local best, route
+  for _, h in ipairs(heroes_up) do
+    if cheb(m, h) == 1 then best, route = h, nil break end
+    local r = dm.map.route(m, h)
+    if r and r.locked_doors == 0 and (not route or r.feet < route.feet) then best, route = h, r end
+  end
+  if not best then return end
+  local lines = {}
+  local to
+  if route then
+    local taken = {}
+    for _, p in ipairs(dm.map.pawns()) do taken[p.x * 65536 + p.y] = true end
+    for i = 2, math.min(#route.cells - 1, SPEED + 1) do
+      local c = route.cells[i]
+      if not taken[c.x * 65536 + c.y] then
+        to = c
+        if cheb(c, best) == 1 then break end
+      end
+    end
+  end
+  local at = to or m
+  local dmg = 0
+  if cheb(at, best) == 1 then
+    dmg = attack(m, m.kind.attack, m.kind.damage, best, hero_stats(best.template).ac, lines)
+  end
+  if to or #lines > 0 then
+    fight_step(m.name .. "'s turn", lines, function(b) if to then b.move_pawn(m.id, to.x, to.y) end end)
+  end
+  if dmg > 0 then
+    local cb = combat()
+    local hp = cb.hp(best.id)
+    if hp then
+      cb.set_hp(best.id, hp - dmg)
+      if hp - dmg <= 0 then fight_step(best.name .. " is down", { best.name .. " is down" }) end
+    end
+  end
+end
+
+-- monsters' turns, and turns of heroes who are all down, until a hero's turn
+local function run_turns()
+  if acting then return end
+  acting = true
+  local ok, err = pcall(function()
+    local cb = combat()
+    for _ = 1, 100 do
+      if not cb.active() or not on_run_map() then return end
+      local t = cb.turn()
+      if not t then return end
+      local secret = dm.map.data().dm or {}
+      local ours = {}
+      for _, id in ipairs(t.pawns) do if (secret.monsters or {})[id] then ours[#ours + 1] = id end end
+      if t.side == "Player" then
+        local heroes_up = sides()
+        local up = {}
+        for _, h in ipairs(heroes_up) do up[h.id] = true end
+        local any = false
+        for _, id in ipairs(t.pawns) do if up[id] then any = true end end
+        if any then return end
+      elseif #ours > 0 then
+        local _, monsters = sides()
+        for _, id in ipairs(ours) do
+          for _, mm in ipairs(monsters) do if mm.id == id then monster_turn(mm) end end
+          if check_end({}) then return end
+        end
+      else
+        return -- someone else's (the DM's allies): the DM ends it
+      end
+      cb.end_turn()
+    end
+  end)
+  acting = false
+  if not ok then error(err, 0) end
+end
+
+-- a hero attacks a monster next to it, on its turn, once
+local function hero_can_attack(hero, target)
+  local cb = combat()
+  local t = cb.active() and cb.turn()
+  if not t then return false, "there is no fight" end
+  local mine = false
+  for _, id in ipairs(t.pawns) do if id == hero.id then mine = true end end
+  if not mine then return false, "it is not " .. hero.name .. "'s turn" end
+  local hp = cb.hp(hero.id)
+  if hp and hp <= 0 then return false, hero.name .. " is down" end
+  if cheb(hero, target) ~= 1 then return false, hero.name .. " is not next to " .. target.name end
+  local a = dm.map.data().attacked
+  local key = t.round .. "|" .. t.init .. "|" .. t.side
+  if a and a.turn == key and a[hero.id] then return false, hero.name .. " has attacked this turn" end
+  return true, key
+end
+
+local function hero_attack(hero, target, who)
+  local ok, key = hero_can_attack(hero, target)
+  if not ok then return false, key end
+  local secret = dm.map.data().dm or {}
+  local kind = BY_KEY[(secret.monsters or {})[target.id]]
+  if not kind then return false, "that is not a monster" end
+  local st = hero_stats(hero.template)
+  local lines = {}
+  local dmg = attack(hero, st.attack, st.damage, { name = target.name }, kind.ac, lines)
+  local cb = combat()
+  local slain = false
+  if dmg > 0 then
+    local hp = cb.hp(target.id) or kind.hp
+    if hp - dmg <= 0 then
+      slain = true
+      lines[#lines + 1] = hero.name .. " slays the " .. target.name .. " (" .. kind.xp .. " XP)"
+    else
+      cb.set_hp(target.id, hp - dmg)
+    end
+  end
+  fight_step((who and (who .. ": ") or "") .. hero.name .. " attacks " .. target.name, lines, function(b, data)
+    if data.attacked == nil or data.attacked.turn ~= key then data.attacked = { turn = key } end
+    data.attacked[hero.id] = true
+    if slain then
+      b.remove(target.id)
+      if data.dm.monsters then data.dm.monsters[target.id] = nil end
+      if data.dm.fighting then data.dm.fighting[target.id] = nil end
+    end
+  end)
+  if slain then
+    dm.campaign.edit("crawl: " .. hero.name .. " gains " .. kind.xp .. " XP", function(c)
+      c.heroes = c.heroes or {}
+      c.heroes[hero.template] = c.heroes[hero.template] or {}
+      c.heroes[hero.template].xp = (c.heroes[hero.template].xp or 0) + kind.xp
+    end)
+    check_end({})
+  end
+  return true
+end
+
+local function pawn_by_id(id)
+  for _, p in ipairs(dm.map.pawns()) do if p.id == id then return p end end
+end
+
+dm.on("player_action", function(player, action, a)
+  if action ~= "attack" then return false, "crawl has no action " .. tostring(action) end
+  if not on_run_map() then return false, "the run's map is not open" end
+  local hero, target = pawn_by_id(a.hero), pawn_by_id(a.target)
+  if not hero or not target or target.hidden then return false, "that pawn is not on the map" end
+  local played
+  for _, t in ipairs(dm.campaign.pawn_types()) do if t.id == hero.template then played = t.played_by end end
+  if not played or string.lower(played) ~= string.lower(player) then return false, "you do not play " .. hero.name end
+  return hero_attack(hero, target, player)
 end)
+
+dm.on("combat.turn_changed", function() if on_run_map() then run_turns() end end)
+
+dm.on("pawn_moved", function(p)
+  if not on_run_map() then return end
+  if p.hero and p.side == "Player" and party_type(p.template) then explore(p) end
+  check_fight()
+  if not acting and combat().active() then run_turns() end
+end)
+
+-- a monster's pawn menu: the heroes next to it that may attack now
+dm.pawn_menu.section {
+  title = "crawl",
+  build = function(p)
+    local d = dm.map.data()
+    local secret = d.dm
+    if not d.in_fight then return {} end
+    local me = dm.player_name()
+    local items = {}
+    for _, h in ipairs(dm.map.pawns()) do
+      if h.hero and h.side == "Player" and cheb(h, p) == 1 and h.id ~= p.id then
+        local played
+        for _, t in ipairs(dm.campaign.pawn_types()) do if t.id == h.template then played = t.played_by end end
+        if dm.is_dm() or (played and string.lower(played) == string.lower(me)) then
+          items[#items + 1] = { kind = "button", label = h.name .. " attacks", style = "primary",
+            on_click = function()
+              if dm.is_dm() then
+                local ok, why = hero_attack(h, p)
+                if not ok then dm.status(why, "warning") else run_turns() end
+              else
+                dm.send("attack", { hero = h.id, target = p.id })
+              end
+            end }
+        end
+      end
+    end
+    if dm.is_dm() and secret and secret.monsters and secret.monsters[p.id] then
+      local k = BY_KEY[secret.monsters[p.id]]
+      if k then table.insert(items, 1, { kind = "text", style = "muted", text = "AC " .. k.ac .. " · attack +" .. k.attack .. " · " .. k.damage .. " · " .. k.xp .. " XP" }) end
+    end
+    return items
+  end,
+}
 
 -- the log: everyone sees the latest lines in a strip on the run's map
 local strip = dm.strip { id = "crawl" }
@@ -501,7 +825,19 @@ end
 dm.on("map_changed", function() draw_strip() redraw() end)
 dm.on("addons_changed", redraw)
 
-if dm.is_dm() then dm.provide { new_run = function(depth) return new_run(depth) end } end
+if dm.is_dm() then
+  dm.provide {
+    new_run = function(depth) return new_run(depth) end,
+    -- a hero attacks a monster next to it on its turn (the pawn menu's button)
+    attack = function(hero_id, target_id)
+      local hero, target = pawn_by_id(hero_id), pawn_by_id(target_id)
+      if not hero or not target then return false, "that pawn is not on the map" end
+      local ok, why = hero_attack(hero, target)
+      if ok then run_turns() end
+      return ok, why
+    end,
+  }
+end
 
 draw_strip()
 redraw()

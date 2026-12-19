@@ -13952,7 +13952,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 Check(after["class"]!.ToString() == "Barbarian" && (halfElf || nowShown.SequenceEqual(sums.Select(n => tab[n])))
                     && hpNow >= lvC && hpNow <= lvC * 8
                     && hd.Campaign["log"]!.AsArray().Count == logBefore + 1 && hd.Campaign["log"]!.AsArray().Last()!["what"]!.ToString().Contains("hp as a Barbarian"),
-                    $"guild hall: picking Barbarian turns the rolls into Barbarian talents and rolls hp, in the dice log ({string.Join("; ", nowShown)}; hp {hpNow})");
+                    $"guild hall: picking Barbarian turns the rolls into Barbarian talents and rolls hp, in the dice log ({string.Join("; ", nowShown)}; hp {hpNow}; level {lvC}; half-elf {halfElf}; log {hd.Campaign["log"]!.AsArray().Count - logBefore}: {hd.Campaign["log"]!.AsArray().Last()?["what"]}; {after.ToJsonString()})");
             }
             // a half-elf's "A OR B" talents: chips to pick, and no hire before
             JsonNode? hElf = null;
@@ -15012,7 +15012,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Move("h-a", trapCell);
         var sprung = ed.Objects.FirstOrDefault(o => o.X == trapCell.X && o.Y == trapCell.Y);
         var log = ed.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
-        Check(sprung is { DmOnly: false } && sprung.Name.StartsWith("sprung ") && log.Last().StartsWith("Wren ") && (log.Last().Contains("jumps clear") || log.Last().Contains("damage")),
+        Check(sprung is { DmOnly: false } && sprung.Name.StartsWith("sprung ") && log.Any(l => l.StartsWith("Wren ") && (l.Contains("jumps clear") || l.Contains("damage"))),
             $"crawl: a hero on a hidden trap sets it off: shown to players, sprung, in the log ({string.Join(" / ", log)})");
         Check(PlayerView.Build(ed).PluginData["crawl"]["log"]!.AsArray().Count == log.Count, "crawl: players get the log");
         var chestId = Secret()["chests"]!.AsObject().First().Key;
@@ -15025,12 +15025,80 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         string? Gold() => proj.PluginData.GetValueOrDefault("inventory")?["holders"]?["t:h-b"]?["money"]?["gp"]?.ToString();
         log = ed.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
         Check(opened is not null && openType is not null && opened.TypeId == openType.Id && !opened.DmOnly && Gold() is { } g && double.Parse(g) >= 6
-              && log.Last().StartsWith("Moss opens a chest: " + Gold() + " gold"),
-            $"crawl: a hero next to a chest opens it: an open chest, the gold in the hero's inventory, in the log ({log.Last()} / {proj.PluginData.GetValueOrDefault("inventory")?.ToJsonString()})");
+              && log.Any(l => l.StartsWith("Moss opens a chest: " + Gold() + " gold")),
+            $"crawl: a hero next to a chest opens it: an open chest, the gold in the hero's inventory, in the log ({string.Join(" / ", log)} / {proj.PluginData.GetValueOrDefault("inventory")?.ToJsonString()})");
         string? goldNow = Gold();
         Move("h-a", ed.Pawns.Values.First(x => x.TemplateId == "h-a").Cell);
         Move("h-b", near);
         Check(Gold() == goldNow, "crawl: an open chest gives nothing again");
+
+        // part 3, fights: a goblin across a room sees the heroes when one moves
+        var hostsList = (System.Collections.IList)t.GetField("_pluginHosts", flags)!.GetValue(w)!;
+        var ch = hostsList.Cast<DungeonMapper.PluginSupport.IPluginHost>().First();
+        var fkey = ch.CreateMap("arena")!;
+        var fm = proj.Maps.First(x => x.Doc.Key == fkey).Doc;
+        fm.AddRoom(0, 0, 9, 2);
+        string gobType = proj.PluginData["crawl"]["types"]!["goblin"]!.ToString();
+        foreach (var hp in proj.Maps.SelectMany(x => x.Doc.Pawns.Values.Where(p => p.TemplateId is "h-a" or "h-b").Select(p => (x.Doc, p))).ToList()) hp.Doc.Pawns.Remove(hp.p.Cell);
+        fm.Pawns[new CellKey(0, 1)] = new Pawn { Cell = new CellKey(0, 1), TemplateId = "h-a", DmOnly = false };
+        fm.Pawns[new CellKey(0, 0)] = new Pawn { Cell = new CellKey(0, 0), TemplateId = "h-b", DmOnly = false };
+        var gob = new Pawn { Cell = new CellKey(9, 1), TemplateId = gobType, DmOnly = false };
+        fm.Pawns[gob.Cell] = gob;
+        fm.PluginData["crawl"] = System.Text.Json.Nodes.JsonNode.Parse("{\"depth\":1,\"dm\":{\"monsters\":{\"" + gob.Id + "\":\"goblin\"},\"chests\":{},\"traps\":{}}}")!.AsObject();
+        proj.PluginData["crawl"]["run"] = System.Text.Json.Nodes.JsonNode.Parse("{\"depth\":1,\"map\":\"" + fkey + "\"}");
+        ch.OpenMap(fkey); Pump();
+        var combatEntry = m.Plugins.First(p => p.Id == "combat");
+        var cbi = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", flags)!.GetValue(combatEntry)!;
+        System.Text.Json.Nodes.JsonNode? Turn() => cbi.CallExport("turn", new System.Text.Json.Nodes.JsonArray())[0];
+        bool Active() => cbi.CallExport("active", new System.Text.Json.Nodes.JsonArray())[0]!.ToJsonString() == "true";
+        List<string> FLog() => fm.PluginData["crawl"]["log"]?.AsArray().Select(x => x!.ToString()).ToList() ?? new();
+        void MoveIn(MapDocument d, string tid, CellKey to)
+        {
+            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+            var hp = d.Pawns.Values.First(x => x.TemplateId == tid);
+            if (hp.Cell == to) return;
+            d.Pawns.Remove(hp.Cell);
+            d.Pawns[to] = hp.MovedTo(to);
+            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump(); Pump();
+        }
+        MoveIn(fm, "h-a", new CellKey(1, 1));
+        var turn = Turn();
+        Check(Active() && FLog().Any(l => l.Contains("spot the party: fight!")) && fm.PluginData["crawl"]["in_fight"]?.ToString() == "true"
+              && turn is not null && turn["side"]!.ToString() == "Player",
+            $"crawl: a hero moving into a monster's sight starts a fight; monsters' turns run until a hero's ({string.Join(" / ", FLog())})");
+        var crawlHost = hostsList.Cast<DungeonMapper.PluginSupport.IPluginHost>().ToList();
+        string? refused = null;
+        foreach (var hh in crawlHost) { var r = hh.PlayerActionHandler?.Invoke("Zed", "attack", System.Text.Json.Nodes.JsonNode.Parse("{\"hero\":\"" + fm.Pawns.Values.First(x => x.TemplateId == "h-a").Id + "\",\"target\":\"" + gob.Id + "\"}")!.AsObject()); if (r is not null && r.Contains("play")) refused = r; }
+        Check(refused == "you do not play Wren", $"crawl: a player can not attack with a hero they do not play ({refused})");
+        // fight it out: the hero whose turn it is steps next to the goblin and attacks; turns pass
+        bool slain = false, fallen = false;
+        for (int round = 0; round < 60 && Active(); round++)
+        {
+            var tn = Turn()!;
+            var gp = fm.Pawns.Values.FirstOrDefault(x => x.Id == gob.Id);
+            if (gp is null) break;
+            foreach (var hid in tn["pawns"]!.AsArray().Select(x => x!.ToString()).ToList())
+            {
+                var hero = fm.Pawns.Values.FirstOrDefault(x => x.Id == hid);
+                if (hero is null || gp is null) continue;
+                var spot = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(gp.Cell.X + dx, gp.Cell.Y + dy)))
+                    .FirstOrDefault(c => c != gp.Cell && fm.IsFloorCell(c) && (!fm.Pawns.ContainsKey(c) || c == hero.Cell));
+                if (spot != default) MoveIn(fm, hero.TemplateId, spot);
+                ci.CallExport("attack", new System.Text.Json.Nodes.JsonArray(hid, gob.Id));
+                gp = fm.Pawns.Values.FirstOrDefault(x => x.Id == gob.Id);
+            }
+            if (Active()) cbi.CallExport("end_turn", new System.Text.Json.Nodes.JsonArray());
+            Pump();
+        }
+        slain = FLog().Any(l => l.Contains("slays the Goblin"));
+        fallen = FLog().Any(l => l.Contains("the party has fallen"));
+        var xp = proj.PluginData["crawl"]["heroes"];
+        Check(!Active() && (slain || fallen) && fm.PluginData["crawl"]["in_fight"] is null && FLog().Last() is "the fight is over" or "the party has fallen",
+            $"crawl: the fight runs to its end ({string.Join(" / ", FLog())})");
+        Check(!slain || (!fm.Pawns.Values.Any(x => x.Id == gob.Id) && xp?.ToJsonString().Contains("\"xp\":12") == true),
+            $"crawl: a slain monster leaves the map and its XP goes to the hero ({xp?.ToJsonString()})");
+        Check(FLog().Any(l => l.StartsWith("Goblin hits") || l.StartsWith("Goblin misses") || l.StartsWith("Goblin crits")) || slain,
+            $"crawl: the goblin walks up and attacks on its turns ({string.Join(" / ", FLog())})");
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }
     finally

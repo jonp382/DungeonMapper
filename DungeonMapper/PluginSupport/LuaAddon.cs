@@ -422,6 +422,7 @@ public sealed partial class LuaAddon
             {
                 var e = new LuaTable();
                 e["id"] = t.Id; e["name"] = t.Name; e["side"] = t.Affiliation; e["hero"] = t.Hero;
+                if (t.PlayedBy is { } by) e["played_by"] = by;
                 list[i++] = e;
             }
             return ctx.Return(list);

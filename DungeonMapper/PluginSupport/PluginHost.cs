@@ -29,7 +29,7 @@ public sealed record DoorTypeInfo(string Name, string Color, bool SeeThrough);
 /// an object type of the campaign (the object library): its id and name
 public sealed record ObjectTypeInfo(string Id, string Name);
 
-public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero);
+public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero, string? PlayedBy = null);
 
 /// a status preset as an addon sees and sets it: color "#rrggbb", ring
 /// thickness, default turns (-1 permanent), numbered, number drops each turn

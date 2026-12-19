@@ -80,7 +80,7 @@ local dm = ...
 | `dm.campaign.set_statuses(list, step)` | adds statuses, or replaces the ones with the same name (capitals aside; the old name stays, pawns refer to it), as one undo step named `step`: how many, or nil and why (players can not). each `{ name, color = "#rrggbb", thickness = 3, turns = -1, numbered, drops }` |
 | `dm.campaign.door_types()` | the campaign's door types: `{ name, color, see_through }` (the names `b.door` takes) |
 | `dm.campaign.object_types()` | the campaign's object types: `{ id, name }` (the ids `b.object` takes) |
-| `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero }` (players: the ones they were sent) |
+| `dm.campaign.pawn_types()` | the campaign's pawn types: `{ id, name, side, hero, played_by }` (played_by: the joined player who plays that hero, if any) (players: the ones they were sent) |
 | `dm.json.decode(text)` | json text to Lua tables (lists start at 1; a json null leaves a hole). Not json: `nil, why` |
 | `dm.json.encode(value)` | a table to json text |
 | `dm.files.bundled(name)` | the text of a file shipped in the addon's own folder (its rules tables, 2 MB at most), or `nil, why` |
@@ -387,6 +387,6 @@ Everything an addon adds goes away when it is switched off.
 
 ## What the bundled addons offer other addons
 
-**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`, `type_max(pawn type id)`, `set_type_max(pawn type id, n or nil)` (every pawn of that type). Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
+**combat** (the DM's app): `start{ [pawn id] = initiative }` (true, or false and why; one undo step), `join(pawn id, initiative)` (into the fight going on), `active()`, `turn()` (`{ round, side, init, pawns = { ids } }` or nil), `end_turn()` (the new turn), `stop()`, `hp(pawn id)` (hp, max), `set_hp(pawn id, n)`, `set_max(pawn id, n or nil)`, `type_max(pawn type id)`, `set_type_max(pawn type id, n or nil)` (every pawn of that type). Events: `combat.started(turn)`, `combat.turn_changed(turn)`, `combat.ended()`.
 
 **dungeon-gen** (the DM's app): `make{ code, seed, rooms, min_side, max_side, gap, spread, loops, style, wind, width, stairs, numbers, name, open }`: a dungeon on a new map (opened when `open`). Returns `{ map, code, rooms = { { number, x0, y0, x1, y1, cells } ... }, first, last }`, or nil and why.

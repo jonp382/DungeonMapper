@@ -554,6 +554,17 @@ if dm.is_dm() then
       return true
     end,
     active = function() return data().active == true end,
+    -- a pawn joins the fight going on, with this initiative
+    join = function(id, init)
+      if not data().active or type(init) ~= "number" then return false end
+      local p = find_pawn(id)
+      if not p or p.hidden then return false end
+      dm.map.edit(p.name .. " joins the fight", function(d)
+        d.pawns = d.pawns or {}
+        d.pawns[id] = { init = init }
+      end)
+      return true
+    end,
     turn = function() return turn_info() end,
     -- the current turn ends (statuses count down): the new turn
     end_turn = function() next_turn() return turn_info() end,
