@@ -4979,6 +4979,41 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
     catch (Exception) { noHost = true; }
     Check(noHost, "net: a stopped host takes nobody");
 
+    // sight fog, each player their own view: a state per player, hero claims, one name per player
+    {
+        using var hh = new DungeonMapper.Net.SessionHost { SessionName = "Own", Code = "" };
+        hh.Start(0, beacon: false);
+        var claims = new System.Collections.Concurrent.ConcurrentQueue<DungeonMapper.Net.HeroClaimRequest>();
+        hh.HeroClaimRequested += r => claims.Enqueue(r);
+        PlayerPackage Tagged(string tag) { var m = new MapDocument { Key = "aaaaaaaaaaaa" }; m.Labels.Add(new MapLabel { Cell = new CellKey(0, 0), Text = tag, DmOnly = false }); return new PlayerPackage { Map = m }; }
+        var ca = Sync(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", hh.Port, "", "Ana"));
+        var cb = Sync(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", hh.Port, "", "Bo"));
+        var ga = new System.Collections.Concurrent.ConcurrentQueue<PlayerPackage>();
+        var gb = new System.Collections.Concurrent.ConcurrentQueue<PlayerPackage>();
+        ca.StateReceived += (_, pk) => ga.Enqueue(pk);
+        cb.StateReceived += (_, pk) => gb.Enqueue(pk);
+        ca.Start(); cb.Start();
+        Check(WaitFor(() => hh.Players.Count == 2) && ca.PlayerName == "Ana", "net: two players join; a client knows its own name");
+        string? dup = null;
+        try { Sync(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", hh.Port, "", "ana")); }
+        catch (DungeonMapper.Net.SessionRefusedException ex) { dup = ex.Message; }
+        Check(dup is not null && dup.Contains("already in this session"), $"net: a second player with the same name is turned away ({dup})");
+        hh.Publish("m", Tagged("all"), new Dictionary<string, PlayerPackage> { ["Ana"] = Tagged("ana's"), ["Bo"] = Tagged("bo's") });
+        Check(WaitFor(() => ga.Any(p => p.Map.Labels.FirstOrDefault()?.Text == "ana's")) && WaitFor(() => gb.Any(p => p.Map.Labels.FirstOrDefault()?.Text == "bo's"))
+              && !ga.Any(p => p.Map.Labels.FirstOrDefault()?.Text == "bo's"),
+            "net: each player gets their own state when the host has one for them");
+        int before = gb.Count;
+        hh.Publish("m", Tagged("all"), new Dictionary<string, PlayerPackage> { ["Ana"] = Tagged("ana's 2"), ["Bo"] = Tagged("bo's") });
+        bool gotA2 = WaitFor(() => ga.Any(p => p.Map.Labels.FirstOrDefault()?.Text == "ana's 2"));
+        bool bAgain = WaitFor(() => gb.Count > before, 400);
+        Check(gotA2 && !bAgain, $"net: a player whose state did not change is not sent it again (ana got it {gotA2}, bo again {bAgain}: {string.Join(",", gb.Select(p => p.Map.Labels.FirstOrDefault()?.Text))})");
+        SyncV(() => ca.SendHeroClaim("hero-1", true));
+        SyncV(() => cb.SendHeroClaim("hero-1", false));
+        Check(WaitFor(() => claims.Count == 2) && claims.Any(c => c is { Name: "Ana", TemplateId: "hero-1", Claim: true }) && claims.Any(c => c is { Name: "Bo", Claim: false }),
+            "net: a player claims a hero or lets one go, under the name they joined with");
+        ca.Dispose(); cb.Dispose();
+    }
+
     // discovery: beacons to loopback on a test port
     using var browser = new DungeonMapper.Net.SessionBrowser();
     Check(browser.Start(47391), "net: the browser listens");
@@ -5052,6 +5087,51 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
             Check(WaitFor(() => last?.Map.Backdrop?.Tiles?.Count == 0), "session window: hiding it all takes the tiles back");
             canvas.Document.Backdrop = null;
         }
+        // sight fog, each player their own view, through the window: claims, own copies, others' heroes refused
+        step = "own view";
+        var olib = (PawnLibrary)t.GetProperty("ActiveLibrary", flags)!.GetValue(w)!;
+        olib.Pawns.Add(new PawnTemplate { Id = "h-dee", Name = "Wren", Affiliation = "Player" });
+        olib.Pawns.Add(new PawnTemplate { Id = "h-zed", Name = "Moss", Affiliation = "Player" });
+        var od = canvas.Document;
+        AddRoom(od, 30, 0, 34, 4);
+        AddRoom(od, 40, 0, 44, 4);
+        od.PlacePawn(new Pawn { Cell = new CellKey(31, 1), TemplateId = "h-dee", DmOnly = false });
+        od.PlacePawn(new Pawn { Cell = new CellKey(41, 1), TemplateId = "h-zed", DmOnly = false });
+        od.Fog = new SightFogSettings { RadiusFeet = 0, Shared = false };
+        var zed = Task.Run(() => DungeonMapper.Net.SessionClient.ConnectAsync("127.0.0.1", host.Port, "", "Zed")).GetAwaiter().GetResult();
+        PlayerPackage? zlast = null;
+        zed.StateReceived += (_, pk) => zlast = pk;
+        zed.Start();
+        var notices = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        client.NoticeReceived += n => notices.Enqueue(n);
+        Check(WaitFor(() => host.Players.Count == 2), "own view: a second player joins");
+        Task.Run(() => client.SendHeroClaim("h-dee", true)).Wait();
+        Task.Run(() => zed.SendHeroClaim("h-zed", true)).Wait();
+        Check(WaitFor(() => olib.Find("h-dee")!.PlayedBy == "Dee" && olib.Find("h-zed")!.PlayedBy == "Zed"), "own view: players claim their heroes through the DM's app");
+        Task.Run(() => zed.SendHeroClaim("h-dee", true)).Wait();
+        Call("CommitStep", "moved", null);
+        Call("PublishNow");
+        Check(WaitFor(() => last?.Map.Pawns.Values.Any(p => p.TemplateId == "h-dee") == true && zlast?.Map.Pawns.Values.Any(p => p.TemplateId == "h-zed") == true)
+              && !last!.Map.Pawns.Values.Any(p => p.TemplateId == "h-zed") && !last.Map.Cells.Contains(new CellKey(41, 1))
+              && !zlast!.Map.Cells.Contains(new CellKey(31, 1)) && olib.Find("h-dee")!.PlayedBy == "Dee",
+            "own view: each player's copy holds only their own hero's room; a claimed hero can not be taken");
+        // own view: a player's hero walks where only that player has seen (not revealed to all)
+        Task.Run(() => client.SendPawnMove(new CellKey(31, 1), new CellKey(33, 3))).Wait();
+        Check(WaitFor(() => od.Pawns.TryGetValue(new CellKey(33, 3), out var wp) && wp.TemplateId == "h-dee") && !od.Revealed.Contains(new CellKey(33, 3)),
+            $"own view: a player moves their hero onto cells only they have seen ({string.Join(" / ", notices)})");
+        Task.Run(() => client.SendPawnMove(new CellKey(41, 1), new CellKey(42, 1))).Wait();
+        Check(WaitFor(() => notices.Any(n => n.Contains("no pawn there"))) && od.Pawns.ContainsKey(new CellKey(41, 1)),
+            $"own view: a hero out of the player's sight can not be moved, as if not there ({string.Join(" / ", notices)})");
+        od.Fog.Shared = true;
+        Call("CommitStep", "shared", null);
+        Task.Run(() => client.SendPawnMove(new CellKey(41, 1), new CellKey(42, 1))).Wait();
+        Check(WaitFor(() => notices.Any(n => n.Contains("Zed plays"))) && od.Pawns.ContainsKey(new CellKey(41, 1)),
+            $"heroes: moving a hero another player plays is refused ({string.Join(" / ", notices)})");
+        step = "hosting modal heroes"; Call("ShowHostSession");
+        Check(WaitFor(() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.ComboBox>().Any(c => (c.Tag as string) == "h-dee" && (c.SelectedItem as string) == "Dee")),
+            "own view: the hosting window shows who plays each hero");
+        Call("CloseModals");
+        zed.Dispose();
         client.Dispose();
         step = "stop hosting"; Call("StopHosting");
         Check(Field("_host") is null, "session window: hosting stops");
@@ -5082,7 +5162,7 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
         Check(canvas.Document != remote && canvas.Document.Cells.Contains(new CellKey(20, 20)), "player mode: the received copy is drawn");
         th.Stop();
         Check(WaitFor(() => canvas.RemoteDocument is null), "player mode: the host stopping returns the player to their own maps");
-        Check(room.IsEnabled && file.IsEnabled && canvas.Document.Cells.Count == 16, "player mode: own map and tools are back");
+        Check(room.IsEnabled && file.IsEnabled && canvas.Document.Cells.Count == 16 + 50, "player mode: own map and tools are back");
     }
     catch (Exception ex)
     {
@@ -15053,6 +15133,50 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     off.SetRevealed(off.FloorCells(), true);
     var offView = PlayerView.Build(off, SightFog.Lit(off, lib));
     Check(offView.Lit is null && offView.Pawns.Count == 2, "sight fog: off, the players' copy is as before (no lit cells, every revealed pawn)");
+    // each player their own view: a played hero's sight is its player's memory, not everyone's
+    {
+        var ilib = new PawnLibrary();
+        ilib.Pawns.Add(new PawnTemplate { Id = "a", Name = "A", Affiliation = "Player", PlayedBy = "Ana" });
+        ilib.Pawns.Add(new PawnTemplate { Id = "b", Name = "B", Affiliation = "Player", PlayedBy = "Bo" });
+        ilib.Pawns.Add(new PawnTemplate { Id = "c", Name = "C", Affiliation = "Player" });
+        var im = Two();
+        im.Pawns.Clear();
+        im.Doors.Values.First().State = DoorState.Closed;
+        im.PlacePawn(new Pawn { Cell = new CellKey(1, 2), TemplateId = "a", DmOnly = false });
+        im.PlacePawn(new Pawn { Cell = new CellKey(7, 2), TemplateId = "b", DmOnly = false });
+        im.Fog = new SightFogSettings { RadiusFeet = 0, Shared = false };
+        SightFog.Remember(im, ilib);
+        Check(im.Revealed.Count == 0 && im.SeenBy["ana"].Contains(new CellKey(0, 0)) && !im.SeenBy["Ana"].Contains(new CellKey(7, 2))
+              && im.SeenBy["Bo"].Contains(new CellKey(9, 4)) && !im.SeenBy["Bo"].Contains(new CellKey(1, 2)),
+            "sight fog, own view: each player remembers only what their own heroes saw");
+        var anaView = PlayerView.Build(im, SightFog.Lit(im, ilib, player: "Ana"), im.SeenBy["Ana"]);
+        Check(anaView.Cells.All(c => c.X <= 4) && anaView.Pawns.Count == 1 && anaView.Lit!.All(c => c.X <= 4),
+            "sight fog, own view: a player's copy has only their heroes' sight and memory, not the other room or its hero");
+        im.PlacePawn(new Pawn { Cell = new CellKey(2, 2), TemplateId = "c", DmOnly = false });
+        im.Pawns.Remove(new CellKey(7, 2));
+        im.PlacePawn(new Pawn { Cell = new CellKey(8, 2), TemplateId = "b", DmOnly = false });
+        SightFog.Remember(im, ilib);
+        Check(im.Revealed.Contains(new CellKey(0, 0)) && SightFog.Lit(im, ilib, player: "").Contains(new CellKey(3, 3)) && !SightFog.Lit(im, ilib, player: "").Contains(new CellKey(8, 2)),
+            "sight fog, own view: what a hero nobody plays sees is everyone's");
+        var ib = MapSerializer.FromJson(MapSerializer.ToCompactJson(im));
+        Check(ib.Fog is { Shared: false } && ib.SeenBy["Bo"].SetEquals(im.SeenBy["Bo"]) && PlayerView.Build(im).SeenBy.Count == 0,
+            "sight fog, own view: the setting and each player's memory are saved, never sent");
+        var lt = MapSerializer.LibraryFromDtos(MapSerializer.LibraryToDtos(ilib));
+        Check(lt.First(t => t.Id == "a").PlayedBy == "Ana" && lt.First(t => t.Id == "c").PlayedBy is null, "heroes: who plays a pawn type is saved with it");
+    }
+    // checks as a player sees it: an orc out of sight neither blocks nor shows
+    {
+        var bd = Two();
+        bd.Doors.Values.First().State = DoorState.Open;
+        SightFog.Remember(bd, lib);
+        bd.Doors.Values.First().State = DoorState.Closed;
+        var blit = SightFog.Lit(bd, lib);
+        var bshown = new HashSet<CellKey>(bd.Revealed); bshown.UnionWith(blit);
+        string? free, plain;
+        using (PlayerPawns.SeenAs(new PlayerPawns.PlayerSight(bshown, blit))) free = PlayerPawns.CheckDeploy(bd, lib, new List<(string, CellKey)> { ("hero", new CellKey(7, 2)) });
+        plain = PlayerPawns.CheckDeploy(bd, lib, new List<(string, CellKey)> { ("hero", new CellKey(7, 2)) });
+        Check(free is null && plain is not null, $"sight fog: a pawn out of the player's sight does not block them (as seen: {free ?? "ok"}, plainly: {plain})");
+    }
     // a picture map has no sight fog
     var picFog = Two();
     picFog.Backdrop = new MapBackdrop { Hash = "", Width = 100, Height = 100, CellPx = 10 };

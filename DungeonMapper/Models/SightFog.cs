@@ -13,10 +13,11 @@ namespace DungeonMapper.Models;
 /// center or a point near one of its corners is.
 public static class SightFog
 {
+    // what each hero cell sees, for one state of the walls, doors and radius
     private sealed class Cached
     {
         public long Key;
-        public HashSet<CellKey> Lit = new();
+        public Dictionary<CellKey, HashSet<CellKey>> ByHero = new();
     }
 
     private static readonly ConditionalWeakTable<MapDocument, Cached> Cache = new();
@@ -25,70 +26,97 @@ public static class SightFog
     public static IEnumerable<Pawn> Heroes(MapDocument doc, PawnLibrary lib) =>
         doc.Pawns.Values.Where(p => !p.DmOnly && PlayerPawns.Controlled(lib.Find(p.TemplateId)));
 
-    /// the cells the map's heroes see now; empty when sight fog is off or no hero stands on it
-    public static HashSet<CellKey> Lit(MapDocument doc, PawnLibrary lib, Func<string, bool>? seeThrough = null, double doorPadCells = 0)
+    /// a player's heroes: the Player types they play (PawnTemplate.PlayedBy)
+    public static bool PlayedBy(PawnTemplate? t, string player) =>
+        player.Length == 0 ? t?.PlayedBy is null : t?.PlayedBy is { } by && string.Equals(by, player, StringComparison.OrdinalIgnoreCase);
+
+    /// the cells the map's heroes see now (only those of player when given:
+    /// the heroes that player plays; "" = the heroes nobody plays); empty
+    /// when sight fog is off
+    public static HashSet<CellKey> Lit(MapDocument doc, PawnLibrary lib, Func<string, bool>? seeThrough = null, double doorPadCells = 0,
+        string? player = null)
     {
-        if (doc.Fog is not { } fog || doc.Backdrop is not null) return new();
-        var heroes = Heroes(doc, lib).Select(p => p.Cell).OrderBy(c => c.X).ThenBy(c => c.Y).ToList();
+        var lit = new HashSet<CellKey>();
+        if (doc.Fog is null || doc.Backdrop is not null) return lit;
+        foreach (var h in Heroes(doc, lib))
+            if (player is null || PlayedBy(lib.Find(h.TemplateId), player))
+                lit.UnionWith(SeenFrom(doc, h.Cell, seeThrough, doorPadCells));
+        return lit;
+    }
+
+    // the floor cells seen from a hero standing on cell h (cached while the
+    // walls, doors and radius stay the same)
+    private static HashSet<CellKey> SeenFrom(MapDocument doc, CellKey h, Func<string, bool>? seeThrough, double doorPadCells)
+    {
+        var fog = doc.Fog!;
         long key = Sight.Fingerprint(doc);
         unchecked
         {
             key = key * 31 + fog.RadiusFeet;
             key = key * 31 + doorPadCells.GetHashCode();
-            foreach (var c in heroes) key = (key * 31 + c.X) * 31 + c.Y;
             foreach (var d in doc.AllDoors()) if (seeThrough?.Invoke(d.Type) == true) key = key * 31 + d.Type.GetHashCode();
         }
         var cached = Cache.GetOrCreateValue(doc);
-        if (cached.Key == key && key != 0) return new HashSet<CellKey>(cached.Lit);
+        if (cached.Key != key) { cached.Key = key; cached.ByHero = new(); }
+        if (cached.ByHero.TryGetValue(h, out var known)) return known;
 
-        var lit = new HashSet<CellKey>();
-        if (heroes.Count > 0)
+        var lit = new HashSet<CellKey> { h };
+        var floor = doc.FloorCells();
+        if (floor.Count > 0)
         {
-            var floor = doc.FloorCells();
             var segs = Sight.Blockers(doc, doorPadCells, seeThrough);
             double r = fog.RadiusFeet / 5.0;
             if (r <= 0)
             {
                 // as far as the walls let them: past the far corner of the map
                 int x0 = floor.Min(c => c.X), y0 = floor.Min(c => c.Y), x1 = floor.Max(c => c.X), y1 = floor.Max(c => c.Y);
-                r = Math.Sqrt(Math.Pow(x1 - x0 + 2, 2) + Math.Pow(y1 - y0 + 2, 2));
+                r = Math.Sqrt(Math.Pow(Math.Max(x1, h.X) - Math.Min(x0, h.X) + 2, 2) + Math.Pow(Math.Max(y1, h.Y) - Math.Min(y0, h.Y) + 2, 2));
             }
-            foreach (var h in heroes)
-            {
-                double ox = h.X + 0.5, oy = h.Y + 0.5;
-                var poly = Sight.Visible(ox, oy, r, segs);
-                int reach = (int)Math.Ceiling(r) + 1;
-                for (int x = h.X - reach; x <= h.X + reach; x++)
-                    for (int y = h.Y - reach; y <= h.Y + reach; y++)
-                    {
-                        var c = new CellKey(x, y);
-                        if (lit.Contains(c) || !floor.Contains(c)) continue;
-                        if (Seen(poly, x, y)) lit.Add(c);
-                    }
-                lit.Add(h);
-            }
+            var poly = Sight.Visible(h.X + 0.5, h.Y + 0.5, r, segs);
+            int reach = (int)Math.Ceiling(r) + 1;
+            for (int x = h.X - reach; x <= h.X + reach; x++)
+                for (int y = h.Y - reach; y <= h.Y + reach; y++)
+                {
+                    var c = new CellKey(x, y);
+                    if (floor.Contains(c) && Seen(poly, x, y)) lit.Add(c);
+                }
         }
-        cached.Key = key;
-        cached.Lit = lit;
-        return new HashSet<CellKey>(lit);
+        if (cached.ByHero.Count > 256) cached.ByHero.Clear(); // heroes walk far: keep it small
+        cached.ByHero[h] = lit;
+        return lit;
     }
 
     /// with the campaign's see-through door types and the sight door padding setting
-    public static HashSet<CellKey> Lit(MapDocument doc, PawnLibrary lib, CampaignPresets presets, AppSettings settings) =>
-        Lit(doc, lib, n => presets.FindDoorType(n).SeeThrough, Pad(settings));
+    public static HashSet<CellKey> Lit(MapDocument doc, PawnLibrary lib, CampaignPresets presets, AppSettings settings, string? player = null) =>
+        Lit(doc, lib, n => presets.FindDoorType(n).SeeThrough, Pad(settings), player);
 
     public static int Remember(MapDocument doc, PawnLibrary lib, CampaignPresets presets, AppSettings settings) =>
         Remember(doc, lib, n => presets.FindDoorType(n).SeeThrough, Pad(settings));
 
     private static double Pad(AppSettings s) => Math.Clamp(s.SightDoorPadding, 0, AppSettings.MaxSightDoorPadding) / 60.0;
 
-    /// reveals what the heroes see (it stays revealed, dimmed for players once
-    /// out of sight): the cells newly revealed
+    /// remembers what the heroes see (it stays, dimmed once out of sight).
+    /// shared view: revealed to every player. each player their own view:
+    /// what a played hero sees goes to its player's memory (MapDocument.SeenBy),
+    /// what a hero nobody plays sees is revealed to everyone. how many cells
+    /// were new
     public static int Remember(MapDocument doc, PawnLibrary lib, Func<string, bool>? seeThrough = null, double doorPadCells = 0)
     {
-        if (doc.Fog is null) return 0;
-        var add = Lit(doc, lib, seeThrough, doorPadCells).Where(c => !doc.Revealed.Contains(c)).ToList();
-        return add.Count == 0 ? 0 : doc.SetRevealed(add, true);
+        if (doc.Fog is not { } fog || doc.Backdrop is not null) return 0;
+        int n = 0;
+        var toAll = new List<CellKey>();
+        foreach (var h in Heroes(doc, lib))
+        {
+            var seen = SeenFrom(doc, h.Cell, seeThrough, doorPadCells);
+            if (!fog.Shared && lib.Find(h.TemplateId)?.PlayedBy is { } who)
+            {
+                if (!doc.SeenBy.TryGetValue(who, out var mine)) doc.SeenBy[who] = mine = new HashSet<CellKey>();
+                foreach (var c in seen) if (!doc.Revealed.Contains(c) && mine.Add(c)) n++;
+            }
+            else toAll.AddRange(seen.Where(c => !doc.Revealed.Contains(c)));
+        }
+        if (toAll.Count > 0) n += doc.SetRevealed(toAll.Distinct().ToList(), true);
+        return n;
     }
 
     // a cell is seen when its center or a point a little in from a corner is

@@ -300,6 +300,10 @@ public sealed partial class MapDocument
     /// revealed cells outside it are drawn dim. null = no sight fog
     public HashSet<CellKey>? Lit { get; set; }
 
+    /// sight fog, each player their own view: what each player's heroes have
+    /// seen, by player name (on top of Revealed, which every player sees)
+    public Dictionary<string, HashSet<CellKey>> SeenBy { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// plugins' data in this map, by plugin id (agent/plugins.md). the core
     /// never reads inside it: saved, undone and copied whole, kept when the
     /// plugin is missing. sent to players without each section's "dm" key and
@@ -1903,6 +1907,8 @@ public sealed partial class MapDocument
         foreach (var c in other.Revealed) Revealed.Add(c);
         Fog = other.Fog?.Clone();
         Lit = other.Lit is null ? null : new HashSet<CellKey>(other.Lit);
+        SeenBy.Clear();
+        foreach (var (who, cells) in other.SeenBy) SeenBy[who] = new HashSet<CellKey>(cells);
         Key = other.Key;
         PluginData.Clear();
         foreach (var (id, data) in other.PluginData) PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
@@ -2228,5 +2234,8 @@ public sealed class SightFogSettings
 {
     public const int MaxFeet = 240;
     public int RadiusFeet { get; set; } = 30;
-    public SightFogSettings Clone() => new() { RadiusFeet = RadiusFeet };
+    /// true: the party shares one view. false: each player sees only what
+    /// their own heroes see and saw (PawnTemplate.PlayedBy)
+    public bool Shared { get; set; } = true;
+    public SightFogSettings Clone() => new() { RadiusFeet = RadiusFeet, Shared = Shared };
 }

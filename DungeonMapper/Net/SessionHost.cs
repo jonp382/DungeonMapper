@@ -79,6 +79,15 @@ public sealed class ImageRequest
 }
 
 
+/// a player claims a Player pawn type as theirs (Claim) or lets it go
+public sealed class HeroClaimRequest
+{
+    public required string Name { get; init; }
+    public required string TemplateId { get; init; }
+    public bool Claim { get; init; }
+    internal object? Peer { get; init; }
+}
+
 /// a player adds or changes a Player pawn template
 public sealed class TemplateRequest
 {
@@ -98,6 +107,7 @@ public sealed class SessionHost : IDisposable
         public HashSet<string> Tiles = new(); // picture map tile keys this player has
         public readonly SemaphoreSlim Lock = new(1, 1);
         public DateTime LastPing = DateTime.MinValue;
+        public string? LastKey; // the state this player was sent last
     }
 
     /// the shortest gap between two pings from one player; faster ones are dropped
@@ -128,12 +138,16 @@ public sealed class SessionHost : IDisposable
     public event Action<ImageRequest>? ImageRequested;
     /// a player added or changed a Player pawn template
     public event Action<TemplateRequest>? TemplateRequested;
+    /// a player claimed a hero or let one go
+    public event Action<HeroClaimRequest>? HeroClaimRequested;
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private readonly List<Peer> _peers = new();
     private NetMessage? _state;
     private string? _stateKey;
+    // sight fog, each player their own view: their own state, by name
+    private Dictionary<string, (NetMessage msg, string key)> _perPlayer = new();
     // the encoded tiles the current state lists (key -> webp)
     private Dictionary<string, byte[]> _tileData = new();
     private readonly object _gate = new();
@@ -166,31 +180,46 @@ public sealed class SessionHost : IDisposable
         foreach (var p in peers) p.Client.Dispose();
         _state = null;
         _stateKey = null;
+        _perPlayer = new();
         _tileData = new();
         if (peers.Count > 0) PlayersChanged?.Invoke();
     }
 
     public void Dispose() => Stop();
 
-    /// sends the package to every player when it differs from the last one.
-    /// returns true when it was new
-    public bool Publish(string mapName, PlayerPackage package)
+    /// sends the package to every player when it differs from what that
+    /// player was sent last. perPlayer (sight fog, each player their own
+    /// view): a player named there gets that package instead. returns true
+    /// when anyone was sent something new
+    public bool Publish(string mapName, PlayerPackage package, IReadOnlyDictionary<string, PlayerPackage>? perPlayer = null)
     {
-        var msg = new NetMessage { Type = "state", MapName = mapName, Package = MapSerializer.PackageToWire(package) };
-        // tile keys are hashes of their bytes, so the state's json covers them
-        string key = JsonSerializer.Serialize(msg, DmJson.Default.NetMessage);
+        (NetMessage, string) Make(PlayerPackage p)
+        {
+            var m = new NetMessage { Type = "state", MapName = mapName, Package = MapSerializer.PackageToWire(p) };
+            // tile keys are hashes of their bytes, so the state's json covers them
+            return (m, JsonSerializer.Serialize(m, DmJson.Default.NetMessage));
+        }
+        var (msg, key) = Make(package);
+        var per = new Dictionary<string, (NetMessage, string)>();
+        foreach (var (name, p) in perPlayer ?? new Dictionary<string, PlayerPackage>()) per[name] = Make(p);
         var tiles = package.Map.Backdrop?.TileData is { } td ? new Dictionary<string, byte[]>(td) : new Dictionary<string, byte[]>();
+        List<(Peer peer, NetMessage msg)> sends = new();
         lock (_gate)
         {
-            if (key == _stateKey) return false;
             _state = msg;
             _stateKey = key;
             _tileData = tiles;
+            _perPlayer = per;
+            foreach (var p in _peers)
+            {
+                var (m, k) = per.TryGetValue(p.Name, out var own) ? own : (msg, key);
+                if (p.LastKey == k) continue;
+                p.LastKey = k;
+                sends.Add((p, m));
+            }
         }
-        List<Peer> peers;
-        lock (_gate) peers = _peers.ToList();
-        foreach (var p in peers) _ = Task.Run(() => SendState(p, msg, tiles));
-        return true;
+        foreach (var (p, m) in sends) _ = Task.Run(() => SendState(p, m, tiles));
+        return sends.Count > 0;
     }
 
     /// the DM pings a cell: every player sees it
@@ -232,6 +261,7 @@ public sealed class SessionHost : IDisposable
     public void Notice(ImageRequest r, string reason) => Notice(r.Peer, reason);
     public void Notice(TemplateRequest r, string reason) => Notice(r.Peer, reason);
     public void Notice(AddonActionRequest r, string reason) => Notice(r.Peer, reason);
+    public void Notice(HeroClaimRequest r, string reason) => Notice(r.Peer, reason);
 
     private void OnAddonAction(Peer from, NetMessage m)
     {
@@ -391,12 +421,26 @@ public sealed class SessionHost : IDisposable
                 return;
             }
             peer = new Peer { Client = c, Stream = s, Name = string.IsNullOrWhiteSpace(hello.Name) ? "player" : hello.Name.Trim() };
+            // a name is who plays which hero: two players may not share one
+            bool taken;
+            lock (_gate) taken = _peers.Any(p => string.Equals(p.Name, peer.Name, StringComparison.OrdinalIgnoreCase));
+            if (taken)
+            {
+                await NetProtocol.WriteAsync(s, new NetMessage { Type = "refuse", Reason = $"someone called {peer.Name} is already in this session: join with another name" }, ct);
+                c.Dispose();
+                return;
+            }
             await NetProtocol.WriteAsync(s, new NetMessage { Type = "welcome", Session = SessionName, App = NetProtocol.AppVersion }, ct);
             lock (_gate) _peers.Add(peer);
             PlayersChanged?.Invoke();
             NetMessage? state;
             Dictionary<string, byte[]> tiles;
-            lock (_gate) { state = _state; tiles = _tileData; }
+            lock (_gate)
+            {
+                state = _perPlayer.TryGetValue(peer.Name, out var own) ? own.msg : _state;
+                peer.LastKey = _perPlayer.TryGetValue(peer.Name, out var ownKey) ? ownKey.key : _stateKey;
+                tiles = _tileData;
+            }
             if (state is not null) await SendState(peer, state, tiles);
             // players send pings, pawn and label requests; read until they leave
             while (await NetProtocol.ReadAsync(s, ct) is { } m)
@@ -408,6 +452,8 @@ public sealed class SessionHost : IDisposable
                 else if (m.Type is "image_set" or "image_delete") OnImage(peer, m);
                 else if (m.Type == "template_set") OnTemplate(peer, m);
                 else if (m.Type == "addon_action") OnAddonAction(peer, m);
+                else if (m.Type == "hero_claim" && !string.IsNullOrEmpty(m.TemplateId))
+                    HeroClaimRequested?.Invoke(new HeroClaimRequest { Name = peer.Name, TemplateId = m.TemplateId, Claim = m.Action != "release", Peer = peer });
             }
         }
         catch (Exception) { }

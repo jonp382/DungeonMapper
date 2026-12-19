@@ -23,6 +23,8 @@ public sealed class SessionClient : IDisposable
     private bool _closed;
 
     public string SessionName { get; }
+    /// the name this player joined with (who plays which hero goes by it)
+    public string PlayerName { get; private init; } = "player";
 
     /// the map name and package, each time the host sends one
     public event Action<string, PlayerPackage>? StateReceived;
@@ -60,6 +62,10 @@ public sealed class SessionClient : IDisposable
         Send(new NetMessage { Type = "pawn_deploy", Placements = pawns.Select(p => new PawnPlacement { TemplateId = p.id, X = p.cell.X, Y = p.cell.Y }).ToList() });
 
     /// asks the DM to keep a formation (new or changed, by id)
+    /// claims a Player pawn type as this player's hero, or lets it go
+    public Task SendHeroClaim(string templateId, bool claim) =>
+        Send(new NetMessage { Type = "hero_claim", TemplateId = templateId, Action = claim ? "claim" : "release" });
+
     public Task SendFormation(Formation f) => Send(new NetMessage { Type = "formation_set", Formation = f });
 
     /// asks the DM to delete a formation
@@ -119,7 +125,7 @@ public sealed class SessionClient : IDisposable
             if (reply is null) throw new SessionRefusedException("the host closed the connection");
             if (reply.Type == "refuse") throw new SessionRefusedException(reply.Reason ?? "refused");
             if (reply.Type != "welcome") throw new SessionRefusedException("not a Dungeon Mapper host");
-            return new SessionClient(c, reply.Session ?? "session");
+            return new SessionClient(c, reply.Session ?? "session") { PlayerName = name };
         }
         catch (OperationCanceledException)
         {

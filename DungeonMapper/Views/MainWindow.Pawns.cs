@@ -203,6 +203,7 @@ public partial class MainWindow
         _pawnRecentHost!.Children.Clear();
         var recent = Joined ? new List<PawnTemplate>() : ActiveLibrary.Recent.Select(ActiveLibrary.Find).Where(t => t is not null).Cast<PawnTemplate>().ToList();
         _pawnRecentHost.IsVisible = recent.Count > 0;
+        if (Joined && _client is { } me) AddHeroClaims(_pawnRecentHost, me);
         if (recent.Count > 0)
         {
             _pawnRecentHost.Children.Add(Tx("recently placed", "colhead"));
@@ -219,6 +220,44 @@ public partial class MainWindow
         }
         RefreshFormations();
         RefreshPawnList();
+    }
+
+    // a player: which heroes they play. a free one can be claimed, their own
+    // let go; one another player plays shows who (the DM decides in the end)
+    private void AddHeroClaims(StackPanel host, Net.SessionClient me)
+    {
+        var heroes = PanelLibrary.Pawns.Where(PlayerPawns.Controlled).OrderBy(t => PawnName(t), StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (heroes.Count == 0) return;
+        host.IsVisible = true;
+        host.Children.Add(Tx("your heroes", "colhead"));
+        foreach (var t in heroes)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new(0, 1) };
+            var icon = PawnIcon(t, 18);
+            icon.Margin = new(0, 0, 6, 0);
+            row.Children.Add(icon);
+            var name = Tx(PawnName(t), "body");
+            Grid.SetColumn(name, 1);
+            row.Children.Add(name);
+            Control right;
+            if (SightFog.PlayedBy(t, me.PlayerName))
+            {
+                var b = Btn("yours · let go");
+                b.Click += (_, _) => _ = me.SendHeroClaim(t.Id, false);
+                right = b;
+            }
+            else if (t.PlayedBy is { } other) right = Tx($"{other} plays", "muted");
+            else
+            {
+                var b = Btn("play");
+                b.Click += (_, _) => _ = me.SendHeroClaim(t.Id, true);
+                right = b;
+            }
+            right.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(right, 2);
+            row.Children.Add(right);
+            host.Children.Add(row);
+        }
     }
 
     private void SetPawnFilter(string f)

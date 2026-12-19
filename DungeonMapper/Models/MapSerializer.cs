@@ -43,6 +43,8 @@ public sealed class MapFileDto
     [JsonPropertyName("sight_fog")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SightFogDto? Fog { get; set; }
     // the players' copy: the cells their heroes see now; absent = no sight fog
     [JsonPropertyName("lit")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? Lit { get; set; }
+    // sight fog, each player their own view: what each player has seen, by name; absent = none
+    [JsonPropertyName("seen_by")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, List<string>>? SeenBy { get; set; }
     // plugins' data, by plugin id (MapDocument.PluginData). absent = none
     [JsonPropertyName("plugins")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, System.Text.Json.Nodes.JsonObject>? Plugins { get; set; }
     // a picture map's picture and grid (Models/MapPicture.cs). absent = a drawn map
@@ -263,6 +265,7 @@ public sealed class PawnTemplateDto
     [JsonPropertyName("image_ext")] public string ImageExt { get; set; } = "";
     [JsonPropertyName("favorite")] public bool Favorite { get; set; }
     [JsonPropertyName("hero")] public bool Hero { get; set; }
+    [JsonPropertyName("played_by")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlayedBy { get; set; }
 }
 
 /// one status on a placed pawn (also sent by players: pawn_status)
@@ -776,6 +779,7 @@ public static class MapSerializer
                 ImageB64 = t.ImageB64, ImageExt = t.ImageExt,
                 Favorite = t.Favorite,
                 Hero = t.Hero,
+                PlayedBy = t.PlayedBy,
             });
         return list;
     }
@@ -796,6 +800,7 @@ public static class MapSerializer
                 ImageB64 = d.ImageB64, ImageExt = d.ImageExt,
                 Favorite = d.Favorite,
                 Hero = d.Hero,
+                PlayedBy = string.IsNullOrWhiteSpace(d.PlayedBy) ? null : d.PlayedBy.Trim(),
             });
         }
         return list;
@@ -940,7 +945,9 @@ public static class MapSerializer
             });
         foreach (var im in doc.Images) dto.Images.Add(ImageToDto(im));
         foreach (var c in doc.Revealed) dto.Revealed.Add(Key(c));
-        if (doc.Fog is { } fog) dto.Fog = new SightFogDto { Radius = fog.RadiusFeet };
+        if (doc.Fog is { } fog) dto.Fog = new SightFogDto { Radius = fog.RadiusFeet, Own = !fog.Shared };
+        if (doc.SeenBy.Count > 0)
+            dto.SeenBy = doc.SeenBy.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value.Select(Key).OrderBy(x => x, StringComparer.Ordinal).ToList());
         if (doc.Lit is { } lit) dto.Lit = lit.Select(Key).ToList();
         if (doc.PluginData.Count > 0)
             dto.Plugins = doc.PluginData.ToDictionary(kv => kv.Key, kv => (System.Text.Json.Nodes.JsonObject)kv.Value.DeepClone());
@@ -1008,7 +1015,14 @@ public static class MapSerializer
             }
         foreach (var s in dto.Revealed ?? new())
             if (TryParseCell(s, out var c)) doc.Revealed.Add(c);
-        if (dto.Fog is { } fog) doc.Fog = new SightFogSettings { RadiusFeet = Math.Clamp(fog.Radius, 0, SightFogSettings.MaxFeet) };
+        if (dto.Fog is { } fog) doc.Fog = new SightFogSettings { RadiusFeet = Math.Clamp(fog.Radius, 0, SightFogSettings.MaxFeet), Shared = !fog.Own };
+        foreach (var (who, cells) in dto.SeenBy ?? new())
+        {
+            if (string.IsNullOrWhiteSpace(who)) continue;
+            var set = new HashSet<CellKey>();
+            foreach (var s in cells ?? new()) if (TryParseCell(s, out var c)) set.Add(c);
+            doc.SeenBy[who] = set;
+        }
         if (dto.Lit is { } lit)
         {
             doc.Lit = new HashSet<CellKey>();
@@ -1118,4 +1132,6 @@ public static class MapSerializer
 public sealed class SightFogDto
 {
     [JsonPropertyName("radius")] public int Radius { get; set; }
+    // each player their own view; absent = the party shares one
+    [JsonPropertyName("own_view")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Own { get; set; }
 }

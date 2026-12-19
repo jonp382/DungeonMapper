@@ -102,6 +102,14 @@ public partial class MainWindow
                 CommitStep(v ? "sight fog on" : "sight fog off");
                 BuildRevealPanel(); Canvas.Refresh(); FocusCanvas();
             }, "what heroes have seen stays revealed, dimmed and empty once out of sight.");
+            if (_doc.Fog is { } own)
+                ToolPanel.AddCheck("each player sees only their own heroes", !own.Shared, v =>
+                {
+                    if (_doc.Fog is not { } f || f.Shared == !v) return;
+                    f.Shared = !v;
+                    CommitStep(v ? "each player their own view" : "the party shares one view");
+                    Canvas.Refresh(); FocusCanvas();
+                }, "harder: a player sees and remembers only what the heroes they play see. players pick their heroes when they join; change it in the hosting window.");
             if (_doc.Fog is { } fog)
                 ToolPanel.AddSlider("light radius", 0, SightFogSettings.MaxFeet, 5, fog.RadiusFeet, v =>
                 {

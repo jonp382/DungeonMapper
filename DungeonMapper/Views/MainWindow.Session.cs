@@ -145,6 +145,7 @@ public partial class MainWindow
             var players = _host.Players;
             body.Children.Add(FieldLabel("players"));
             body.Children.Add(new Border { Classes = { "infobox" }, Child = Tx(players.Count == 0 ? "nobody yet" : string.Join(", ", players), "body") });
+            AddHeroPlayers(body, players);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 8, 0, 0) };
             var stop = Btn("stop hosting", danger: true);
             var close = Btn("close");
@@ -157,6 +158,33 @@ public partial class MainWindow
         ShowModal(460, _host is null ? 470 : 440, _host is null ? "Host a session" : "Hosting", _host is null ? null : _host.SessionName,
             new ScrollViewer { Content = body });
         _modalKind = "host";
+    }
+
+    // who plays which hero (Player pawn types): players claim theirs when they
+    // join; the DM can give any to a joined player or to nobody
+    private void AddHeroPlayers(StackPanel body, List<string> players)
+    {
+        var heroes = ActiveLibrary.Pawns.Where(PlayerPawns.Controlled).OrderBy(t => PawnName(t), StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (heroes.Count == 0) return;
+        body.Children.Add(FieldLabel("heroes"));
+        foreach (var t in heroes)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,160"), Margin = new(0, 1) };
+            row.Children.Add(Tx(PawnName(t), "body"));
+            var names = new List<string> { "nobody" };
+            names.AddRange(players);
+            if (t.PlayedBy is { } by && !names.Contains(by, StringComparer.OrdinalIgnoreCase)) names.Add(by);
+            var pick = new ComboBox { ItemsSource = names, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = t.Id };
+            pick.SelectedItem = t.PlayedBy is { } cur ? names.First(n => string.Equals(n, cur, StringComparison.OrdinalIgnoreCase)) : "nobody";
+            pick.SelectionChanged += (_, _) =>
+            {
+                if (pick.SelectedItem is not string n) return;
+                SetHeroPlayer(t, n == "nobody" ? null : n);
+            };
+            Grid.SetColumn(pick, 1);
+            row.Children.Add(pick);
+            body.Children.Add(row);
+        }
     }
 
     private void AddShownMapChips(StackPanel body)
@@ -193,6 +221,7 @@ public partial class MainWindow
         host.AddonActionRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnAddonActionRequest(host, r); });
         host.TemplateRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnTemplateRequest(host, r); });
         host.ImageRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnImageRequest(host, r); });
+        host.HeroClaimRequested += r => Dispatcher.UIThread.Post(() => { if (_host == host) OnHeroClaim(host, r); });
         host.PlayersChanged += () => Dispatcher.UIThread.Post(() =>
         {
             RefreshSessionUi();
@@ -220,10 +249,26 @@ public partial class MainWindow
     {
         if (_host is null) return;
         var shown = ShownMap();
+        // sight fog, each player their own view: a package per player, with
+        // what their own heroes see and saw. everyone else (and anyone not yet
+        // known) gets the shared part: what heroes nobody plays see
+        bool own = shown?.Doc.Fog is { Shared: false } && shown.Doc.Backdrop is null;
         var pkg = shown is null
             ? new PlayerPackage()
             : PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets, _project.PluginData,
-                SightFog.Lit(shown.Doc, ActiveLibrary, ActivePresets, _settings));
+                own ? UnplayedLit(shown.Doc) : SightFog.Lit(shown.Doc, ActiveLibrary, ActivePresets, _settings));
+        Dictionary<string, PlayerPackage>? perPlayer = null;
+        if (own && shown is not null)
+        {
+            perPlayer = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in _host.Players)
+            {
+                var lit = SightFog.Lit(shown.Doc, ActiveLibrary, ActivePresets, _settings, name);
+                lit.UnionWith(UnplayedLit(shown.Doc));
+                perPlayer[name] = PlayerView.Package(shown.Doc, ActiveLibrary, ActiveObjects, ActivePresets, _project.PluginData,
+                    lit, shown.Doc.SeenBy.GetValueOrDefault(name));
+            }
+        }
         if (shown?.Doc.Backdrop is { } b && pkg.Map.Backdrop is { } pb)
         {
             // a picture map: the masked tiles. built off the ui thread; while a
@@ -256,7 +301,7 @@ public partial class MainWindow
                 return;
             }
         }
-        if (_host.Publish(shown?.Name ?? "", pkg)) RefreshSessionUi();
+        if (_host.Publish(shown?.Name ?? "", pkg, perPlayer)) RefreshSessionUi();
     }
 
     // picture maps: cuts the picture into masked tiles for players (one build at a time)
@@ -267,12 +312,78 @@ public partial class MainWindow
     // a player moves, places, sets the status of or deploys Player pawns on
     // the map shown to players. checked again here against the real map and
     // library, applied as one undo step of that map and sent back out
+    // sight fog: what the heroes nobody plays see (everyone shares it)
+    private HashSet<CellKey> UnplayedLit(MapDocument doc) => SightFog.Lit(doc, ActiveLibrary, ActivePresets, _settings, "");
+
+    // a player claims a hero (a Player pawn type nobody else plays) or lets theirs go
+    private void OnHeroClaim(SessionHost host, HeroClaimRequest r)
+    {
+        var t = ActiveLibrary.Find(r.TemplateId);
+        if (t is null || !PlayerPawns.Controlled(t)) { host.Notice(r, "that is not a player pawn"); return; }
+        if (r.Claim)
+        {
+            if (SightFog.PlayedBy(t, r.Name)) return;
+            if (t.PlayedBy is { } other) { host.Notice(r, $"{other} plays {PawnName(t)}"); return; }
+            t.PlayedBy = r.Name;
+            SetStatus($"{r.Name} plays {PawnName(t)}", StatusKind.Player);
+        }
+        else
+        {
+            if (!SightFog.PlayedBy(t, r.Name)) return;
+            t.PlayedBy = null;
+            SetStatus($"{r.Name} no longer plays {PawnName(t)}", StatusKind.Player);
+        }
+        CommitCampaignStep(StatusText.Text ?? "hero claimed");
+        if (ModalOverlay.IsVisible && _modalKind == "host") ShowHostSession();
+        PublishNow();
+    }
+
+    // the DM gives a hero to a player (or to nobody)
+    private void SetHeroPlayer(PawnTemplate t, string? player)
+    {
+        if (string.Equals(t.PlayedBy, player, StringComparison.OrdinalIgnoreCase)) return;
+        t.PlayedBy = string.IsNullOrWhiteSpace(player) ? null : player;
+        CommitCampaignStep(player is null ? $"nobody plays {PawnName(t)}" : $"{player} plays {PawnName(t)}");
+        PublishNow();
+    }
+
+    // sight fog: what that player sees, so their requests are judged by it
+    // (a pawn out of their sight neither blocks them nor can be moved)
+    private PlayerPawns.PlayerSight? SightOf(MapDocument doc, string player)
+    {
+        if (doc.Fog is not { } fog || doc.Backdrop is not null) return null;
+        var lit = fog.Shared ? SightFog.Lit(doc, ActiveLibrary, ActivePresets, _settings) : SightFog.Lit(doc, ActiveLibrary, ActivePresets, _settings, player);
+        if (!fog.Shared) lit.UnionWith(UnplayedLit(doc));
+        var shown = new HashSet<CellKey>(doc.Revealed);
+        shown.UnionWith(lit);
+        if (!fog.Shared && doc.SeenBy.TryGetValue(player, out var mine)) shown.UnionWith(mine);
+        return new PlayerPawns.PlayerSight(shown, lit);
+    }
+
+    // a hero someone else plays: only they move it or set its statuses
+    private string? NotYourHero(MapDocument doc, PawnRequest r)
+    {
+        var lib = ActiveLibrary;
+        IEnumerable<string> ids = r.Action switch
+        {
+            PawnAction.Move => doc.Pawns.TryGetValue(r.From, out var p) ? new[] { p.TemplateId } : Array.Empty<string>(),
+            PawnAction.Status => doc.Pawns.TryGetValue(r.To, out var s) ? new[] { s.TemplateId } : Array.Empty<string>(),
+            PawnAction.Place => new[] { r.TemplateId },
+            PawnAction.MoveMany => r.Moves.Select(m => doc.Pawns.TryGetValue(m.from, out var q) ? q.TemplateId : "").ToArray(),
+            _ => r.Placements.Select(x => x.id).ToArray(),
+        };
+        foreach (var id in ids)
+            if (lib.Find(id) is { PlayedBy: { } by } t && !SightFog.PlayedBy(t, r.Name)) return $"{by} plays {PawnName(t)}";
+        return null;
+    }
+
     private void OnPawnRequest(SessionHost host, PawnRequest r)
     {
         var shown = ShownMap();
         if (shown is null) { host.Notice(r, "the DM is not showing a map"); return; }
         var doc = shown.Doc;
         var lib = ActiveLibrary;
+        using var seenAs = PlayerPawns.SeenAs(SightOf(doc, r.Name));
         bool OnOtherMap(string id) => _project.Maps.Any(m => m.Doc != doc && m.Doc.Pawns.Values.Any(p => p.TemplateId == id));
         string Name(string id) => lib.Find(id) is { } tpl ? PawnName(tpl) : "pawn";
         string? why = r.Action switch
@@ -283,6 +394,7 @@ public partial class MainWindow
             PawnAction.MoveMany => PlayerPawns.CheckMoveMany(doc, lib, r.Moves),
             _ => PlayerPawns.CheckDeploy(doc, lib, r.Placements, OnOtherMap),
         };
+        why ??= NotYourHero(doc, r);
         if (why is not null) { host.Notice(r, why); return; }
         // pawns players can not see on the landing cells step aside (user,
         // Dec 8): refusing the move would show players where they stand

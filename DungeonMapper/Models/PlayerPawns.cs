@@ -19,14 +19,33 @@ public static class PlayerPawns
     /// a cell players see: revealed (drawn maps, and the players' copy of a
     /// picture map), or with its center in the picture's revealed part (the
     /// DM's picture map), as PlayerView decides what to send
-    public static bool Shown(MapDocument doc, CellKey c) => doc.Revealed.Contains(c) || PlayerView.PictureCellShown(doc, c);
+    public static bool Shown(MapDocument doc, CellKey c) =>
+        _seenAs is { } a ? a.Shown.Contains(c) : doc.Revealed.Contains(c) || PlayerView.PictureCellShown(doc, c);
+
+    /// what one player sees under sight fog (the DM's app checks their
+    /// requests by it): the cells shown to them, and the lit cells where they
+    /// see pawns (null: every shown cell)
+    public sealed record PlayerSight(HashSet<CellKey> Shown, HashSet<CellKey>? Lit);
+
+    [ThreadStatic] private static PlayerSight? _seenAs;
+
+    /// the checks below judge by what this player sees until disposed
+    public static IDisposable SeenAs(PlayerSight? s)
+    {
+        var before = _seenAs;
+        _seenAs = s;
+        return new Restore(() => _seenAs = before);
+    }
+
+    private sealed class Restore(Action undo) : IDisposable { public void Dispose() => undo(); }
 
     /// a cell a pawn can stand on: floor, or anywhere over a picture map's picture
     public static bool Ground(MapDocument doc, CellKey c) =>
         doc.IsFloorCell(c) || (doc.Backdrop is { } b && PlayerView.OnPicture(b, c));
 
     /// a pawn the players see: not DM only, on a shown cell
-    public static bool Visible(MapDocument doc, Pawn p) => !p.DmOnly && Shown(doc, p.Cell);
+    public static bool Visible(MapDocument doc, Pawn p) =>
+        !p.DmOnly && Shown(doc, p.Cell) && (_seenAs?.Lit is not { } lit || lit.Contains(p.Cell));
 
     // shown ground: where a player may put a pawn, if nothing is on it
     private static bool OpenGround(MapDocument doc, CellKey c) => Shown(doc, c) && Ground(doc, c);

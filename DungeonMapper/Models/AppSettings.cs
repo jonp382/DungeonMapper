@@ -77,6 +77,9 @@ public sealed class PawnTemplate
     // a hero is one of a kind across the campaign: placing it again moves the
     // existing copy instead of adding a second one
     [JsonPropertyName("hero")] public bool Hero { get; set; }
+    // the player who plays this Player pawn (the name they joined with):
+    // they claim it when they join, the DM can change it. null = nobody yet
+    [JsonPropertyName("played_by")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlayedBy { get; set; }
 
     /// Affiliation default colors: outer bright, inner dark accent.
     public static ((int r, int g, int b) outer, (int r, int g, int b) inner) AffiliationColors(string aff) => aff switch

@@ -35,9 +35,11 @@ public static class PlayerView
     /// lit: with sight fog on (doc.Fog), the cells the heroes see now
     /// (SightFog.Lit). they count as revealed, they go as the copy's Lit, and
     /// pawns go only on them (what is out of sight shows dim and empty)
-    public static MapDocument Build(MapDocument doc, HashSet<CellKey>? lit = null)
+    /// seen: that player's own memory (sight fog, each player their own view)
+    public static MapDocument Build(MapDocument doc, HashSet<CellKey>? lit = null, IEnumerable<CellKey>? seen = null)
     {
         var shown = new HashSet<CellKey>(doc.Revealed.Where(doc.IsFloorCell));
+        if (seen is not null && doc.Fog is not null) shown.UnionWith(seen.Where(doc.IsFloorCell));
         var litNow = doc.Fog is not null && doc.Backdrop is null ? new HashSet<CellKey>((lit ?? new()).Where(doc.IsFloorCell)) : null;
         if (litNow is not null) shown.UnionWith(litNow);
         // the map's key stays: a player's addon names the shown map by it
@@ -156,9 +158,10 @@ public static class PlayerView
     }
 
     public static PlayerPackage Package(MapDocument doc, PawnLibrary library, ObjectLibrary objects, CampaignPresets presets,
-        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject>? campaign = null, HashSet<CellKey>? lit = null)
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject>? campaign = null, HashSet<CellKey>? lit = null,
+        IEnumerable<CellKey>? seen = null)
     {
-        var map = Build(doc, lit);
+        var map = Build(doc, lit, seen);
 
         var lib = new PawnLibrary();
         // the players' own pawns always go, so they can place them, and the

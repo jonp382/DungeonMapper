@@ -93,6 +93,7 @@ public partial class MainWindow
                 // the DM's fields (affiliation, hero) come from the DM
                 local.Affiliation = incoming.Pawns[i].Affiliation;
                 local.Hero = incoming.Pawns[i].Hero;
+                local.PlayedBy = incoming.Pawns[i].PlayedBy;
                 incoming.Pawns[i] = local;
             }
             else incoming.Pawns.Add(local);
@@ -103,7 +104,8 @@ public partial class MainWindow
         {
             int i = incoming.Pawns.FindIndex(p => p.Id == edit);
             if (i >= 0 && !ReferenceEquals(incoming.Pawns[i], open) && SameTemplate(incoming.Pawns[i], open)
-                && incoming.Pawns[i].Affiliation == open.Affiliation && incoming.Pawns[i].Hero == open.Hero)
+                && incoming.Pawns[i].Affiliation == open.Affiliation && incoming.Pawns[i].Hero == open.Hero
+                && incoming.Pawns[i].PlayedBy == open.PlayedBy)
                 incoming.Pawns[i] = open;
         }
     }
