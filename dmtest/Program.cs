@@ -2927,6 +2927,18 @@ Check(sp.Red == 200 && sp.Green == 20 && sp.Blue == 20, "pawn compress: solid co
     thick.Canvas.Settings.WallThickness = 500;
     var cp = thick.PixelAt(thick.Render(), 100, 95);
     Check(!(cp.r == 235 && cp.g == 235 && cp.b == 240), "wall thickness: clamped to 20 pixels");
+
+    // walls are drawn as cached straight runs: a run of three, then the middle
+    // one taken away, must show the gap on the next frame
+    using var run = new CanvasHarness();
+    for (int x = 1; x <= 3; x++) run.Doc.SetWall(EdgeKey.Normalize(new CellKey(x, 1), Side.North), true);
+    var r1 = run.Render();
+    bool Wall((byte r, byte g, byte b, byte a) p) => p.r == 235 && p.g == 235 && p.b == 240; // the default wall color
+    Check(Wall(run.PixelAt(r1, 100, 80)) && Wall(run.PixelAt(r1, 140, 80)) && Wall(run.PixelAt(r1, 180, 80)), "walls: a straight run of three draws along its length");
+    run.Doc.SetWall(EdgeKey.Normalize(new CellKey(2, 1), Side.North), false);
+    run.Canvas.InvalidateVisual();
+    var r2 = run.Render();
+    Check(Wall(run.PixelAt(r2, 100, 80)) && !Wall(run.PixelAt(r2, 140, 80)) && Wall(run.PixelAt(r2, 180, 80)), "walls: a wall taken from a run leaves a gap at once");
 }
 
 // DOTBENCH=1: time frames over an eased zoom sweep, then exit (not a check).

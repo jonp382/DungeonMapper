@@ -750,6 +750,62 @@ public sealed partial class MapCanvas : Control
         return shapes;
     }
 
+    // straight walls joined into runs along each cell line: (horizontal, line, from, to)
+    private (MapDocument doc, long print, List<(bool, int, int, int)> runs)? _wallRunCache;
+
+    private List<(bool horizontal, int line, int from, int to)> WallRunsNow()
+    {
+        long print = Sight.Fingerprint(Document);
+        if (_wallRunCache is { } c && ReferenceEquals(c.doc, Document) && c.print == print) return c.runs;
+        var lines = new Dictionary<(bool, int), List<int>>();
+        foreach (var (e, has) in Document.Walls)
+        {
+            if (!has) continue;
+            var (a, b) = EdgeSegment(e);
+            bool h = a.Y == b.Y;
+            var key = (h, (int)(h ? a.Y : a.X));
+            if (!lines.TryGetValue(key, out var l)) lines[key] = l = new List<int>();
+            l.Add((int)(h ? a.X : a.Y));
+        }
+        var runs = new List<(bool, int, int, int)>();
+        foreach (var ((h, line), idx) in lines)
+        {
+            idx.Sort();
+            for (int i = 0; i < idx.Count;)
+            {
+                int j = i;
+                while (j + 1 < idx.Count && idx[j + 1] <= idx[j] + 1) j++;
+                runs.Add((h, line, idx[i], idx[j] + 1));
+                i = j + 1;
+            }
+        }
+        _wallRunCache = (Document, print, runs);
+        return runs;
+    }
+
+    /// every straight wall in one shape, a figure per run, so the GPU gets one
+    /// draw, not one per wall (user, Dec 18: walls and doors off gave ~+10 fps).
+    /// each figure keeps the pen's square caps, so corners close as before;
+    /// a run covers what its walls drew one by one (the pen is opaque)
+    private void DrawWallRuns(DrawingContext ctx, Point topLeft, Point bottomRight)
+    {
+        var geo = new StreamGeometry();
+        bool any = false;
+        using (var g = geo.Open())
+        {
+            foreach (var (h, line, from, to) in WallRunsNow())
+            {
+                if (h ? line < topLeft.Y || line > bottomRight.Y || to < topLeft.X || from > bottomRight.X
+                      : line < topLeft.X || line > bottomRight.X || to < topLeft.Y || from > bottomRight.Y) continue;
+                g.BeginFigure(h ? WorldToScreen(from, line) : WorldToScreen(line, from), false);
+                g.LineTo(h ? WorldToScreen(to, line) : WorldToScreen(line, to));
+                g.EndFigure(false);
+                any = true;
+            }
+        }
+        if (any) ctx.DrawGeometry(null, WallPen, geo);
+    }
+
     private void DrawWallShadow(DrawingContext ctx, Point topLeft, Point bottomRight)
     {
         _wallShadowPeak = null;
@@ -1377,16 +1433,7 @@ public sealed partial class MapCanvas : Control
         // window: a 100x100 room adds 400 perimeter walls, and the old loop
         // iterated every wall in the document on every frame, on-screen or not.
         bool benchNoWalls = BenchSkip.Contains("walls"); //BENCH
-        foreach (var (e, has) in Document.Walls)
-        {
-            if (!has || benchNoWalls) continue; //BENCH
-            var seg = EdgeSegment(e);
-            if (Math.Max(seg.a.X, seg.b.X) < topLeft.X || Math.Min(seg.a.X, seg.b.X) > bottomRight.X
-                || Math.Max(seg.a.Y, seg.b.Y) < topLeft.Y || Math.Min(seg.a.Y, seg.b.Y) > bottomRight.Y) continue;
-            var a = WorldToScreen(seg.a.X, seg.a.Y);
-            var b = WorldToScreen(seg.b.X, seg.b.Y);
-            ctx.DrawLine(WallPen, a, b);
-        }
+        if (!benchNoWalls) DrawWallRuns(ctx, topLeft, bottomRight); //BENCH
         // doors after every wall: the door wall gap setting can clear part of
         // the next wall along, which a later wall would otherwise draw over
         foreach (var (e, door) in Document.Doors)
