@@ -64,13 +64,19 @@ public static class CheckPlugins
         m.Discover();
         Console.WriteLine($"DungeonMapper {Net.NetProtocol.AppVersion}, addon API {AddonApi.Version}, plugins in {m.Folder}");
         if (m.Plugins.Count == 0) Console.WriteLine("  no plugins found");
+        bool allOk = true;
         foreach (var p in m.Plugins)
         {
+            // each one from a clean start: one left on by an earlier check (a
+            // required or optional addon) would later be stopped, and marked
+            // failed, when what it needs is switched off
+            m.StopAll();
             m.Enable(p);
             bool ok = p.State == PluginState.On;
-            m.Disable(p);
+            allOk &= ok;
             Console.WriteLine(ok ? $"{p.Id}: ok ({p.Name} {p.Manifest?.Version})" : $"{p.Id}: {p.State.ToString().ToLowerInvariant()}: {p.Error}");
         }
-        return m.Plugins.All(p => p.State == PluginState.Off) ? 0 : 1;
+        m.StopAll();
+        return allOk ? 0 : 1;
     }
 }
