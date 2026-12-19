@@ -15044,6 +15044,43 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(h.MapList.Count == 3 && Shape(again) != Shape(g) && again.Labels.Count == 10 && again.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() != "DG1-4242-10-3-6-2-3-20-3-50-3-1-1-2-standard.6,secret.1h"
               && h.Steps.Last().StartsWith("regenerate dungeon"),
             $"dungeon generator: regenerate redraws the open generated map with a new seed, one step ({h.Steps.Last()}, {again.PluginData["dungeon-gen"]["dm"]!["code"]})");
+        // connect: rooms drawn by hand, two of them already joined by a door
+        var drawn = new MapDocument();
+        drawn.AddRoom(0, 0, 4, 4);
+        drawn.AddRoom(5, 0, 8, 3);            // beside the first, a door between
+        drawn.TryPlaceDoor(EdgeKey.Normalize(new CellKey(4, 1), Side.East), out _);
+        drawn.AddRoom(20, 2, 25, 7);
+        drawn.AddRoom(3, 18, 9, 22);
+        var roomCells = drawn.FloorCells();
+        var wallsBefore = drawn.Walls.Where(w => w.Value).Select(w => w.Key).ToHashSet();
+        h.Map = drawn;
+        h.MapList.Add(("drawn", drawn));
+        h.Raise();
+        int stepsBefore = h.Steps.Count;
+        Click("connect rooms");
+        var (cr, cf) = Reach(drawn);
+        var lostWalls = wallsBefore.Where(e => !drawn.HasWall(e)).ToList();
+        int openings = drawn.Doors.Count - 1 + drawn.VertexDoors.Count + lostWalls.Count;
+        Check(cr == cf && roomCells.IsSubsetOf(drawn.FloorCells()) && h.Steps.Count == stepsBefore + 1 && h.Steps.Last() == "connect rooms"
+              && drawn.Labels.Count == 0 && drawn.Stairs.Count == 0 && !drawn.PluginData.ContainsKey("dungeon-gen"),
+            $"dungeon generator: connect joins every room drawn on the open map, one undo step, nothing added but corridors ({cr}/{cf} reachable, {h.Steps.Last()}, {Said()})");
+        Check(openings >= 2 && openings <= 12 && lostWalls.All(e => roomCells.Contains(e.Cell) || roomCells.Contains(e.Side == Side.North ? new CellKey(e.Cell.X, e.Cell.Y - 1) : new CellKey(e.Cell.X + 1, e.Cell.Y))),
+            $"dungeon generator: connect opens the rooms only where corridors meet them ({openings} openings, {lostWalls.Count} walls taken)");
+        // the first two rooms count as joined: no corridor between them
+        var pair = new MapDocument();
+        pair.AddRoom(0, 0, 4, 4);
+        pair.AddRoom(5, 0, 8, 3);
+        pair.TryPlaceDoor(EdgeKey.Normalize(new CellKey(4, 1), Side.East), out _);
+        int pairCells = pair.FloorCells().Count;
+        h.Map = pair;
+        Click("connect rooms");
+        Check(Said().StartsWith("nothing to connect") && pair.FloorCells().Count == pairCells,
+            $"dungeon generator: rooms a door already joins count as joined ({Said()})");
+        var pic = new MapDocument { Backdrop = new MapBackdrop { Hash = "", Width = 100, Height = 100, CellPx = 10 } };
+        h.Map = pic;
+        Click("connect rooms");
+        Check(Said().StartsWith("connect works on drawn maps"), $"dungeon generator: connect on a picture map says it works on drawn maps ({Said()})");
+        h.Map = again;
         // bigger: 40 rooms in the time limit
         m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-777-40-2-8-2-3-15-3-50-3-1-1-2-standard.6,secret.1h"));
         var sw = System.Diagnostics.Stopwatch.StartNew();

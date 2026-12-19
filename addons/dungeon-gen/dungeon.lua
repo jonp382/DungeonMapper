@@ -190,69 +190,94 @@ local function place_rooms(s, r)
   for _, rm in ipairs(rooms) do
     rm.x0, rm.x1, rm.y0, rm.y1 = rm.x0 - mx, rm.x1 - mx, rm.y0 - my, rm.y1 - my
     rm.cx, rm.cy = (rm.x0 + rm.x1) / 2, (rm.y0 + rm.y1) / 2
+    rm.cells = {}
+    for x = rm.x0, rm.x1 do for y = rm.y0, rm.y1 do rm.cells[#rm.cells + 1] = { x, y } end end
+    rm.has = function(x, y) return x >= rm.x0 and x <= rm.x1 and y >= rm.y0 and y <= rm.y1 end
+    rm.walled = function() return true end
   end
   return rooms
 end
 
--- which rooms join: a minimum spanning tree (every room reachable), then a
--- few of the shortest other links for loops
-local function links(s, r, rooms)
+-- which rooms join: the shortest links that make every room reachable
+-- (Kruskal), then a few of the shortest other links for loops. pre: pairs
+-- already joined (a drawn map's doors), counted as linked, never dug
+local function links(s, r, rooms, pre)
   local n = #rooms
   local function dist(a, b) return math.abs(rooms[a].cx - rooms[b].cx) + math.abs(rooms[a].cy - rooms[b].cy) end
-  local inside, best, from = { [1] = true }, {}, {}
-  for i = 2, n do best[i] = dist(1, i); from[i] = 1 end
-  local out, used = {}, {}
-  for _ = 2, n do
-    local pick
-    for i = 2, n do if not inside[i] and (not pick or best[i] < best[pick]) then pick = i end end
-    inside[pick] = true
-    out[#out + 1] = { from[pick], pick }
-    used[from[pick] .. ":" .. pick] = true; used[pick .. ":" .. from[pick]] = true
-    for i = 2, n do
-      if not inside[i] and dist(pick, i) < best[i] then best[i] = dist(pick, i); from[i] = pick end
+  local up = {}
+  for i = 1, n do up[i] = i end
+  local function find(i) while up[i] ~= i do up[i] = up[up[i]]; i = up[i] end return i end
+  local used = {}
+  for _, p in ipairs(pre or {}) do
+    up[find(p[1])] = find(p[2])
+    used[p[1] .. ":" .. p[2]] = true; used[p[2] .. ":" .. p[1]] = true
+  end
+  local pairs_ = {}
+  for a = 1, n do for b = a + 1, n do pairs_[#pairs_ + 1] = { a, b, dist(a, b) } end end
+  table.sort(pairs_, function(p, q) if p[3] ~= q[3] then return p[3] < q[3] end if p[1] ~= q[1] then return p[1] < q[1] end return p[2] < q[2] end)
+  local out, rest = {}, {}
+  for _, p in ipairs(pairs_) do
+    local fa, fb = find(p[1]), find(p[2])
+    if fa ~= fb then
+      up[fa] = fb
+      out[#out + 1] = { p[1], p[2] }
+    elseif not used[p[1] .. ":" .. p[2]] then
+      rest[#rest + 1] = p
     end
   end
   local extra = math.floor(n * s.loops / 100 + 0.5)
-  if extra > 0 then
-    local cands = {}
-    for a = 1, n do for b = a + 1, n do
-      if not used[a .. ":" .. b] then cands[#cands + 1] = { a, b, dist(a, b) } end
-    end end
-    table.sort(cands, function(p, q) if p[3] ~= q[3] then return p[3] < q[3] end if p[1] ~= q[1] then return p[1] < q[1] end return p[2] < q[2] end)
-    local pool = {}
-    for i = 1, math.min(#cands, extra * 3) do pool[i] = cands[i] end
-    for _ = 1, math.min(extra, #pool) do
-      local c = table.remove(pool, r.int(1, #pool))
-      out[#out + 1] = { c[1], c[2] }
-    end
+  local pool = {}
+  for i = 1, math.min(#rest, extra * 3) do pool[i] = rest[i] end
+  for _ = 1, math.min(extra, #pool) do
+    local c = table.remove(pool, r.int(1, #pool))
+    out[#out + 1] = { c[1], c[2] }
   end
   return out
 end
 
-local function exit_raw(r, a, dx, dy, w)
-  if math.abs(dx) >= math.abs(dy) then
-    local y = r.int(a.y0, (w == 2 and a.y1 > a.y0) and a.y1 - 1 or a.y1)
-    if dx >= 0 then return a.x1 + 1, y, a.x1, y, "e" else return a.x0 - 1, y, a.x0, y, "w" end
-  else
-    local x = r.int(a.x0, (w == 2 and a.x1 > a.x0) and a.x1 - 1 or a.x1)
-    if dy >= 0 then return x, a.y1 + 1, x, a.y1, "s" else return x, a.y0 - 1, x, a.y0, "n" end
-  end
+local SIDES = {
+  n = { 0, -1, 1, 0 }, s = { 0, 1, 1, 0 }, e = { 1, 0, 0, 1 }, w = { -1, 0, 0, 1 },
+}  -- outward step, then the step along the wall to a 10 ft join's second cell
+
+-- the sides of room a to try, the one facing room b first
+local function side_order(a, b)
+  local dx, dy = b.cx - a.cx, b.cy - a.cy
+  local h = dx >= 0 and "e" or "w"
+  local v = dy >= 0 and "s" or "n"
+  local hb = h == "e" and "w" or "e"
+  local vb = v == "s" and "n" or "s"
+  if math.abs(dx) >= math.abs(dy) then return { h, v, vb, hb } end
+  return { v, h, hb, vb }
 end
 
--- the cell just outside room a's wall, on the side facing room b, the room
--- cell it leaves from and the side. w = 2 (10 ft) keeps the second cell
--- (right or below) inside the room too, when the room is wide enough.
--- corridors leaving by the same side share its opening (exits remembers
--- them by room and side) and branch outside it
-local function exit_of(r, a, b, w, exits)
-  local dx, dy = b.cx - a.cx, b.cy - a.cy
-  local side
-  if math.abs(dx) >= math.abs(dy) then side = dx >= 0 and "e" or "w" else side = dy >= 0 and "s" or "n" end
+-- room a's opening toward room b: a room cell on a walled side with nothing
+-- outside, the cell outside it where the corridor starts, the side, and
+-- wide when the next cell along (right or below) can open too (10 ft).
+-- corridors leaving by the same side share its opening and branch outside
+local function exit_of(r, a, b, w, exits, blocked)
   exits[a] = exits[a] or {}
-  if exits[a][side] then return table.unpack(exits[a][side]) end
-  local e = { exit_raw(r, a, dx, dy, w) }
-  exits[a][side] = e
-  return table.unpack(e)
+  for _, side in ipairs(side_order(a, b)) do
+    if exits[a][side] then return exits[a][side] end
+    local d = SIDES[side]
+    local open = function(x, y)
+      return a.has(x, y) and not blocked[key(x + d[1], y + d[2])] and a.walled(x, y, side)
+    end
+    local one, two = {}, {}
+    for _, c in ipairs(a.cells) do
+      if open(c[1], c[2]) then
+        one[#one + 1] = c
+        if open(c[1] + d[3], c[2] + d[4]) then two[#two + 1] = c end
+      end
+    end
+    local list = (w == 2 and #two > 0) and two or one
+    if #list > 0 then
+      local c = list[r.int(1, #list)]
+      local e = { ox = c[1] + d[1], oy = c[2] + d[2], x = c[1], y = c[2], side = side, wide = list == two and w == 2 }
+      exits[a][side] = e
+      return e
+    end
+  end
+  return nil
 end
 
 -- the cells a corridor's centre cell (x, y) fills: itself, and for 10 ft the
@@ -369,18 +394,10 @@ local function corridor(r, s, blocked, dug, box, ax, ay, bx, by, w, winding)
   return dig(blocked, dug, box, ax, ay, bx, by, 4, w)
 end
 
--- the whole dungeon: rooms, corridor cells, joins (room edges opened), the
--- order rooms are numbered in
-local function generate(s)
-  local r = rng(s.seed)
-  local rooms = place_rooms(s, r)
-  local blocked = {}
-  local box = { x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9 }
-  for _, rm in ipairs(rooms) do
-    for x = rm.x0, rm.x1 do for y = rm.y0, rm.y1 do blocked[key(x, y)] = true end end
-    box.x0 = math.min(box.x0, rm.x0 - 4); box.y0 = math.min(box.y0, rm.y0 - 4)
-    box.x1 = math.max(box.x1, rm.x1 + 4); box.y1 = math.max(box.y1, rm.y1 + 4)
-  end
+-- corridors between rooms (each with cells, has, walled, cx, cy) around
+-- the blocked cells: corridor cells, joins (each a room edge to open, with a
+-- door picked by weight or none), and graph (room to room, path lengths)
+local function corridors(s, r, rooms, blocked, box, pre)
   local dug, cells, joins = {}, {}, {}
   local graph = {}
   for i = 1, #rooms do graph[i] = {} end
@@ -388,33 +405,27 @@ local function generate(s)
     local k = key(x, y)
     if not dug[k] and not blocked[k] then dug[k] = true; cells[#cells + 1] = { x, y } end
   end
-  -- the room edges a corridor opens: the join's, and for 10 ft its
-  -- neighbour along the wall when that is the same room and dug outside
+  -- the room edges a corridor opens: the exit's, and for 10 ft its
+  -- neighbour along the wall when the corridor filled the cell outside it
   local joined = {}
-  local function join(rx, ry, side, w)
-    local jk = rx .. "," .. ry .. side
+  local function join(e)
+    local jk = e.x .. "," .. e.y .. e.side
     if joined[jk] then return end
     joined[jk] = true
-    local j = { x = rx, y = ry, side = side }
-    joins[#joins + 1] = j
-    if w == 2 then
-      local px, py = rx, ry
-      if side == "n" or side == "s" then px = rx + 1 else py = ry + 1 end
-      local ox, oy = px, py
-      if side == "n" then oy = py - 1 elseif side == "s" then oy = py + 1 elseif side == "e" then ox = px + 1 else ox = px - 1 end
-      if blocked[key(px, py)] and dug[key(ox, oy)] then j.wide = true end
-    end
+    local d = SIDES[e.side]
+    joins[#joins + 1] = { x = e.x, y = e.y, side = e.side,
+      wide = e.wide and dug[key(e.ox + d[3], e.oy + d[4])] or nil }
   end
   local exits = {}
-  for _, l in ipairs(links(s, r, rooms)) do
+  for _, l in ipairs(links(s, r, rooms, pre)) do
     local a, b = rooms[l[1]], rooms[l[2]]
     -- width: 5 ft, 10 ft, or mixed: 10 ft, sometimes with a 5 ft choke point
     local w = s.width == "5 ft" and 1 or 2
     local style = s.style
     if style == "mixed" then style = r.next() < 0.5 and "winding" or "straight" end
-    local ax, ay, arx, ary, aside = exit_of(r, a, b, w, exits)
-    local bx, by, brx, bry, bside = exit_of(r, b, a, w, exits)
-    local path = corridor(r, s, blocked, dug, box, ax, ay, bx, by, w, style == "winding")
+    local ea = exit_of(r, a, b, w, exits, blocked)
+    local eb = exit_of(r, b, a, w, exits, blocked)
+    local path = ea and eb and corridor(r, s, blocked, dug, box, ea.ox, ea.oy, eb.ox, eb.oy, w, style == "winding")
     if path then
       local c0, c1 = 0, -1
       if s.width == "mixed" and #path >= 7 and r.next() < 0.35 then
@@ -425,12 +436,41 @@ local function generate(s)
       for i, c in ipairs(path) do
         for _, p in ipairs(brush(c[1], c[2], (i >= c0 and i <= c1) and 1 or w)) do fill(p[1], p[2]) end
       end
-      join(arx, ary, aside, w)
-      join(brx, bry, bside, w)
+      join(ea)
+      join(eb)
       graph[l[1]][#graph[l[1]] + 1] = { l[2], #path }
       graph[l[2]][#graph[l[2]] + 1] = { l[1], #path }
     end
   end
+  -- what each opening gets: a door type by weight, or nothing (open)
+  local total = s.open
+  for _, d in ipairs(s.doors) do total = total + d.weight end
+  for _, j in ipairs(joins) do
+    if total > 0 then
+      local roll = r.next() * total
+      for _, d in ipairs(s.doors) do
+        roll = roll - d.weight
+        if roll < 0 then j.door = d break end
+      end
+    end
+  end
+  return { cells = cells, dug = dug, joins = joins, graph = graph }
+end
+
+-- the whole dungeon: rooms and their corridors, and the order rooms are
+-- numbered in
+local function generate(s)
+  local r = rng(s.seed)
+  local rooms = place_rooms(s, r)
+  local blocked = {}
+  local box = { x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9 }
+  for _, rm in ipairs(rooms) do
+    for x = rm.x0, rm.x1 do for y = rm.y0, rm.y1 do blocked[key(x, y)] = true end end
+    box.x0 = math.min(box.x0, rm.x0 - 4); box.y0 = math.min(box.y0, rm.y0 - 4)
+    box.x1 = math.max(box.x1, rm.x1 + 4); box.y1 = math.max(box.y1, rm.y1 + 4)
+  end
+  local g = corridors(s, r, rooms, blocked, box)
+  local graph = g.graph
   -- number rooms by how far they are from the start room (the top-left one)
   local start = 1
   for i, rm in ipairs(rooms) do
@@ -454,25 +494,51 @@ local function generate(s)
     if fp ~= fq then return fp < fq end
     return p < q
   end)
-  -- what each opening gets: a door type by weight, or nothing (open)
-  local total = s.open
-  for _, d in ipairs(s.doors) do total = total + d.weight end
-  for _, j in ipairs(joins) do
-    if total > 0 then
-      local roll = r.next() * total
-      for _, d in ipairs(s.doors) do
-        roll = roll - d.weight
-        if roll < 0 then j.door = d break end
-      end
+  g.rooms, g.order, g.box = rooms, order, box
+  return g
+end
+
+-- the rooms drawn on the open map, for connect: their cells, the cells of
+-- every floor (corridors go around them), and the pairs a door already joins
+local function drawn_rooms()
+  local list = dm.map.rooms()
+  local rooms, at, blocked = {}, {}, {}
+  for i, rm in ipairs(list) do
+    local set, sx, sy = {}, 0, 0
+    for _, c in ipairs(rm.cells) do
+      local k = key(c.x, c.y)
+      set[k] = true; at[k] = i; blocked[k] = true
+      sx = sx + c.x; sy = sy + c.y
     end
+    local cells = {}
+    for _, c in ipairs(rm.cells) do cells[#cells + 1] = { c.x, c.y } end
+    rooms[i] = { cells = cells, cx = sx / #rm.cells, cy = sy / #rm.cells,
+      has = function(x, y) return set[key(x, y)] == true end,
+      walled = function(x, y, side) return dm.map.wall_at(x, y, side) end }
   end
-  return { rooms = rooms, cells = cells, dug = dug, joins = joins, order = order, box = box }
+  local m = dm.map.read{ kinds = { "floor", "doors", "vertex_doors" } }
+  for _, c in ipairs(m.floor or {}) do blocked[key(c.x, c.y)] = true end
+  local pre = {}
+  local function joined(x1, y1, x2, y2)
+    local a, b = at[key(x1, y1)], at[key(x2, y2)]
+    if a and b and a ~= b then pre[#pre + 1] = { a, b } end
+  end
+  for _, d in ipairs(m.doors or {}) do
+    if d.side == "n" then joined(d.x, d.y, d.x, d.y - 1) else joined(d.x, d.y, d.x + 1, d.y) end
+  end
+  for _, v in ipairs(m.vertex_doors or {}) do
+    if v.horizontal then joined(v.x - 1, v.y, v.x - 1, v.y - 1); joined(v.x, v.y, v.x, v.y - 1)
+    else joined(v.x - 1, v.y - 1, v.x, v.y - 1); joined(v.x - 1, v.y, v.x, v.y) end
+  end
+  local box = dm.map.bounds()
+  if box then box = { x0 = box.x0 - 8, y0 = box.y0 - 8, x1 = box.x1 + 8, y1 = box.y1 + 8 } end
+  return rooms, blocked, pre, box
 end
 
 -- ---- drawing it with the map API ----
 
-local function draw(b, s, g)
-  for _, rm in ipairs(g.rooms) do b.room(rm.x0, rm.y0, rm.x1, rm.y1) end
+-- the corridors: floor, walls, and each join opened or given its door
+local function draw_corridors(b, g)
   for _, c in ipairs(g.cells) do b.floor(c[1], c[2], c[1], c[2]) end
   -- corridor walls: every corridor edge onto nothing or onto a room (floor
   -- beside floor would join them), then the joins open
@@ -508,6 +574,11 @@ local function draw(b, s, g)
       end
     end
   end
+end
+
+local function draw(b, s, g)
+  for _, rm in ipairs(g.rooms) do b.room(rm.x0, rm.y0, rm.x1, rm.y1) end
+  draw_corridors(b, g)
   for n, i in ipairs(g.order) do
     local rm = g.rooms[i]
     if s.numbers then b.label{ x = rm.x0, y = rm.y0, text = tostring(n) } end
@@ -567,6 +638,24 @@ local function regenerate()
   end)
   if not ok then dm.status("dungeon generator: " .. tostring(err), "error") return end
   dm.status("dungeon " .. S.seed .. ": " .. code_of(S), "success")
+end
+
+-- connect: corridors between the rooms drawn on the open map, with the
+-- panel's corridor and door settings and a new seed each time (one undo
+-- step: Ctrl+Z and connect again for another try)
+local function connect()
+  if dm.map.kind() ~= "drawn" then dm.status("connect works on drawn maps, not picture maps", "warning") return end
+  local rooms, blocked, pre, box = drawn_rooms()
+  if #rooms < 2 or not box then dm.status("connect needs at least two rooms drawn on the open map", "warning") return end
+  S.seed = new_seed()
+  local g = corridors(S, rng(S.seed), rooms, blocked, box, pre)
+  if #g.cells == 0 then dm.status("nothing to connect: the rooms are already joined, or there is no way between them", "warning") redraw() return end
+  local ok, err = pcall(dm.map.build, "connect rooms", function(b) draw_corridors(b, g) end)
+  if not ok then dm.status("dungeon generator: " .. tostring(err), "error") return end
+  local n = 0
+  for _ in ipairs(g.joins) do n = n + 1 end
+  dm.status("connected " .. #rooms .. " rooms: " .. n .. " openings", "success")
+  redraw()
 end
 
 local function set(field) return function(v) S[field] = v; tidy(S); redraw() end end
@@ -631,6 +720,8 @@ function redraw()
       { kind = "button", label = "regenerate", slow = true, enabled = here ~= nil,
         tip = "redraw the open generated map with a new seed (one undo step)", on_click = regenerate } },
     { kind = "text", style = "muted", text = here and ("this map: " .. here) or "the open map was not made by the generator" },
+    { kind = "section", title = "connect", description = "join the rooms drawn on the open map with corridors, using the corridor and door settings above. rooms a door already joins count as joined; nothing in the rooms changes but the openings. one undo step: Ctrl+Z and connect again for another try" },
+    { kind = "button", label = "connect rooms", slow = true, on_click = connect },
   }
   if button then button.set { active = true } end
 end
