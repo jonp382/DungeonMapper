@@ -210,6 +210,15 @@ public sealed partial class LuaAddon
             else throw new DataError("b.stamp's room is { x, y } and its cells a list of { x, y }");
             return 0;
         });
+        // the addon's own data on this map (like dm.map.data / dm.map.edit), in the build's step
+        F("data", (ctx, o) => ctx.Return(ToLua(b.Data())));
+        F("set_data", (ctx, o) =>
+        {
+            var v = FromLua(Arg(ctx, o), 0, "b.set_data's data") as System.Text.Json.Nodes.JsonObject
+                    ?? throw new DataError("b.set_data's data must be a table with named keys");
+            b.SetData(v);
+            return 0;
+        });
         F("erase", (ctx, o) =>
         {
             var opts = Opts(ctx, o + 4, "b.erase's options");

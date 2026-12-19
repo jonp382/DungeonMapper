@@ -133,7 +133,7 @@ public partial class MainWindow
             // all or nothing: a build that throws puts the map back as it was
             var before = MapSerializer.ToCompactJson(doc);
             var b = new MapBuilder(doc, w.ActivePresets.DoorTypes.Select(t => t.Name).ToList(),
-                w.ActiveObjects.Types.Select(t => t.Id).ToHashSet(), PawnTypes, MapByKey);
+                w.ActiveObjects.Types.Select(t => t.Id).ToHashSet(), PawnTypes, MapByKey, p.Id);
             try { build(b); }
             catch
             {

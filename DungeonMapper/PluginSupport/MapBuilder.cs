@@ -14,7 +14,7 @@ public sealed class BuildError(string message) : Exception(message);
 /// hidden = false. a call it can not make throws a BuildError; the host then
 /// puts the map back as it was, so a build is all or nothing
 public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes, IReadOnlyCollection<string> objectTypes,
-    IReadOnlyList<PawnTypeInfo> pawnTypes, Func<string, MapDocument?>? mapByKey = null)
+    IReadOnlyList<PawnTypeInfo> pawnTypes, Func<string, MapDocument?>? mapByKey = null, string? addonId = null)
 {
     public const int MaxCoord = 100_000;
     public const int MaxRectCells = 250_000;
@@ -319,6 +319,20 @@ public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes,
             if (doc.Pawns.ContainsKey(at)) Fail($"a pawn already stands on {at.X},{at.Y}");
         }
         doc.PasteRegion(snap, snap.OriginX + ox, snap.OriginY + oy);
+    }
+
+    // ---- the addon's own data on this map, in the same step ----
+
+    /// a copy of the building addon's data on this map (empty when none)
+    public System.Text.Json.Nodes.JsonObject Data() =>
+        addonId is not null && doc.PluginData.TryGetValue(addonId, out var d) ? (System.Text.Json.Nodes.JsonObject)d.DeepClone() : new();
+
+    /// replaces the building addon's data on this map (empty removes it)
+    public void SetData(System.Text.Json.Nodes.JsonObject data)
+    {
+        if (addonId is null) Fail("this build can not keep addon data");
+        if (data.Count == 0) doc.PluginData.Remove(addonId!);
+        else doc.PluginData[addonId!] = data;
     }
 
     // ---- the eraser ----

@@ -5,6 +5,7 @@ An addon is a folder in the `plugins` folder next to DungeonMapper. It holds a
 an edited addon, switch it off and on again; no restart is needed.
 
 `ui-demo/` uses every piece of the addon UI. Start from it.
+`dungeon-gen/` builds whole maps with `dm.maps` and `dm.map.build`.
 
 ## plugin.json
 

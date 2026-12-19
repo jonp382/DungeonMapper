@@ -10988,6 +10988,15 @@ try { Directory.Delete(imgDir, true); } catch { }
             try { ob.RoomOn(pair.Key, 9, 9); } catch (DungeonMapper.PluginSupport.BuildError e) { notFloor = e.Message; }
             Check(notFloor is not null && notFloor.Contains("not floor"), $"plugins: b.stamp's room on a cell with no floor is refused ({notFloor})");
 
+            // b.data / b.set_data: the addon's own map data, in the build's step
+            Plugin("builddata", Manifest("builddata"), "local dm = ...\ndm.on('map_changed', function() dm.map.build('keep', function(b) local d = b.data() d.dm = { code = 'x1' } d.n = (d.n or 0) + 1 b.set_data(d) b.room(40, 40, 41, 41) end) end)");
+            m.Discover();
+            var bdh = mh("builddata");
+            bdh.Map = new MapDocument();
+            bool bdOk = m.Guard(m.Plugins.First(p => p.Id == "builddata"), bdh.Raise) && m.Guard(m.Plugins.First(p => p.Id == "builddata"), bdh.Raise);
+            Check(bdOk && bdh.Map.PluginData["builddata"]["n"]!.ToJsonString() == "2" && bdh.Map.PluginData["builddata"]["dm"]!["code"]!.ToString() == "x1" && bdh.Steps.Count(x => x == "keep") == 2,
+                "plugins: b.data and b.set_data keep the addon's data on the built map, in the same step");
+
             // phase 4: door and object types; slow = true clicks get the longer limit
             Plugin("types", Manifest("types"), "local dm = ...\ndm.on('map_changed', function() local d = dm.campaign.door_types() local o = dm.campaign.object_types() dm.status(#d .. ' ' .. d[2].name .. ' ' .. d[2].color .. ' ' .. tostring(d[2].see_through) .. ' ' .. o[1].id .. ' ' .. o[1].name) end)");
             Plugin("slowclick", Manifest("slowclick"), """
@@ -11018,7 +11027,7 @@ try { Directory.Delete(imgDir, true); } catch { }
 
         DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
         DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
-        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild", "mapsapi", "types", "slowclick" }) Directory.Delete(Path.Combine(root, f), true);
+        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild", "mapsapi", "types", "slowclick", "builddata" }) Directory.Delete(Path.Combine(root, f), true);
         File.WriteAllText(Path.Combine(root, "good", "sample.lua"), sampleLua);
 
         // the app: started at startup, settings > plugins, switched off and remembered
@@ -14961,6 +14970,85 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
     }
 }
 
+// --- the dungeon generator addon (addons/dungeon-gen): a new map from the
+// panel's settings, regenerate, the dungeon code gives the same dungeon ---
+{
+    var root = Path.Combine(Path.GetTempPath(), "dmtest_dgen_" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(root, "dungeon-gen"));
+    foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "testplugins", "dungeon-gen")))
+        File.Copy(f, Path.Combine(root, "dungeon-gen", Path.GetFileName(f)));
+    int oldCall = DungeonMapper.PluginSupport.LuaAddon.CallLimitMs;
+    DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = 20000;
+    try
+    {
+        var said = new List<(string id, string text)>();
+        TestHost? h = null;
+        var start = new MapDocument();
+        var m = new DungeonMapper.PluginSupport.PluginManager(root, (_, p) => h = new TestHost(p.Id, said) { Map = start });
+        m.Discover();
+        var entry = m.Plugins.Single();
+        Check(m.Enable(entry), $"dungeon generator: the addon starts ({entry.Error})");
+        h!.MapList = [("start", start)];
+        IEnumerable<DungeonMapper.PluginSupport.UiNode> All(IEnumerable<DungeonMapper.PluginSupport.UiNode> ns) =>
+            ns.SelectMany(n => new[] { n }.Concat(All(n.Items)).Concat(All(n.Right)).Concat(All(n.Parts)));
+        List<DungeonMapper.PluginSupport.UiNode> Panel() => All(h.Panels["dungeon"].Content).ToList();
+        void Click(string label) => Check(m.Guard(entry, Panel().First(n => n.Label == label).OnClick!), $"dungeon generator: \"{label}\" runs ({entry.Error})");
+        string Said() => said.LastOrDefault(x => x.id == "dungeon-gen").text ?? "";
+        m.Guard(entry, h.Bar["dungeon"].OnClick);
+        Check(h.Shown.Contains("dungeon") && Panel().Any(n => n.Label == "generate"), "dungeon generator: its bar button shows the panel");
+        // a fixed code, so the dungeon is known
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-4242-10-3-6-2-20-1-1"));
+        Check(Said().StartsWith("dungeon code loaded: seed 4242") && Panel().Any(n => n.Label == "seed" && n.NumberValue == 4242),
+            $"dungeon generator: a pasted code loads the seed and settings ({Said()})");
+        Click("generate");
+        var made = h.MapList.Last();
+        var g = made.doc;
+        var rooms = new HashSet<CellKey>();
+        int roomCount = 0;
+        var left = g.FloorCells();
+        while (left.Count > 0) { var r = g.RevealRoomCells(left.First()); r.IntersectWith(left); r.Add(left.First()); left.ExceptWith(r); roomCount++; }
+        // every floor cell reaches every other through open edges: the dungeon is connected
+        var all = g.FloorCells();
+        var seen = new HashSet<CellKey> { all.First() };
+        var q = new Queue<CellKey>(seen);
+        while (q.Count > 0)
+        {
+            var c = q.Dequeue();
+            foreach (var (dx, dy, side) in new[] { (1, 0, Side.East), (-1, 0, Side.West), (0, 1, Side.South), (0, -1, Side.North) })
+            {
+                var n = new CellKey(c.X + dx, c.Y + dy);
+                if (all.Contains(n) && !g.HasWall(new EdgeKey(c, side)) && seen.Add(n)) q.Enqueue(n);
+            }
+        }
+        Check(made.name == "dungeon 4242" && ReferenceEquals(h.Map, g) && g.Labels.Count == 10 && g.Labels.All(l => l.DmOnly) && g.Stairs.Count == 2
+              && g.Revealed.Count == 0 && seen.Count == all.Count && all.Count > 10 * 9,
+            $"dungeon generator: generate makes \"dungeon 4242\" and opens it: 10 numbered rooms (DM only), stairs up and down, nothing revealed, every cell reachable ({made.name}, {g.Labels.Count} labels, {g.Stairs.Count} stairs, {seen.Count}/{all.Count} reachable)");
+        Check(g.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() == "DG1-4242-10-3-6-2-20-1-1" && PlayerView.Build(g).PluginData.GetValueOrDefault("dungeon-gen")?["dm"] is null,
+            "dungeon generator: the map keeps its code, never sent to players");
+        // the same code again: the same dungeon
+        var json1 = MapSerializer.ToCompactJson(g);
+        Click("generate");
+        var again = h.MapList.Last().doc;
+        string Shape(MapDocument d) => string.Join(";", d.Cells.OrderBy(c => c.X).ThenBy(c => c.Y)) + "|" + string.Join(";", d.Walls.Where(w => w.Value).Select(w => w.Key.ToString()).OrderBy(x => x));
+        Check(!ReferenceEquals(again, g) && Shape(again) == Shape(g), "dungeon generator: the same code makes the same dungeon");
+        h.Raise();
+        Click("regenerate");
+        Check(h.MapList.Count == 3 && Shape(again) != Shape(g) && again.Labels.Count == 10 && again.PluginData["dungeon-gen"]["dm"]!["code"]!.ToString() != "DG1-4242-10-3-6-2-20-1-1"
+              && h.Steps.Last().StartsWith("regenerate dungeon"),
+            $"dungeon generator: regenerate redraws the open generated map with a new seed, one step ({h.Steps.Last()}, {again.PluginData["dungeon-gen"]["dm"]!["code"]})");
+        // bigger: 40 rooms in the time limit
+        m.Guard(entry, () => Panel().First(n => n.Label == "dungeon code").OnChange!("DG1-777-40-2-8-2-15-1-1"));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Click("generate");
+        Check(h.MapList.Last().doc.Labels.Count == 40, $"dungeon generator: 40 rooms ({sw.ElapsedMilliseconds} ms)");
+    }
+    finally
+    {
+        DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
+        Directory.Delete(root, true);
+    }
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
@@ -14989,7 +15077,7 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     {
         if (Joined || MapByKey(key) is not { } d) return false;
         var before = MapSerializer.ToCompactJson(d);
-        try { build(new DungeonMapper.PluginSupport.MapBuilder(d, DoorNames, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(d, DoorNames, new HashSet<string> { "statue" }, PawnTypes, MapByKey, id)); }
         catch { d.ApplyFrom(MapSerializer.FromJson(before)); throw; }
         Steps.Add(stepName);
         return true;
@@ -15012,14 +15100,15 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     {
         if (Joined || Map is null) return false;
         var before = MapSerializer.ToCompactJson(Map);
-        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorNames, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorNames, new HashSet<string> { "statue" }, PawnTypes, MapByKey, id)); }
         catch { Map.ApplyFrom(MapSerializer.FromJson(before)); throw; }
         Steps.Add(stepName);
         return true;
     }
     public System.Text.Json.Nodes.JsonObject Data = new();
     public List<string> Steps = new();
-    public System.Text.Json.Nodes.JsonObject MapData => (System.Text.Json.Nodes.JsonObject)Data.DeepClone();
+    // the open map's own data when there is one (dm.map.data after a build), else Data
+    public System.Text.Json.Nodes.JsonObject MapData => (System.Text.Json.Nodes.JsonObject)(Map is { } md && md.PluginData.TryGetValue(id, out var own) ? own : Data).DeepClone();
     public bool EditMap(string stepName, Action<System.Text.Json.Nodes.JsonObject, DungeonMapper.PluginSupport.IPawnEdits> change)
     {
         var d = (System.Text.Json.Nodes.JsonObject)Data.DeepClone();
