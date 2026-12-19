@@ -837,6 +837,7 @@ public partial class MainWindow : Window
             project.Maps.Clear();
             project.Maps.AddRange(imported.Maps);
             if (project.Maps.Count == 0) project.Maps.Add(new MapEntry());
+            project.EnsureUniqueKeys();
             project.ActiveIndex = Math.Clamp(imported.Active, 0, project.Maps.Count - 1);
             _project = project;
             // a campaign file keeps its own presets. a map file opened as a new

@@ -48,19 +48,55 @@ public partial class MainWindow
         public string MapName => w.Joined ? w._remoteMapName : w._project.ActiveName;
         public MapDocument? Map => w.PanelDoc;
 
-        public IReadOnlyList<PawnInfo> Pawns
+        public IReadOnlyList<PawnInfo> Pawns => PawnsOn(w.PanelDoc);
+
+        public IReadOnlyList<PawnInfo> PawnsOn(MapDocument doc)
         {
-            get
+            var lib = w.PanelLibrary;
+            return doc.Pawns.Values.OrderBy(q => q.Cell.Y).ThenBy(q => q.Cell.X).Select(q =>
             {
-                var lib = w.PanelLibrary;
-                return w.PanelDoc.Pawns.Values.OrderBy(q => q.Cell.Y).ThenBy(q => q.Cell.X).Select(q =>
-                {
-                    var t = lib.Find(q.TemplateId);
-                    return new PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
-                        t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList(),
-                q.Statuses.Where(s => s.Number > 0).ToDictionary(s => s.Name, s => s.Number));
-                }).ToList();
-            }
+                var t = lib.Find(q.TemplateId);
+                return new PawnInfo(q.Id, q.Cell.X, q.Cell.Y, q.TemplateId, t is null ? "" : PawnName(t),
+                    t?.Affiliation ?? "", t?.Hero == true, q.DmOnly, q.Statuses.Select(s => s.Name).ToList(),
+                    q.Statuses.Where(s => s.Number > 0).ToDictionary(s => s.Name, s => s.Number));
+            }).ToList();
+        }
+
+        public IReadOnlyList<MapInfo> Maps => w.Joined
+            ? [new MapInfo(w.PanelDoc.Key, w._remoteMapName, w.PanelDoc.Backdrop is null ? "drawn" : "picture", true)]
+            : w._project.Maps.Select((m, i) => new MapInfo(m.Doc.Key, m.Name, m.Doc.Backdrop is null ? "drawn" : "picture", i == w._project.ActiveIndex)).ToList();
+
+        public MapDocument? MapByKey(string key) => w.Joined
+            ? (w.PanelDoc.Key == key ? w.PanelDoc : null)
+            : w._project.Maps.FirstOrDefault(m => m.Doc.Key == key)?.Doc;
+
+        public bool BuildOn(string key, string stepName, Action<MapBuilder> build)
+        {
+            if (w.Joined || w._project.Maps.FirstOrDefault(m => m.Doc.Key == key)?.Doc is not { } doc) return false;
+            return Build(doc, stepName, build);
+        }
+
+        public string? CreateMap(string name)
+        {
+            if (w.Joined) return null;
+            name = string.IsNullOrWhiteSpace(name) ? "Map" : name.Trim();
+            if (name.Length > 80) name = name[..80];
+            var entry = new MapEntry { Name = w._project.UniqueName(name) };
+            w._project.Maps.Add(entry);
+            w._project.EnsureUniqueKeys();
+            w.CommitCampaignStep($"add map {entry.Name}");
+            w.RefreshMapList();
+            w.NotifyPluginsMapChanged();
+            return entry.Doc.Key;
+        }
+
+        public bool OpenMap(string key)
+        {
+            if (w.Joined) return false;
+            int i = w._project.Maps.FindIndex(m => m.Doc.Key == key);
+            if (i < 0) return false;
+            if (i != w._project.ActiveIndex) w.SwitchMap(i);
+            return true;
         }
 
         public JsonObject MapData =>
@@ -90,14 +126,14 @@ public partial class MainWindow
             return true;
         }
 
-        public bool BuildMap(string stepName, Action<MapBuilder> build)
+        public bool BuildMap(string stepName, Action<MapBuilder> build) => !w.Joined && Build(w._doc, stepName, build);
+
+        private bool Build(MapDocument doc, string stepName, Action<MapBuilder> build)
         {
-            if (w.Joined) return false;
-            var doc = w._doc;
             // all or nothing: a build that throws puts the map back as it was
             var before = MapSerializer.ToCompactJson(doc);
             var b = new MapBuilder(doc, w.ActivePresets.DoorTypes.Select(t => t.Name).ToList(),
-                w.ActiveObjects.Types.Select(t => t.Id).ToHashSet(), PawnTypes);
+                w.ActiveObjects.Types.Select(t => t.Id).ToHashSet(), PawnTypes, MapByKey);
             try { build(b); }
             catch
             {

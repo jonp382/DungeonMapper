@@ -14,6 +14,7 @@ namespace DungeonMapper.Models;
 public sealed class MapFileDto
 {
     [JsonPropertyName("version")] public int Version { get; set; } = 1;
+    [JsonPropertyName("key")][JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Key { get; set; }
     [JsonPropertyName("cells")] public List<string> Cells { get; set; } = new();
     [JsonPropertyName("walls")] public List<string> Walls { get; set; } = new();
     [JsonPropertyName("doors")] public List<DoorDto> Doors { get; set; } = new();
@@ -652,6 +653,7 @@ public static class MapSerializer
             project.Maps.Add(new MapEntry { Name = string.IsNullOrWhiteSpace(m.Name) ? "Map" : m.Name, Doc = FromDto(m.Map) });
         if (project.Maps.Count == 0) project.Maps.Add(new MapEntry { Name = "Map 1" });
         project.ActiveIndex = (dto.Active >= 0 && dto.Active < project.Maps.Count) ? dto.Active : 0;
+        project.EnsureUniqueKeys();
         return project;
     }
 
@@ -897,7 +899,7 @@ public static class MapSerializer
     // build a MapFileDto from a document (shared by ToJson and ProjectToJson)
     private static MapFileDto ToDto(MapDocument doc)
     {
-        var dto = new MapFileDto { Version = MapSpecVersion };
+        var dto = new MapFileDto { Version = MapSpecVersion, Key = doc.Key };
         foreach (var c in doc.Cells) dto.Cells.Add(Key(c));
         foreach (var (e, w) in doc.Walls) if (w) dto.Walls.Add(Key(e));
         foreach (var (e, d) in doc.Doors)
@@ -960,6 +962,7 @@ public static class MapSerializer
     private static MapDocument FromDto(MapFileDto dto)
     {
         var doc = new MapDocument();
+        if (dto.Key is { Length: > 0 and <= 64 } key) doc.Key = key;
         foreach (var s in dto.Cells)
             if (TryParseCell(s, out var c)) doc.Cells.Add(c);
         foreach (var s in dto.Walls)

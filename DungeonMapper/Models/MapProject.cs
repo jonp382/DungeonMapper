@@ -68,6 +68,15 @@ public sealed class MapProject
             if (!Taken($"{name} ({n})")) return $"{name} ({n})";
     }
 
+    /// gives a map whose key another map already has (a map file imported
+    /// twice, a hand edited file) a new one; the first keeps it
+    public void EnsureUniqueKeys()
+    {
+        var seen = new HashSet<string>();
+        foreach (var m in Maps)
+            while (!seen.Add(m.Doc.Key)) m.Doc.Key = MapDocument.NewKey();
+    }
+
     /// Moves a map up or down the list, keeping the same map active.
     public void MoveMap(int from, int to)
     {

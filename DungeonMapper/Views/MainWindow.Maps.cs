@@ -354,6 +354,7 @@ public partial class MainWindow
                         if (idMap.TryGetValue(p.TemplateId, out var nid)) p.TemplateId = nid;
                     m.Name = _project.UniqueName(m.Name);
                     _project.Maps.Add(m);
+                    _project.EnsureUniqueKeys();
                     added++;
                 }
             }

@@ -22,20 +22,7 @@ public sealed partial class LuaAddon
         map["kind"] = Fn("kind", ctx => _host.Map is { } d ? ctx.Return(d.Backdrop is null ? "drawn" : "picture") : ctx.Return(LuaValue.Nil));
         map["read"] = Fn("read", ctx =>
         {
-            var opts = Arg(ctx, 0).Type == LuaValueType.Nil ? null : TableArg(ctx, 0, "dm.map.read's options");
-            var area = opts is null ? null : AreaOpt(opts);
-            var kinds = new HashSet<string>(MapKinds);
-            if (opts is not null && opts["kinds"].Type != LuaValueType.Nil)
-            {
-                if (!opts["kinds"].TryRead<LuaTable>(out var kt)) throw new DataError("kinds must be a list like { \"walls\", \"doors\" }");
-                kinds.Clear();
-                foreach (var (_, v) in kt)
-                {
-                    var k = v.Type == LuaValueType.String ? v.Read<string>() : "";
-                    if (!MapKinds.Contains(k)) throw new DataError($"dm.map.read: no kind \"{k}\" (there are: {string.Join(", ", MapKinds)})");
-                    kinds.Add(k);
-                }
-            }
+            var (area, kinds) = ReadOpts(ctx, 0, "dm.map.read");
             return ctx.Return(_host.Map is { } doc ? ReadMap(doc, area, kinds) : new LuaTable());
         });
         map["bounds"] = Fn("bounds", ctx =>
@@ -92,6 +79,25 @@ public sealed partial class LuaAddon
     }
 
     // ---- arguments ----
+
+    private static (Area? area, HashSet<string> kinds) ReadOpts(LuaFunctionExecutionContext ctx, int i, string fn)
+    {
+        var opts = Arg(ctx, i).Type == LuaValueType.Nil ? null : TableArg(ctx, i, $"{fn}'s options");
+        var area = opts is null ? null : AreaOpt(opts);
+        var kinds = new HashSet<string>(MapKinds);
+        if (opts is not null && opts["kinds"].Type != LuaValueType.Nil)
+        {
+            if (!opts["kinds"].TryRead<LuaTable>(out var kt)) throw new DataError("kinds must be a list like { \"walls\", \"doors\" }");
+            kinds.Clear();
+            foreach (var (_, v) in kt)
+            {
+                var k = v.Type == LuaValueType.String ? v.Read<string>() : "";
+                if (!MapKinds.Contains(k)) throw new DataError($"{fn}: no kind \"{k}\" (there are: {string.Join(", ", MapKinds)})");
+                kinds.Add(k);
+            }
+        }
+        return (area, kinds);
+    }
 
     private readonly record struct Area(int X0, int Y0, int X1, int Y1)
     {
@@ -364,7 +370,7 @@ public sealed partial class LuaAddon
             }
             m["images"] = list;
         }
-        if (kinds.Contains("pawns")) m["pawns"] = PawnsToLua(_host.Pawns.Where(p => In(new CellKey(p.X, p.Y))));
+        if (kinds.Contains("pawns")) m["pawns"] = PawnsToLua(_host.PawnsOn(doc).Where(p => In(new CellKey(p.X, p.Y))));
         if (kinds.Contains("revealed"))
         {
             var shown = new HashSet<CellKey>(doc.Revealed);

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Lua;
 using DungeonMapper.Models;
 
@@ -14,24 +16,65 @@ public sealed partial class LuaAddon
 {
     private void AddMapBuild(LuaTable map)
     {
-        map["build"] = new LuaFunction("build", (ctx, ct) =>
+        map["build"] = new LuaFunction("build", (ctx, ct) => RunBuild(ctx, ct, "dm.map.build", 0, null));
+    }
+
+    // dm.map.build(step, fn) (key null: the open map) or dm.maps.build(id, step, fn)
+    private ValueTask<int> RunBuild(LuaFunctionExecutionContext ctx, CancellationToken ct, string name, int at, string? key)
+    {
+        string step;
+        LuaFunction fn;
+        try { step = Text(ctx, at, $"{name}'s step name"); fn = Func(ctx, at + 1, $"{name}'s change"); }
+        catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
+        void Run(MapBuilder b)
         {
-            string step;
-            LuaFunction fn;
-            try { step = Text(ctx, 0, "dm.map.build's step name"); fn = Func(ctx, 1, "dm.map.build's change"); }
-            catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
-            bool done;
-            try
+            ctx.State.CallAsync(fn, [BuilderTable(b)], ct).GetAwaiter().GetResult();
+            if (b.Refused is { } why) throw new BuildError(why);
+        }
+        bool done;
+        try { done = key is null ? _host.BuildMap(step, Run) : _host.BuildOn(key, step, Run); }
+        catch (BuildError e) { throw new LuaRuntimeException(ctx.State, $"{name} changed nothing: {e.Message}"); }
+        return new(ctx.Return(done));
+    }
+
+    // dm.maps: the campaign's maps by their saved id
+    private LuaTable MapsTable()
+    {
+        var maps = new LuaTable();
+        maps["list"] = Fn("list", ctx =>
+        {
+            var list = new LuaTable();
+            int i = 1;
+            foreach (var m in _host.Maps)
             {
-                done = _host.BuildMap(step, b =>
-                {
-                    ctx.State.CallAsync(fn, [BuilderTable(b)], ct).GetAwaiter().GetResult();
-                    if (b.Refused is { } why) throw new BuildError(why);
-                });
+                var t = new LuaTable();
+                t["id"] = m.Id; t["name"] = m.Name; t["kind"] = m.Kind; t["open"] = m.Open;
+                list[i++] = t;
             }
-            catch (BuildError e) { throw new LuaRuntimeException(ctx.State, $"dm.map.build changed nothing: {e.Message}"); }
-            return new(ctx.Return(done));
+            return ctx.Return(list);
         });
+        maps["read"] = Fn("read", ctx =>
+        {
+            var key = Text(ctx, 0, "dm.maps.read's map id");
+            var (area, kinds) = ReadOpts(ctx, 1, "dm.maps.read");
+            return _host.MapByKey(key) is { } doc ? ctx.Return(ReadMap(doc, area, kinds)) : ctx.Return(LuaValue.Nil, $"no map with the id \"{key}\"");
+        });
+        maps["build"] = new LuaFunction("build", (ctx, ct) =>
+        {
+            string key;
+            try { key = Text(ctx, 0, "dm.maps.build's map id"); }
+            catch (DataError e) { throw new LuaRuntimeException(ctx.State, e.Message); }
+            if (_host.IsDm && _host.MapByKey(key) is null) throw new LuaRuntimeException(ctx.State, $"dm.maps.build: no map with the id \"{key}\"");
+            return RunBuild(ctx, ct, "dm.maps.build", 1, key);
+        });
+        maps["create"] = Fn("create", ctx =>
+        {
+            var spec = Arg(ctx, 0).Type == LuaValueType.Nil ? null : TableArg(ctx, 0, "dm.maps.create's description");
+            string name = spec is null ? "Map" : OptText(spec, "name") ?? "Map";
+            return _host.CreateMap(name) is { } id ? ctx.Return(id) : ctx.Return(LuaValue.Nil, "only the DM adds maps");
+        });
+        maps["open"] = Fn("open", ctx => ctx.Return(_host.OpenMap(Text(ctx, 0, "dm.maps.open's map id"))));
+        return maps;
     }
 
     private static LuaTable BuilderTable(MapBuilder b)
@@ -148,6 +191,14 @@ public sealed partial class LuaAddon
             return ctx.Return(b.Pawn(type, ReqInt(s, "x"), ReqInt(s, "y"), OptHidden(s)));
         });
         F("remove", (ctx, o) => ctx.Return(b.Remove(Text(ctx, o, "b.remove's id"))));
+        F("stamp", (ctx, o) =>
+        {
+            var s = TableArg(ctx, o, "b.stamp's description");
+            string from = OptText(s, "from") ?? throw new DataError("b.stamp needs from (a map id from dm.maps.list)");
+            var area = AreaOpt(s) ?? throw new DataError("b.stamp needs an area { x0, y0, x1, y1 } to copy");
+            b.Stamp(from, area.X0, area.Y0, area.X1, area.Y1, ReqInt(s, "x"), ReqInt(s, "y"), OptInt(s, "rotate") ?? 0, OptText(s, "mirror"));
+            return 0;
+        });
         F("erase", (ctx, o) =>
         {
             var opts = Opts(ctx, o + 4, "b.erase's options");

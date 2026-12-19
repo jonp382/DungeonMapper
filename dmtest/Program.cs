@@ -3450,6 +3450,8 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
     var b = Two();
     b.Maps[0].Doc.AddRoom(10, 0, 12, 2);
     b.Maps[0].Doc.AddRoom(0, 0, 3, 3);
+    // the same maps: their saved ids match too
+    for (int i = 0; i < a.Maps.Count; i++) b.Maps[i].Doc.Key = a.Maps[i].Doc.Key;
     string ka = MapSerializer.ProjectContentKey(a);
     Check(ka == MapSerializer.ProjectContentKey(b), "content key: same map drawn in a different order matches");
     a.ActiveIndex = 1;
@@ -10896,11 +10898,82 @@ try { Directory.Delete(imgDir, true); } catch { }
             pb.Map = bmap;
             pb.Joined = true;
             Check(m.Guard(m.Plugins.First(p => p.Id == "playerbuild"), pb.Raise) && Said("playerbuild") == "false", "plugins: a player's dm.map.build changes nothing and gives false");
+
+            // map keys: saved, loaded, made for old files, kept unique, kept in the players' copy and by undo restores
+            {
+                var kd = new MapDocument();
+                kd.AddRoom(0, 0, 1, 1);
+                var kj = MapSerializer.ToJson(kd);
+                var back = MapSerializer.FromJson(kj);
+                var old = MapSerializer.FromJson(kj.Replace($"\"key\": \"{kd.Key}\",", "").Replace($"\"key\":\"{kd.Key}\",", ""));
+                var kp = new MapProject();
+                kp.Maps.Add(new MapEntry { Name = "copy", Doc = MapSerializer.FromJson(kj) });
+                kp.Maps[0].Doc = MapSerializer.FromJson(kj);
+                kp.EnsureUniqueKeys();
+                var restored = new MapDocument();
+                restored.ApplyFrom(back);
+                Check(kd.Key.Length == 12 && kj.Contains(kd.Key) && back.Key == kd.Key && old.Key.Length == 12 && old.Key != kd.Key
+                      && kp.Maps[0].Doc.Key == kd.Key && kp.Maps[1].Doc.Key != kd.Key && PlayerView.Build(kd).Key == kd.Key && restored.Key == kd.Key,
+                    "maps: a saved id per map, loaded back, new for old files, unique in a campaign, kept for players and by undo");
+            }
+
+            // dm.maps: list, create, build on another map, stamp a prefab turned and mirrored, read, open
+            var prefab = new MapDocument();
+            prefab.AddRoom(0, 0, 2, 1);
+            prefab.TryPlaceDoor(new EdgeKey(new CellKey(2, 0), Side.East), out var pdoor);
+            pdoor.DmOnly = false;
+            prefab.Stairs[new CellKey(0, 0)] = new Stair { Direction = StairDirection.Left };
+            prefab.Labels.Add(new MapLabel { Cell = new CellKey(1, 1), Text = "altar" });
+            var openMap = new MapDocument();
+            Plugin("mapsapi", Manifest("mapsapi"), """
+                local dm = ...
+                dm.on("map_changed", function()
+                  local list = dm.maps.list()
+                  local src
+                  for _, m in ipairs(list) do if m.name == "prefabs" then src = m.id end end
+                  local new = dm.maps.create{ name = "dungeon" }
+                  dm.maps.build(new, "stamp rooms", function(b)
+                    b.stamp{ from = src, area = { x0 = 0, y0 = 0, x1 = 2, y1 = 1 }, x = 10, y = 10, rotate = 90 }
+                    b.stamp{ from = src, area = { 0, 0, 2, 1 }, x = 20, y = 0, mirror = "x" }
+                  end)
+                  local r = dm.maps.read(new, { kinds = { "doors", "stairs" } })
+                  local missing, why = dm.maps.read("nope")
+                  local ok, e = pcall(dm.maps.build, "nope", "x", function(b) end)
+                  dm.status(#list .. " " .. #dm.maps.list() .. " " .. #r.doors .. " " .. tostring(missing) .. " " .. why .. " " .. tostring(ok) .. " " .. tostring(dm.maps.open(new)) .. " " .. dm.map.kind())
+                end)
+                """);
+            m.Discover();
+            var mapsHost = mh("mapsapi");
+            mapsHost.Map = openMap;
+            mapsHost.MapList = [("open", openMap), ("prefabs", prefab)];
+            Check(m.Guard(m.Plugins.First(p => p.Id == "mapsapi"), mapsHost.Raise) && Said("mapsapi") == "2 3 2 nil no map with the id \"nope\" false true drawn"
+                  && mapsHost.Steps.SequenceEqual(new[] { "add map dungeon", "stamp rooms" }) && ReferenceEquals(mapsHost.Map, mapsHost.MapList[2].doc),
+                $"plugins: dm.maps lists maps, creates one, builds on it by id, reads it, opens it; a missing id says so ({Said("mapsapi")}; {string.Join("|", mapsHost.Steps)})");
+            var dung = mapsHost.MapList[2].doc;
+            // turned 90 clockwise: 2 wide, 3 high at 10,10; the east door goes south, the left stair up
+            Check(dung.Cells.Count(c => c.X >= 10 && c.X <= 11 && c.Y >= 10 && c.Y <= 12) == 6 && !dung.Cells.Contains(new CellKey(12, 10))
+                  && dung.Doors.TryGetValue(EdgeKey.Normalize(new CellKey(11, 12), Side.South), out var sd1) && !sd1.DmOnly
+                  && dung.Stairs.TryGetValue(new CellKey(11, 10), out var st1) && st1.Direction == StairDirection.Up,
+                $"plugins: b.stamp turns a prefab clockwise: cells, the door's side, the stair's way ({string.Join(" ", dung.Doors.Keys)}; {string.Join(" ", dung.Stairs.Select(kv => kv.Key + "=" + kv.Value.Direction))})");
+            // mirrored left to right at 20,0: the east door on the west side, the stair points right, the label stays hidden
+            Check(dung.Doors.ContainsKey(EdgeKey.Normalize(new CellKey(20, 0), Side.West)) && dung.Stairs.TryGetValue(new CellKey(22, 0), out var st2) && st2.Direction == StairDirection.Right
+                  && dung.Labels.Any(l => l.Text == "altar" && l.Cell == new CellKey(21, 1) && l.DmOnly) && dung.HasWall(EdgeKey.Normalize(new CellKey(22, 0), Side.East))
+                  && prefab.Cells.Count == 6 && prefab.Doors.Count == 1,
+                "plugins: b.stamp mirrors (door, stair, label, walls) and leaves the prefab map as it was");
+            var heroMap = new MapDocument();
+            heroMap.AddRoom(0, 0, 1, 1);
+            heroMap.PlacePawn(new Pawn { Cell = new CellKey(0, 0), TemplateId = "hero" });
+            mapsHost.MapList.Add(("heroes", heroMap));
+            mapsHost.PawnTypes = bh.PawnTypes;
+            var hb2 = new DungeonMapper.PluginSupport.MapBuilder(dung, ["standard"], new HashSet<string>(), mapsHost.PawnTypes, mapsHost.MapByKey);
+            string? heroWhy = null;
+            try { hb2.Stamp(heroMap.Key, 0, 0, 1, 1, 30, 30, 0, null); } catch (DungeonMapper.PluginSupport.BuildError e) { heroWhy = e.Message; }
+            Check(heroWhy is not null && heroWhy.Contains("hero"), $"plugins: b.stamp refuses an area holding a hero ({heroWhy})");
         }
 
         DungeonMapper.PluginSupport.LuaAddon.StartLimitMs = oldStart;
         DungeonMapper.PluginSupport.LuaAddon.CallLimitMs = oldCall;
-        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild" }) Directory.Delete(Path.Combine(root, f), true);
+        foreach (var f in new[] { "thrower", "syntax", "loop", "noevent", "slowevent", "badevent", "badsave", "cycle", "editerr", "mapper", "reader", "readbad", "readnone", "picread", "builder", "badbuild", "errbuild", "herobuild", "erasebuild", "playerbuild", "mapsapi" }) Directory.Delete(Path.Combine(root, f), true);
         File.WriteAllText(Path.Combine(root, "good", "sample.lua"), sampleLua);
 
         // the app: started at startup, settings > plugins, switched off and remembered
@@ -11023,6 +11096,18 @@ try { Directory.Delete(imgDir, true); } catch { }
         var host = (DungeonMapper.PluginSupport.IPluginHost)hosts[0]!;
         Check(host.IsDm && host.MapName == proj.ActiveName, "plugin host: the DM's app, the open map's name");
         Check(ReferenceEquals(host.Map, wdoc), "plugin host: dm.map.read reads the DM's open map");
+        // dm.maps in the window: create (not opened, one undo step), build on it, open it
+        int mapsBefore = proj.Maps.Count, openCells = wdoc.Cells.Count;
+        var made = host.CreateMap("crypt");
+        Check(made is not null && proj.Maps.Count == mapsBefore + 1 && proj.Maps[^1].Name == "crypt" && proj.Maps[^1].Doc.Key == made && proj.ActiveName != "crypt"
+              && host.Maps.Count == mapsBefore + 1 && host.Maps[^1] is { Name: "crypt", Kind: "drawn", Open: false },
+            "plugin host: dm.maps.create adds a map without opening it, listed with its id");
+        Check(host.BuildOn(made!, "dig the crypt", b => b.Room(0, 0, 2, 2, false)) && proj.Maps[^1].Doc.Cells.Count == 9 && wdoc.Cells.Count == openCells
+              && (((Avalonia.Controls.MenuItem)t.GetField("MenuUndo", flags)!.GetValue(w)!).Header as string ?? "").Contains("dig the crypt"),
+            "plugin host: dm.maps.build changes that map, not the open one, as an undo step");
+        Check(host.OpenMap(made!) && proj.ActiveName == "crypt" && ReferenceEquals(host.Map, proj.Maps[^1].Doc) && host.OpenMap(wdoc.Key) && ReferenceEquals(host.Map, wdoc),
+            "plugin host: dm.maps.open switches the open map");
+        proj.Maps.RemoveAt(proj.Maps.Count - 1);
         var pi = host.Pawns.Single();
         Check(pi is { Name: "Goblin", Affiliation: "Enemy", X: 3, Y: 3, Hidden: true } && pi.Id == wdoc.Pawns[K(3, 3)].Id && pi.Statuses.SequenceEqual(new[] { "prone" }),
             "plugin host: the open map's pawns, with id, name, side, statuses");
@@ -14825,11 +14910,40 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public MapDocument? Map { get; set; }
     public bool Joined;
     public List<string> DoorTypes = ["standard", "secret"];
+    // more maps (dm.maps): Map is the open one when it is in the list
+    public List<(string name, MapDocument doc)> MapList = new();
+    public IReadOnlyList<DungeonMapper.PluginSupport.MapInfo> Maps => MapList.Count == 0 && Map is { } only
+        ? [new DungeonMapper.PluginSupport.MapInfo(only.Key, MapName, "drawn", true)]
+        : MapList.Select(m => new DungeonMapper.PluginSupport.MapInfo(m.doc.Key, m.name, m.doc.Backdrop is null ? "drawn" : "picture", ReferenceEquals(m.doc, Map))).ToList();
+    public MapDocument? MapByKey(string key) => MapList.Select(m => m.doc).Append(Map).FirstOrDefault(d => d?.Key == key);
+    public bool BuildOn(string key, string stepName, Action<DungeonMapper.PluginSupport.MapBuilder> build)
+    {
+        if (Joined || MapByKey(key) is not { } d) return false;
+        var before = MapSerializer.ToCompactJson(d);
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(d, DoorTypes, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
+        catch { d.ApplyFrom(MapSerializer.FromJson(before)); throw; }
+        Steps.Add(stepName);
+        return true;
+    }
+    public string? CreateMap(string name)
+    {
+        if (Joined) return null;
+        var d = new MapDocument();
+        MapList.Add((name, d));
+        Steps.Add("add map " + name);
+        return d.Key;
+    }
+    public bool OpenMap(string key)
+    {
+        if (MapByKey(key) is not { } d) return false;
+        Map = d;
+        return true;
+    }
     public bool BuildMap(string stepName, Action<DungeonMapper.PluginSupport.MapBuilder> build)
     {
         if (Joined || Map is null) return false;
         var before = MapSerializer.ToCompactJson(Map);
-        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorTypes, new HashSet<string> { "statue" }, PawnTypes)); }
+        try { build(new DungeonMapper.PluginSupport.MapBuilder(Map, DoorTypes, new HashSet<string> { "statue" }, PawnTypes, MapByKey)); }
         catch { Map.ApplyFrom(MapSerializer.FromJson(before)); throw; }
         Steps.Add(stepName);
         return true;

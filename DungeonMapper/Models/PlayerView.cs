@@ -35,7 +35,8 @@ public static class PlayerView
     public static MapDocument Build(MapDocument doc)
     {
         var shown = new HashSet<CellKey>(doc.Revealed.Where(doc.IsFloorCell));
-        var v = new MapDocument();
+        // the map's key stays: a player's addon names the shown map by it
+        var v = new MapDocument { Key = doc.Key };
         foreach (var c in shown) v.Revealed.Add(c);
         // a picture map: the grid and picture size go, never the picture (its
         // hash included), the reveal shapes or the prepared regions. players

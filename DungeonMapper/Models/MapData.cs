@@ -267,6 +267,12 @@ public sealed class PawnStatusEntry
 /// The whole map. Rooms are not a data structure - a room is just a set of cells.
 public sealed partial class MapDocument
 {
+    /// a saved id for this map (12 hex characters), unique within a campaign
+    /// (MapProject.EnsureUniqueKeys): addons name maps by it (dm.maps). files
+    /// from before it get one on load
+    public string Key { get; set; } = NewKey();
+    public static string NewKey() => Guid.NewGuid().ToString("N")[..12];
+
     public HashSet<CellKey> Cells { get; } = new();
     public Dictionary<EdgeKey, bool> Walls { get; } = new();
     public Dictionary<EdgeKey, Door> Doors { get; } = new();
@@ -1886,6 +1892,7 @@ public sealed partial class MapDocument
         foreach (var im in other.Images) Images.Add(im.Copy());
         Revealed.Clear();
         foreach (var c in other.Revealed) Revealed.Add(c);
+        Key = other.Key;
         PluginData.Clear();
         foreach (var (id, data) in other.PluginData) PluginData[id] = (System.Text.Json.Nodes.JsonObject)data.DeepClone();
         Backdrop = other.Backdrop?.Copy();
@@ -2055,6 +2062,81 @@ public sealed partial class MapDocument
             bool h = k.Horizontal;
             for (int i = 0; i < turns; i++) h = !h; // quarter-turn flips horizontal<->vertical
             s.VertexDoors[new VertexDoorKey(rx, ry, h)] = new VertexDoor { Type = d.Type, State = d.State, DmOnly = d.DmOnly };
+        }
+        return s;
+    }
+
+    /// a snapshot flipped within the rectangle [x0,y0]-[x1,y1] it was captured
+    /// from: vertical false flips left and right, true top and bottom. it stays
+    /// in the same rectangle. text and pictures are not mirrored, only moved
+    public static RegionSnapshot Mirror(RegionSnapshot snap, bool vertical, int x0, int y0, int x1, int y1)
+    {
+        (int, int) Cell(int x, int y) => vertical ? (x, y0 + y1 - y) : (x0 + x1 - x, y);
+        (int, int) Point(int x, int y) => vertical ? (x, y0 + y1 + 1 - y) : (x0 + x1 + 1 - x, y);
+        (double, double) PointD(double x, double y) => vertical ? (x, y0 + y1 + 1 - y) : (x0 + x1 + 1 - x, y);
+        Side Flip(Side sd) => vertical
+            ? sd switch { Side.North => Side.South, Side.South => Side.North, _ => sd }
+            : sd switch { Side.East => Side.West, Side.West => Side.East, _ => sd };
+        StairDirection FlipDir(StairDirection d) => vertical
+            ? d switch { StairDirection.Up => StairDirection.Down, StairDirection.Down => StairDirection.Up, _ => d }
+            : d switch { StairDirection.Left => StairDirection.Right, StairDirection.Right => StairDirection.Left, _ => d };
+        (int x, int y, int w, int h) Rect(int x, int y, int w, int h)
+        {
+            var (ax, ay) = Cell(x, y);
+            var (bx, by) = Cell(x + w - 1, y + h - 1);
+            return (Math.Min(ax, bx), Math.Min(ay, by), w, h);
+        }
+
+        var s = new RegionSnapshot { OriginX = snap.OriginX, OriginY = snap.OriginY };
+        foreach (var c in snap.Cells) { var (x, y) = Cell(c.X, c.Y); s.Cells.Add(new CellKey(x, y)); }
+        foreach (var (e, w) in snap.Walls)
+        {
+            var (x, y) = Cell(e.Cell.X, e.Cell.Y);
+            s.Walls[EdgeKey.Normalize(new CellKey(x, y), Flip(e.Side))] = w;
+        }
+        foreach (var (e, d) in snap.Doors)
+        {
+            var (x, y) = Cell(e.Cell.X, e.Cell.Y);
+            s.Doors[EdgeKey.Normalize(new CellKey(x, y), Flip(e.Side))] = new Door { Type = d.Type, State = d.State, DmOnly = d.DmOnly };
+        }
+        foreach (var (c, st) in snap.Stairs)
+        {
+            var (x, y) = Cell(c.X, c.Y);
+            s.Stairs[new CellKey(x, y)] = new Stair { Direction = FlipDir(st.Direction), TargetMap = st.TargetMap };
+        }
+        foreach (var l in snap.Labels)
+        {
+            var (x, y, _, _) = Rect(l.Cell.X, l.Cell.Y, l.W, l.H);
+            s.Labels.Add(l.CopyAt(new CellKey(x, y)));
+        }
+        foreach (var p in snap.Pawns) { var (x, y) = Cell(p.Cell.X, p.Cell.Y); s.Pawns.Add(p.MovedTo(new CellKey(x, y))); }
+        foreach (var o in snap.Objects)
+        {
+            var n = o.Copy();
+            (n.X, n.Y, _, _) = Rect(o.X, o.Y, o.W, o.H);
+            s.Objects.Add(n);
+        }
+        foreach (var im in snap.Images)
+        {
+            var n = im.Copy();
+            (n.X, n.Y, _, _) = Rect(im.X, im.Y, im.W, im.H);
+            s.Images.Add(n);
+        }
+        foreach (var fr in snap.FloodRegions)
+            s.FloodRegions.Add(new FloodRegion { Rings = fr.Rings.Select(r => r.Select(p => PointD(p.x, p.y)).ToList()).ToList() });
+        foreach (var w in snap.AngledWalls)
+        {
+            var (ax, ay) = Point(w.Ax, w.Ay);
+            var (bx, by) = Point(w.Bx, w.By);
+            var nw = new AngledWall(ax, ay, bx, by);
+            s.AngledWalls.Add(nw);
+            if (snap.AngledDoors.TryGetValue(w, out var doors))
+                s.AngledDoors[nw] = doors.Select(d => new AngledDoor { T = d.T, Type = d.Type, State = d.State, DmOnly = d.DmOnly }).ToList();
+        }
+        foreach (var (k, d) in snap.VertexDoors)
+        {
+            var (x, y) = Point(k.X, k.Y);
+            s.VertexDoors[new VertexDoorKey(x, y, k.Horizontal)] = new VertexDoor { Type = d.Type, State = d.State, DmOnly = d.DmOnly };
         }
         return s;
     }

@@ -301,6 +301,7 @@ public sealed partial class LuaAddon
         AddMapReads(map);
         AddMapBuild(map);
         dm["map"] = map;
+        dm["maps"] = MapsTable();
 
         // other addons: functions this one offers, and the ones it declared
         dm["provide"] = Fn("provide", ctx =>

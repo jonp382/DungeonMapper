@@ -14,7 +14,7 @@ public sealed class BuildError(string message) : Exception(message);
 /// hidden = false. a call it can not make throws a BuildError; the host then
 /// puts the map back as it was, so a build is all or nothing
 public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes, IReadOnlyCollection<string> objectTypes,
-    IReadOnlyList<PawnTypeInfo> pawnTypes)
+    IReadOnlyList<PawnTypeInfo> pawnTypes, Func<string, MapDocument?>? mapByKey = null)
 {
     public const int MaxCoord = 100_000;
     public const int MaxRectCells = 250_000;
@@ -218,6 +218,49 @@ public sealed class MapBuilder(MapDocument doc, IReadOnlyList<string> doorTypes,
         var pawn = doc.Pawns.FirstOrDefault(p => p.Value.Id == id);
         if (pawn.Value is not null) { doc.Pawns.Remove(pawn.Key); return true; }
         return false;
+    }
+
+    // ---- stamping: copy and paste from a map ----
+
+    /// copies the rectangle [x0,y0]-[x1,y1] of the map with key source (this
+    /// map too) and pastes it with its top-left on (x, y), like copy and paste:
+    /// floor, walls, doors, stairs, labels, objects, images and pawns, hidden
+    /// flags kept. mirror "x" flips left and right, "y" top and bottom, before
+    /// turning clockwise by rotate degrees (0, 90, 180, 270). heroes are refused
+    public void Stamp(string source, int x0, int y0, int x1, int y1, int x, int y, int rotate, string? mirror)
+    {
+        var src = mapByKey?.Invoke(source) ?? Fail<MapDocument>($"no map with the id \"{source}\" (dm.maps.list gives them)");
+        var r = Rect(x0, y0, x1, y1);
+        Coord(x, y);
+        if (rotate % 90 != 0) Fail("rotate is 0, 90, 180 or 270 (degrees clockwise)");
+        bool? vertical = mirror switch
+        {
+            null or "" => null, "x" => false, "y" => true,
+            _ => Fail<bool?>($"mirror is \"x\" (left and right) or \"y\" (top and bottom), not \"{mirror}\""),
+        };
+        var snap = src.CaptureRegion(r.x0, r.y0, r.x1, r.y1);
+        foreach (var p in snap.Pawns)
+            if (pawnTypes.FirstOrDefault(t => t.Id == p.TemplateId) is { Hero: true } h)
+                Fail($"the area holds {h.Name}, a hero: addons can not copy heroes");
+        if (vertical is { } v) snap = MapDocument.Mirror(snap, v, r.x0, r.y0, r.x1, r.y1);
+        int turns = ((-rotate / 90) % 4 + 4) % 4; // Rotate turns counterclockwise
+        snap = MapDocument.Rotate(snap, turns);
+        // where the rectangle went: the same turn applied to its corners
+        (int, int) Turned(int cx, int cy)
+        {
+            int dx = cx - r.x0, dy = cy - r.y0;
+            for (int i = 0; i < turns; i++) (dx, dy) = (dy, -dx - 1);
+            return (r.x0 + dx, r.y0 + dy);
+        }
+        var (ax, ay) = Turned(r.x0, r.y0);
+        var (bx, by) = Turned(r.x1, r.y1);
+        int ox = x - Math.Min(ax, bx), oy = y - Math.Min(ay, by);
+        foreach (var p in snap.Pawns)
+        {
+            var at = new CellKey(p.Cell.X + ox, p.Cell.Y + oy);
+            if (doc.Pawns.ContainsKey(at)) Fail($"a pawn already stands on {at.X},{at.Y}");
+        }
+        doc.PasteRegion(snap, snap.OriginX + ox, snap.OriginY + oy);
     }
 
     // ---- the eraser ----

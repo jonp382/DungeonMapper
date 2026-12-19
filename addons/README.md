@@ -22,7 +22,8 @@ an edited addon, switch it off and on again; no restart is needed.
   statuses), a grid's `cell_height` and `cell_width` and a panel's `scale`: say `"api": "1.2"` to use them.
   1.3 added reading the map: `dm.map.read`, `kind`, `bounds`, `is_floor`,
   `wall_at`, `door_at`, `room_at` and `rooms` (see "Reading the map"), and
-  building on it with `dm.map.build` ("Building on the map"): say `"api": "1.3"`.
+  building on it with `dm.map.build` ("Building on the map"), and the
+  campaign's other maps with `dm.maps` ("Other maps"): say `"api": "1.3"`.
 - `main`: the Lua file that runs when the addon starts.
 - `requires` (optional): ids of addons it can not run without, like
   `"requires": ["pf2e"]`. They start first; switching one on in settings
@@ -80,6 +81,11 @@ local dm = ...
 | `dm.map.mark({ [pawn id] = "#rrggbb" })` | glows behind those pawns, on this app only; `{}` clears them |
 | `dm.map.read{ area, kinds }` | the open map as tables (below, "Reading the map") |
 | `dm.map.build(step, fn(b))` | changes the open map through `b` as one undo step named `step` (below, "Building on the map"): true, or false for players |
+| `dm.maps.list()` | the campaign's maps in list order: `{ id, name, kind, open }` (players: only the map they are shown) |
+| `dm.maps.read(id, { area, kinds })` | like `dm.map.read`, for any map; nil and why when there is no such map |
+| `dm.maps.build(id, step, fn(b))` | like `dm.map.build`, on that map, open or not |
+| `dm.maps.create{ name }` | adds an empty drawn map (the name made unique) as one undo step, without opening it: its id. nil and why for players |
+| `dm.maps.open(id)` | opens that map, as picking it in the map list does; false when there is none |
 | `dm.map.kind()` | `"drawn"` or `"picture"` |
 | `dm.map.bounds()` | `{ x0, y0, x1, y1 }` around everything drawn (works as `read`'s area), or nil on an empty map |
 | `dm.map.is_floor(x, y)` | true on a room cell or a cell a polygon floor covers |
@@ -160,10 +166,30 @@ Players can not build: for them it does nothing and returns false.
 | `b.object{ type, x, y, w, h, name, hidden }` | an object; type is an object type's id. Returns its id |
 | `b.pawn{ type, x, y, hidden }` | a pawn of that pawn type (an id from `dm.campaign.pawn_types`) on an empty cell; returns its id. Heroes are refused for now |
 | `b.remove(id)` | takes away the label, object, image or pawn with that id; false when none has it |
+| `b.stamp{ from, area, x, y, rotate, mirror }` | copy and paste: copies `area` `{ x0, y0, x1, y1 }` of the map with id `from` (this one too) and pastes it with its top-left on `x, y`. Floor, walls, doors, stairs, labels, objects, images and pawns come along, hidden ones stay hidden. `mirror = "x"` flips left and right, `"y"` top and bottom, then `rotate` turns it clockwise by 90, 180 or 270. Text and pictures are moved, not mirrored. An area holding a hero is refused |
 | `b.erase(x0, y0, x1, y1, { kinds, fix_walls })` | the eraser. `kinds` limits it to some of `"floor"`, `"walls"`, `"stairs"`, `"labels"`, `"pawns"`, `"objects"`, `"images"`; `fix_walls` (default true) walls the floor left at the rectangle's edge |
 | `b.reveal(cells, on)` | shows cells `{ {x, y}, ... }` to players, or hides them with `on = false`. On a drawn map only floor is revealed; on a picture map each cell's square of the picture. Returns how many |
 
 Edges take `(x, y, side)` or `{ x, y, side }`, with side `"n"`, `"e"`, `"s"` or `"w"`.
+
+### Other maps
+
+Each map has an id that is saved with it and stays the same when the map is
+renamed or moved in the list, so an addon can keep it in its data: "the
+prefab rooms are on map 3f9c0a1b2d4e". A map copied into a campaign that
+already has its id gets a new one.
+
+```lua
+local prefabs
+for _, m in ipairs(dm.maps.list()) do
+  if m.name == "prefab rooms" then prefabs = m.id end
+end
+local new = dm.maps.create{ name = "level 2" }
+dm.maps.build(new, "generate level 2", function(b)
+  b.stamp{ from = prefabs, area = { x0 = 0, y0 = 0, x1 = 5, y1 = 4 }, x = 20, y = 10, rotate = 90 }
+end)
+dm.maps.open(new)
+```
 
 ### Map data
 

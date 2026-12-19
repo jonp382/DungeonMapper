@@ -19,6 +19,10 @@ public static class AddonApi
 /// a badge on a pawn: its text and "#rrggbb" color
 public sealed record PawnBadge(string Text, string Color);
 
+/// a map of the campaign as an addon sees it: its saved key, name, "drawn" or
+/// "picture", and whether it is the open one
+public sealed record MapInfo(string Id, string Name, string Kind, bool Open);
+
 public sealed record PawnTypeInfo(string Id, string Name, string Affiliation, bool Hero);
 
 /// a status preset as an addon sees and sets it: color "#rrggbb", ring
@@ -65,6 +69,27 @@ public interface IPluginHost
     /// the open map to read (dm.map.read and its helpers), never changed
     /// through this: a player gets the players' copy the DM sent. null when none
     MapDocument? Map => null;
+
+    /// the campaign's maps in list order (a player: only the map they are shown)
+    IReadOnlyList<MapInfo> Maps => Map is { } m ? [new MapInfo(m.Key, MapName, m.Backdrop is null ? "drawn" : "picture", true)] : [];
+
+    /// a map by its key, to read (a player: only the shown map). null when none
+    MapDocument? MapByKey(string key) => Map is { } m && m.Key == key ? m : null;
+
+    /// the pawns on any of the campaign's maps, like Pawns
+    IReadOnlyList<PawnInfo> PawnsOn(MapDocument doc) => ReferenceEquals(doc, Map) ? Pawns : [];
+
+    /// BuildMap on the map with that key, open or not. false for a player or
+    /// when there is no such map
+    bool BuildOn(string key, string stepName, Action<MapBuilder> build) => false;
+
+    /// adds an empty drawn map named name (made unique) as one undo step, without
+    /// opening it: its key, or null for a player
+    string? CreateMap(string name) => null;
+
+    /// opens the map with that key, as picking it in the map list does. false
+    /// for a player or when there is no such map
+    bool OpenMap(string key) => false;
 
     /// a copy of this addon's data in the open map (empty when none). "pawns"
     /// holds data per pawn id, players only get entries for pawns they see;
