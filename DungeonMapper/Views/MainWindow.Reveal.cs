@@ -103,14 +103,14 @@ public partial class MainWindow
                 BuildRevealPanel(); Canvas.Refresh(); FocusCanvas();
             }, "what heroes have seen stays revealed, dimmed and empty once out of sight.");
             if (_doc.Fog is { } fog)
-                ToolPanel.AddSlider("light radius (ft, 0 = as far as walls allow)", 0, SightFogSettings.MaxFeet, 5, fog.RadiusFeet, v =>
+                ToolPanel.AddSlider("light radius", 0, SightFogSettings.MaxFeet, 5, fog.RadiusFeet, v =>
                 {
                     int ft = (int)Math.Round(v / 5) * 5;
                     if (_doc.Fog is not { } f || f.RadiusFeet == ft) return;
                     f.RadiusFeet = ft;
                     NoteEdit("light radius");
                     Canvas.Refresh();
-                });
+                }, v => v < 2.5 ? "no limit (walls only)" : $"{Math.Round(v / 5) * 5:0} ft");
         }
         // the whole map buttons live in the manage reveal dialog (step 4)
         ToolPanel.AddButton("manage reveal...", () => { CloseModals(); ShowRevealManagement(); });

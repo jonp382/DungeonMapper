@@ -371,16 +371,23 @@ public sealed class ToolPanel : Border
         Target.Children.Add(row);
     }
 
-    // a labelled slider snapping to step. onChange fires live while dragging
-    public Slider AddSlider(string label, double min, double max, double step, double initial, Action<double> onChange)
+    // a labelled slider snapping to step. onChange fires live while dragging.
+    // readout: the label ends with the value as it gives it ("30 ft"), kept up to date
+    public Slider AddSlider(string label, double min, double max, double step, double initial, Action<double> onChange,
+        Func<double, string>? readout = null)
     {
-        Target.Children.Add(FieldLabel(label));
+        var head = FieldLabel(readout is null ? label : $"{label}: {readout(initial)}");
+        Target.Children.Add(head);
         var sl = new Slider
         {
             Minimum = min, Maximum = max, SmallChange = step, LargeChange = step,
             TickFrequency = step, IsSnapToTickEnabled = true, Value = initial,
         };
-        sl.ValueChanged += (_, e) => onChange(e.NewValue);
+        sl.ValueChanged += (_, e) =>
+        {
+            if (readout is not null && head is TextBlock tb) tb.Text = $"{label}: {readout(e.NewValue)}";
+            onChange(e.NewValue);
+        };
         Target.Children.Add(sl);
         return sl;
     }

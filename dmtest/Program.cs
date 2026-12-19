@@ -4672,6 +4672,8 @@ if (Environment.GetEnvironmentVariable("DOTBENCH") == "1")
         fdoc = canvas.Document;
         Check(fdoc.Fog is not null && fdoc.Revealed.Contains(new CellKey(43, 3)) && !fdoc.Revealed.Contains(new CellKey(47, 2)),
             "sight fog: the reveal panel turns it on, as a step that reveals what the heroes see");
+        Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.TextBlock>().Any(x => x.Text == "light radius: 30 ft"),
+            "sight fog: the light radius slider shows its value");
         Call("SetPlayerPreview", true);
         var pv = canvas.Document;
         Check(pv.Lit is { } plit && plit.Contains(new CellKey(41, 2)) && !plit.Contains(new CellKey(47, 2)), "sight fog: the player preview knows what is lit now");
