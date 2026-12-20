@@ -15305,6 +15305,43 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             for (int i = 0; i < 5 && Potions() > 0; i++) { cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 1)); Drink(); }
             cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 1));
             Check(Drink() == "Wren has no Potion of Healing", "crawl: no potion, no drink");
+            // part 6, host modes: the host plays Wren: the map shows what Wren sees, Wren moves under the player rules
+            {
+                var canvas = (DungeonMapper.Controls.MapCanvas)t.GetField("Canvas", flags)!.GetValue(w)!;
+                var realDoc = (MapDocument)t.GetProperty("_doc", flags)!.GetValue(w)!;
+                var setPlays = t.GetMethod("SetHostPlays", flags)!;
+                bool Plays() => canvas.PlayView is not null;
+                Check(realDoc == dd && ch.SetPlayedBy("h-a", "host") && lib.Find("h-a")!.PlayedBy == "host" && !ch.SetPlayedBy("nope", "host"),
+                    "host modes: an addon gives a hero to the host (dm.campaign.set_played_by)");
+                setPlays.Invoke(w, new object[] { true }); Pump();
+                var view = canvas.Document;
+                Check(Plays() && view != dd && view.Lit is not null && view.Pawns.Count < dd.Pawns.Count && view.Pawns.Values.All(p => !p.DmOnly && view.Lit.Contains(p.Cell))
+                      && view.Pawns.Values.Any(p => p.TemplateId == "h-a"),
+                    $"host modes: playing, the map is what the host's heroes see ({view.Pawns.Count} of {dd.Pawns.Count} pawns)");
+                var hostWren = dd.Pawns.Values.First(x => x.TemplateId == "h-a");
+                var step1 = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(hostWren.Cell.X + dx, hostWren.Cell.Y + dy)))
+                    .FirstOrDefault(c => c != hostWren.Cell && view.Revealed.Contains(c) && dd.IsFloorCell(c) && !dd.Pawns.ContainsKey(c) && dd.Fog is not null);
+                var req = t.GetMethod("HostPawnRequest", flags)!;
+                req.Invoke(w, new object[] { new DungeonMapper.Net.PawnRequest { Name = "host", Action = DungeonMapper.Net.PawnAction.Move, From = hostWren.Cell, To = step1 } });
+                Pump();
+                Check(step1 != default && dd.Pawns.TryGetValue(step1, out var movedW) && movedW.TemplateId == "h-a" && canvas.Document.Pawns.TryGetValue(step1, out var seenW) && seenW.TemplateId == "h-a",
+                    $"host modes: the host moves their hero as a player; the view follows ({Status()})");
+                var far = dd.Cells.First(c => !canvas.Document.Revealed.Contains(c));
+                var at = dd.Pawns.Values.First(x => x.TemplateId == "h-a").Cell;
+                req.Invoke(w, new object[] { new DungeonMapper.Net.PawnRequest { Name = "host", Action = DungeonMapper.Net.PawnAction.Move, From = at, To = far } });
+                Pump();
+                Check(dd.Pawns.TryGetValue(at, out var stay) && stay.TemplateId == "h-a", $"host modes: a move a player could not make is refused ({Status()})");
+                var sections = ((System.Collections.IList)t.GetField("_addonPawnSections", flags)!.GetValue(w)!).Cast<(DungeonMapper.PluginSupport.PluginEntry Entry, DungeonMapper.PluginSupport.PawnSectionSpec Spec)>().First(x => x.Entry.Id == "crawl").Spec;
+                var infoA = ch.PawnsOn(dd).First(i => i.TemplateId == "h-a");
+                var infoB = ch.PawnsOn(dd).First(i => i.TemplateId == "h-b");
+                var menuA = sections.Build(infoA).Select(n => n.Label ?? n.Text).ToList();
+                var menuB = sections.Build(infoB).Select(n => n.Label ?? n.Text).ToList();
+                Check(menuA.Contains("drink a potion of healing") && !menuB.Contains("drink a potion of healing"),
+                    $"crawl: the host playing acts only for their own heroes ({string.Join(";", menuA)} / {string.Join(";", menuB)})");
+                t.GetMethod("SetTool", flags)!.Invoke(w, new object[] { DungeonMapper.Controls.ToolMode.Wall }); Pump();
+                Check(!Plays() && canvas.Document == dd, "host modes: a DM tool makes the host the DM again");
+                ch.SetPlayedBy("h-a", null);
+            }
         }
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }

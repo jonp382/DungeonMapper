@@ -30,7 +30,10 @@
 -- a hero drinks a Potion of Healing (from its inventory, or the party's
 -- stash) from its own pawn menu: 2d4+2 hp; in a fight on its turn, instead
 -- of attacking.
--- later parts: host modes.
+-- part 6, host modes: the host is the DM (sees everything), or plays: the
+-- map shows only what the host's heroes see and the host moves them as a
+-- player (dm.set_host_plays). the party list says who plays each hero; the
+-- host takes theirs there.
 --
 -- campaign data (this addon's part):
 --   settings = { rooms, radius, own_view, move (ft a hero moves a turn in a fight),
@@ -736,6 +739,7 @@ local function hero_can_attack(hero, target)
   local hp = cb.hp(hero.id)
   if hp and hp <= 0 then return false, hero.name .. " is down" end
   if cheb(hero, target) ~= 1 then return false, hero.name .. " is not next to " .. target.name end
+  if not dm.map.sees(hero, target) then return false, "a wall is in the way" end
   local a = dm.map.data().attacked
   local key = t.round .. "|" .. t.init .. "|" .. t.side
   if a and a.turn == key and a[hero.id] then return false, hero.name .. " has already acted this turn" end
@@ -1029,12 +1033,16 @@ end)
 
 -- ---- what your heroes can do: buttons in the strip and in pawn menus ----
 
--- the heroes this app acts for: the DM every party hero, a player theirs
+-- the heroes this app acts for: the DM every party hero (the host playing:
+-- theirs), a player theirs
 local function my_heroes()
   local out, me = {}, dm.player_name()
+  local host = dm.is_dm() and dm.host_plays()
   for _, h in ipairs(dm.map.pawns()) do
     if h.hero and h.side == "Player" and not h.hidden then
-      if dm.is_dm() then
+      if host then
+        if party_type(h.template) and plays(dm.host_name, h.template) then out[#out + 1] = h end
+      elseif dm.is_dm() then
         if party_type(h.template) then out[#out + 1] = h end
       elseif plays(me, h.template) then
         out[#out + 1] = h
@@ -1062,7 +1070,7 @@ local function hero_buttons(h, only, short)
   local items = {}
   if dm.map.data().in_fight then
     for _, m in ipairs(dm.map.pawns()) do
-      if m.side == "Enemy" and not m.hidden and cheb(h, m) == 1 and (not only or m.id == only) then
+      if m.side == "Enemy" and not m.hidden and cheb(h, m) == 1 and (not only or m.id == only) and dm.map.sees(h, m) then
         items[#items + 1] = { kind = "button", label = (short and "attack " or (h.name .. " attacks ")) .. m.name, style = "primary",
           on_click = function() do_attack(h, m) end }
       end
@@ -1114,7 +1122,7 @@ dm.pawn_menu.section {
         for _, b in ipairs(hero_buttons(h, p.id)) do items[#items + 1] = b end
       end
     end
-    if dm.is_dm() and secret and secret.monsters and secret.monsters[p.id] then
+    if dm.is_dm() and not dm.host_plays() and secret and secret.monsters and secret.monsters[p.id] then
       local k = BY_KEY[secret.monsters[p.id]]
       if k then table.insert(items, 1, { kind = "text", style = "muted", text = "AC " .. k.ac .. " · attack +" .. k.attack .. " · " .. k.damage .. " · " .. k.xp .. " XP" }) end
     end
@@ -1174,15 +1182,21 @@ function redraw()
   local s = settings()
   local rows = {}
   for _, t in ipairs(heroes()) do
-    rows[#rows + 1] = { kind = "toggle", label = t.name, value = s.party[t.id] ~= false,
-      on_change = function(v)
-        dm.campaign.edit("crawl: " .. t.name .. (v and " joins the party" or " stays behind"), function(c)
-          c.settings = c.settings or {}
-          c.settings.party = c.settings.party or {}
-          c.settings.party[t.id] = (not v) and false or nil
-        end)
-        redraw()
-      end }
+    local mine = t.played_by ~= nil and string.lower(t.played_by) == dm.host_name
+    rows[#rows + 1] = { kind = "row",
+      { kind = "toggle", label = t.name, value = s.party[t.id] ~= false,
+        on_change = function(v)
+          dm.campaign.edit("crawl: " .. t.name .. (v and " joins the party" or " stays behind"), function(c)
+            c.settings = c.settings or {}
+            c.settings.party = c.settings.party or {}
+            c.settings.party[t.id] = (not v) and false or nil
+          end)
+          redraw()
+        end },
+      (t.played_by and not mine) and { kind = "text", style = "muted", text = t.played_by .. " plays" }
+        or { kind = "toggle", label = "you play", value = mine,
+          tip = "yours when you play (host mode below): you see what it sees and move it as a player",
+          on_change = function(v) dm.campaign.set_played_by(t.id, v and dm.host_name or nil) redraw() end } }
   end
   if #rows == 0 then rows[1] = { kind = "text", style = "muted", text = "no Player heroes yet: add some in the pawn panel (side Player, hero)" } end
   local ui = {
@@ -1194,6 +1208,10 @@ function redraw()
   }
   for _, r in ipairs(rows) do ui[#ui + 1] = r end
   for _, r in ipairs {
+    { kind = "section", title = "host mode", description = "you are the DM (you see everything), or you play: the map shows only what your heroes see, and you move them like a player" },
+    { kind = "toggle", label = "you play (see only what your heroes see)", value = dm.host_plays(),
+      tip = "the View menu's \"play as my heroes\" too; esc or a DM tool makes you the DM again",
+      on_change = function(v) dm.set_host_plays(v) end },
     { kind = "section", title = "the dungeon" },
     { kind = "number", label = "rooms at depth 1", value = s.rooms, min = 4, max = 40,
       tip = "one more each depth down", on_change = function(v) set("rooms", math.floor(v), "crawl: " .. math.floor(v) .. " rooms") redraw() end },
