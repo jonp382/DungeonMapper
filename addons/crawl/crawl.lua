@@ -569,6 +569,8 @@ local function fight_step(step, lines, fn)
 end
 
 -- a fight starts, or monsters that now see a hero join the one going on
+local run_turns -- below
+
 local function check_fight()
   if acting or not on_run_map() then return end
   local heroes_up, monsters = sides()
@@ -607,6 +609,9 @@ local function check_fight()
   end)
   acting = false
   if not ok then error(err, 0) end
+  -- whoever has the first turn takes it now: monsters do not wait for a
+  -- hero to move (a fight can start from a door opening too)
+  if cb.active() then run_turns() end
 end
 
 -- the fight is over when no monster in it is left, or no hero stands
@@ -685,7 +690,7 @@ local function monster_turn(m)
 end
 
 -- monsters' turns, and turns of heroes who are all down, until a hero's turn
-local function run_turns()
+function run_turns()
   if acting then return end
   acting = true
   local ok, err = pcall(function()

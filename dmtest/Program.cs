@@ -15210,6 +15210,29 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                   && (fm.Doors[edge].DmOnly ? !FLog().Contains("Wren finds a secret door") : FLog().Last() == "Wren finds a secret door"),
                 $"crawl: a hero near a secret door looks for it, and found it is shown ({looked?.ToJsonString()} {string.Join(" / ", FLog())})");
         }
+        // a fight that starts when a door opens: monsters first in the order take their turns at once (user, Dec 19)
+        {
+            foreach (var c in fm.Pawns.Where(kv => kv.Value.TemplateId is not ("h-a" or "h-b")).Select(kv => kv.Key).ToList()) fm.Pawns.Remove(c);
+            fm.Doors.Clear();
+            for (int y = 0; y <= 2; y++) fm.SetWall(EdgeKey.Normalize(new CellKey(4, y), Side.East), true);
+            fm.Doors[EdgeKey.Normalize(new CellKey(4, 1), Side.East)] = new Door { State = DoorState.Closed, DmOnly = false };
+            MoveIn(fm, "h-b", new CellKey(0, 2));
+            MoveIn(fm, "h-a", new CellKey(4, 1));
+            foreach (var hp in fm.Pawns.Values.Where(x => x.TemplateId is "h-a" or "h-b").ToList()) cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(hp.Id, 999));
+            var gob2 = new Pawn { Cell = new CellKey(8, 1), TemplateId = gobType, DmOnly = false };
+            fm.Pawns[gob2.Cell] = gob2;
+            fm.PluginData["crawl"]["dm"]!["monsters"]![gob2.Id] = "goblin";
+            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump(); Pump();
+            bool before = Active();
+            var wrenD = fm.Pawns.Values.First(x => x.TemplateId == "h-a");
+            var actD = typeof(DungeonMapper.PluginSupport.LuaAddon).GetMethod("OnPlayerAction", flags)!;
+            var openedD = (string?)actD.Invoke(ci, new object[] { "Zed", "open_door", System.Text.Json.Nodes.JsonNode.Parse("{\"hero\":\"" + wrenD.Id + "\",\"side\":\"e\"}")!.AsObject() });
+            Pump();
+            var tD = Turn();
+            Check(!before && openedD is null && Active() && tD?["side"]?.ToString() == "Player",
+                $"crawl: a door opening on a monster starts a fight, and turns run to the first hero's at once ({before} {openedD} {tD?.ToJsonString()} {string.Join(" / ", FLog())})");
+            cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
+        }
         // part 4, the portal: the last room's monsters gone, a portal opens there; a hero next to it takes the party down
         {
             ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1));
