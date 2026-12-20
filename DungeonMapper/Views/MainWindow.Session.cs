@@ -52,25 +52,25 @@ public partial class MainWindow
         Canvas.RemoteImageChanged += SendImageToHost;
         Canvas.PlayerMoveRequested += (from, to) =>
         {
-            if (_client is not { } cl) return;
+            if (_client is not { } cl) { HostPawnRequest(new PawnRequest { Name = SessionHost.HostName, Action = PawnAction.Move, From = from, To = to }); return; }
             _ = System.Threading.Tasks.Task.Run(() => cl.SendPawnMove(from, to));
             SetStatus($"moving {PlayerPawnName(Canvas.RemoteDocument?.Pawns.GetValueOrDefault(from)?.TemplateId)}");
         };
         Canvas.PlayerMoveManyRequested += moves =>
         {
-            if (_client is not { } cl) return;
+            if (_client is not { } cl) { HostPawnRequest(new PawnRequest { Name = SessionHost.HostName, Action = PawnAction.MoveMany, Moves = moves }); return; }
             _ = System.Threading.Tasks.Task.Run(() => cl.SendPawnMoveMany(moves));
             SetStatus($"moving {Plural(moves.Count, "pawn")}");
         };
         Canvas.PlayerPlaceRequested += (id, at) =>
         {
-            if (_client is not { } cl) return;
+            if (_client is not { } cl) { HostPawnRequest(new PawnRequest { Name = SessionHost.HostName, Action = PawnAction.Place, TemplateId = id, To = at }); return; }
             _ = System.Threading.Tasks.Task.Run(() => cl.SendPawnPlace(id, at));
             SetStatus($"placing {PlayerPawnName(id)}");
         };
         Canvas.PlayerDeployRequested += pawns =>
         {
-            if (_client is not { } cl) return;
+            if (_client is not { } cl) { HostPawnRequest(new PawnRequest { Name = SessionHost.HostName, Action = PawnAction.Deploy, Placements = pawns }); return; }
             _ = System.Threading.Tasks.Task.Run(() => cl.SendDeploy(pawns));
         };
     }
@@ -171,7 +171,7 @@ public partial class MainWindow
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,160"), Margin = new(0, 1) };
             row.Children.Add(Tx(PawnName(t), "body"));
-            var names = new List<string> { "nobody" };
+            var names = new List<string> { "nobody", SessionHost.HostName };
             names.AddRange(players);
             if (t.PlayedBy is { } by && !names.Contains(by, StringComparer.OrdinalIgnoreCase)) names.Add(by);
             var pick = new ComboBox { ItemsSource = names, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = t.Id };
@@ -422,7 +422,13 @@ public partial class MainWindow
     {
         var shown = ShownMap();
         if (shown is null) { host.Notice(r, "the DM is not showing a map"); return; }
-        var doc = shown.Doc;
+        ApplyPawnRequest(shown.Doc, r, why => host.Notice(r, why));
+    }
+
+    // a player's pawn request on that map (a joined player's, or the host's
+    // while playing): checked like any player's, done, or refused with why
+    private void ApplyPawnRequest(MapDocument doc, PawnRequest r, Action<string> refuse)
+    {
         var lib = ActiveLibrary;
         var sight = SightOf(doc, r.Name);
         using var seenAs = PlayerPawns.SeenAs(sight);
@@ -438,7 +444,7 @@ public partial class MainWindow
         };
         why ??= NotYourHero(doc, r);
         why ??= AddonsJudgeMoves(doc, r, sight);
-        if (why is not null) { host.Notice(r, why); return; }
+        if (why is not null) { refuse(why); return; }
         // pawns players can not see on the landing cells step aside (user,
         // Dec 8): refusing the move would show players where they stand
         var (landings, leaving) = r.Action switch
@@ -450,7 +456,7 @@ public partial class MainWindow
             _ => (r.Placements.Select(p => p.cell).ToArray(), PlayerPawns.HeroCells(doc, lib, r.Placements.Select(p => p.id)).ToArray()),
         };
         // nowhere for a hidden pawn to go (a packed map): a plain refusal
-        if (PlayerPawns.MakeRoom(doc, landings, leaving) is not { } aside) { host.Notice(r, "pawns can not go there right now"); return; }
+        if (PlayerPawns.MakeRoom(doc, landings, leaving) is not { } aside) { refuse("pawns can not go there right now"); return; }
         string done;
         switch (r.Action)
         {
@@ -897,6 +903,7 @@ public partial class MainWindow
         MenuEdit.IsEnabled = on;
         MenuManage.IsEnabled = on;
         MenuPlayerPreview.IsEnabled = on;
+        MenuHostPlays.IsEnabled = on;
         MapList.IsEnabled = on;
         BtnManageMaps.IsEnabled = on;
     }

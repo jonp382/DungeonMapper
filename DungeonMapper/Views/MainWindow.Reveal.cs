@@ -220,6 +220,7 @@ public partial class MainWindow
             if (ModalOverlay.IsVisible || SettingsOverlay.IsVisible
                 || DoorPresetsOverlay.IsVisible || MapsOverlay.IsVisible) return false;
             SetPlayerPreview(false);
+            SetHostPlays(false);
             return true;
         }
         if (IsPingKey(e.Key) && e.KeyModifiers == Avalonia.Input.KeyModifiers.None) return false;

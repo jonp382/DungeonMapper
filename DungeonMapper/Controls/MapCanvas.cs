@@ -53,7 +53,7 @@ public sealed partial class MapCanvas : Control
     public MapDocument Document
     {
         get => _remote ?? _preview ?? _document;
-        set { _document = value; if (_preview is not null) _preview = PreviewOf(_document); }
+        set { _document = value; if (_preview is not null) _preview = PreviewOf(_document); if (_playView is not null) _remote = _playView(_document); }
     }
     public ToolMode Mode { get; set; } = ToolMode.Select;
     public AppSettings Settings { get; set; } = AppSettings.Default();
@@ -144,12 +144,28 @@ public sealed partial class MapCanvas : Control
     public void Refresh()
     {
         if (_preview is not null) _preview = PreviewOf(_document);
+        if (_playView is not null) _remote = _playView(_document);
         InvalidateVisual();
     }
 
     // ---- player view preview and joined sessions (multiplayer) ----
     private MapDocument? _preview;
     private MapDocument? _remote;
+    private Func<MapDocument, MapDocument>? _playView;
+
+    /// the host plays (Agent.md "Host modes"): the map drawn is what the
+    /// host as a player would be sent (this makes it from the real map, again
+    /// on every Refresh), and it is played like a joined session's: pawn
+    /// drags become requests. null: the host is the DM again
+    public Func<MapDocument, MapDocument>? PlayView
+    {
+        get => _playView;
+        set
+        {
+            _playView = value;
+            RemoteDocument = value?.Invoke(_document);
+        }
+    }
 
     /// nothing can be edited: the preview or a joined session. the measure
     /// tool still works, it only reads

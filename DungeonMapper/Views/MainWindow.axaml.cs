@@ -231,6 +231,7 @@ public partial class MainWindow : Window
         MenuRedo.Click += (_, _) => DoRedo();
         MenuFit.Click += (_, _) => Canvas.AutoFit(animate: true);
         MenuPlayerPreview.Click += (_, _) => SetPlayerPreview(!Canvas.PlayerPreview);
+        MenuHostPlays.Click += (_, _) => SetHostPlays(!HostPlays);
         MenuSave.Click += (_, _) => SaveCurrent();
         MenuSaveAs.Click += (_, _) => SaveMap();
         MenuLoad.Click += (_, _) => LoadMap();
@@ -286,7 +287,7 @@ public partial class MainWindow : Window
         Canvas.LabelResized += l => { if (Canvas.SelectedLabel == l) ShowLabelConfig(l); };
         Canvas.LabelEditRequested += l => BeginLabelEdit(l);
         Canvas.ViewChanged += PlaceLabelEditor;
-        Canvas.PawnConfigRequested += p => ShowPawnInfo(p);
+        Canvas.PawnConfigRequested += p => { if (RealPawn(p) is { } real) ShowPawnInfo(real); };
         Canvas.ObjectConfigRequested += o => ShowObjectInfo(o);
         InitContextMenus();
         MenuHelpArticle.Click += async (_, _) => await OpenHelpArticle();
@@ -351,7 +352,7 @@ public partial class MainWindow : Window
             RendererDiagnostics.DebugOverlays ^= Avalonia.Rendering.RendererDebugOverlays.Fps;
             e.Handled = true; return;
         }
-        if (Canvas.PlayerPreview && PreviewKey(e)) { e.Handled = true; return; }
+        if ((Canvas.PlayerPreview || HostPlays) && PreviewKey(e)) { e.Handled = true; return; }
         if (_client is not null && PlayerKey(e)) { e.Handled = true; return; }
 
         if (e.KeyModifiers == KeyModifiers.Control)
@@ -634,6 +635,7 @@ public partial class MainWindow : Window
         }
         FlushSettings(); // switching tools flushes pending settings changes
         SetPlayerPreview(false); // a tool means editing again
+        if (!PlayTool(mode)) SetHostPlays(false); // and so does a DM tool
         // switching tools counts as a cancel of an armed move: the ghost is
         // disarmed, rotation resets, and hotkeys are restored.
         Canvas.CancelMove();

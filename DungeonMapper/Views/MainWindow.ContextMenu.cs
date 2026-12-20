@@ -26,6 +26,7 @@ public partial class MainWindow
         // the preview edits nothing: its menu only leaves it
         var items = Canvas.PlayerPreview
             ? new List<Control> { MenuAction("leave player view preview", () => SetPlayerPreview(false)) }
+            : HostPlays ? new List<Control> { MenuAction("be the DM again (see everything)", () => SetHostPlays(false)) }
             : ContextItems(world, cell);
         if (items.Count == 0) return;
         Canvas.CancelMove();

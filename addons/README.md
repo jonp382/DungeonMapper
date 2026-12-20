@@ -59,6 +59,9 @@ local dm = ...
 | `dm.status(text, kind)` | a status bar line; kind is `info`, `success`, `warning` or `error` |
 | `dm.toast{ text, color, hide_after }` | a one line notice stacked over the map with an ✕ (where settings > plugins > toast position says, top left by default; newest nearest the edge, at most 8). `color` is `#rrggbb` (its border); `hide_after` is seconds, left out it stays until closed. Give your addon a setting for hiding, if it wants one |
 | `dm.is_dm()` | false while joined as a player |
+| `dm.host_name` | `"host"`: the name the host plays heroes as (`played_by`); no player can join with it |
+| `dm.host_plays()` | true while the host plays (View, "play as my heroes"): the map shows only what the host's heroes see and the host moves them as a player, their moves judged like a player's (`player_move` gets `dm.host_name`). Panels stay the DM's: an addon acting for "my heroes" should take only the host's then. False for players |
+| `dm.set_host_plays(on)` | the DM: the host plays, or is the DM again (esc and DM tools do that too). false for a player |
 | `dm.today()` | the date on this computer, like `"2026-12-12"` |
 | `dm.on(event, fn)` | events: `map_changed()`, `setting_changed(key, value)`, `player_action(player, action, data)` (the DM only), `addons_changed()` (an addon came on or went off), `pawn_opened(pawn)` (the user opened a pawn's menu, by clicking it: a window about one pawn can switch to it), `pawn_moved(pawn, from, to)` (a pawn on the open map stands somewhere new: a drag, a player, an addon, an undo; `from` and `to` are `{ x, y }`), `player_move(player, pawn, from, to, route)` (the DM only: a player asks to move a pawn on the open map; return `false, "why"` to refuse, told to that player. `route` is `{ feet, cells, closed_doors, locked_doors }` over only the cells that player has seen, doors they can not see counted as walls, or nil when there is no way; pawns do not block it. The DM's own moves are never asked about), `stop()` |
 | `dm.provide{name = fn, ...}` | functions other addons may call (names like `max_hp`) |
@@ -74,6 +77,7 @@ local dm = ...
 | `dm.map.edit(step, fn(data, map))` | changes it as one undo step named `step`; false for players. `map` changes pawns in the same step (below) |
 | `dm.campaign.data()` | a copy of this addon's data for the whole campaign (below) |
 | `dm.campaign.edit(step, fn(data))` | changes it as one undo step; false for players |
+| `dm.campaign.set_played_by(type_id, name)` | the DM gives a Player pawn type to a joined player, to the host (`dm.host_name`) or with nil to nobody, one undo step. false for players and for other types |
 | `dm.campaign.add_pawn_type{ name, side, hero }` | adds a pawn type (side: Player, Ally, Enemy or Neutral) as one undo step: its id, or nil and why (players can not) |
 | `dm.campaign.add_object_type{ name, color, border, caption }` | adds an object type (colors `#rrggbb`; `caption = true` writes its name on it) as one undo step: its id, or nil and why (players can not) |
 | `dm.campaign.statuses()` | the campaign's status presets: a list of `{ name, color, thickness, turns, numbered, drops }` (turns -1 = permanent; drops: the number goes down one each turn) |

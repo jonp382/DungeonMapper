@@ -297,6 +297,15 @@ public sealed partial class LuaAddon
             return 0;
         });
         dm["is_dm"] = Fn("is_dm", ctx => ctx.Return(_host.IsDm));
+        // host modes: the name the host plays as, whether they play now, and the switch
+        dm["host_name"] = Net.SessionHost.HostName;
+        dm["host_plays"] = Fn("host_plays", ctx => ctx.Return(_host.IsDm && _host.HostPlays));
+        dm["set_host_plays"] = Fn("set_host_plays", ctx =>
+        {
+            var v = Arg(ctx, 0);
+            if (v.Type != LuaValueType.Boolean) throw new DataError("dm.set_host_plays takes true or false");
+            return ctx.Return(_host.SetHostPlays(v.Read<bool>()));
+        });
         // a toast over the map: dm.toast { text = "Ana: level 3!", color = "#f2c94c", hide_after = 10 }.
         // stays until its ✕ unless hide_after (seconds) says otherwise
         dm["toast"] = Fn("toast", ctx =>
@@ -491,6 +500,15 @@ public sealed partial class LuaAddon
             bool hero = spec["hero"].Type == LuaValueType.Boolean && spec["hero"].Read<bool>();
             var id = _host.AddPawnType(name, side, hero);
             return id is null ? ctx.Return(LuaValue.Nil, "only the DM adds pawn types") : ctx.Return(id);
+        });
+        // who plays a Player pawn type (the DM's): a joined player's name,
+        // dm.host_name (the host), or nil (nobody). one undo step
+        camp["set_played_by"] = Fn("set_played_by", ctx =>
+        {
+            string id = Text(ctx, 0, "dm.campaign.set_played_by's type id");
+            var who = ctx.ArgumentCount > 1 && ctx.GetArgument(1).Type == LuaValueType.String ? ctx.GetArgument(1).Read<string>().Trim() : null;
+            if (who is { Length: > 60 }) throw new DataError("a player's name is 60 letters at most");
+            return ctx.Return(_host.SetPlayedBy(id, string.IsNullOrEmpty(who) ? null : who));
         });
         // a new object type (the DM's): { name, color = "#rrggbb", border = "#rrggbb", caption }
         camp["add_object_type"] = Fn("add_object_type", ctx =>

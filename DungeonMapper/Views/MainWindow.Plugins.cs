@@ -207,6 +207,23 @@ public partial class MainWindow
             return t.Id;
         }
 
+        public bool SetPlayedBy(string typeId, string? player)
+        {
+            if (w.Joined || w.ActiveLibrary.Find(typeId) is not { } t || !PlayerPawns.Controlled(t)) return false;
+            w.SetHeroPlayer(t, player);
+            return true;
+        }
+
+        public bool HostPlays => w.HostPlays;
+
+        public bool SetHostPlays(bool on)
+        {
+            if (w.Joined) return false;
+            // later: the addon's call is inside a handler or click
+            Dispatcher.UIThread.Post(() => w.SetHostPlays(on));
+            return true;
+        }
+
         public string? AddObjectType(string name, string color, string border, bool caption)
         {
             if (w.Joined) return null;
@@ -371,6 +388,7 @@ public partial class MainWindow
     /// DM): every plugin that is on hears it once, after the change is done
     private void NotifyPluginsMapChanged()
     {
+        if (HostPlays) Canvas.Refresh(); // the host's play view follows every change
         if (_pluginMapChangePosted || _pluginHosts.Count == 0) return;
         _pluginMapChangePosted = true;
         Dispatcher.UIThread.Post(() =>

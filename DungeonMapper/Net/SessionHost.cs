@@ -154,6 +154,9 @@ public sealed class SessionHost : IDisposable
 
     public List<string> Players { get { lock (_gate) return _peers.Select(p => p.Name).ToList(); } }
 
+    /// the name the host plays heroes as (host modes, Agent.md): no player joins with it
+    public const string HostName = "host";
+
     /// starts listening (port 0 picks a free one). throws SocketException when the port is taken
     public void Start(int port = NetProtocol.DefaultPort, bool beacon = true)
     {
@@ -422,8 +425,8 @@ public sealed class SessionHost : IDisposable
             }
             peer = new Peer { Client = c, Stream = s, Name = string.IsNullOrWhiteSpace(hello.Name) ? "player" : hello.Name.Trim() };
             // a name is who plays which hero: two players may not share one
-            bool taken;
-            lock (_gate) taken = _peers.Any(p => string.Equals(p.Name, peer.Name, StringComparison.OrdinalIgnoreCase));
+            bool taken = string.Equals(peer.Name, HostName, StringComparison.OrdinalIgnoreCase);
+            lock (_gate) taken |= _peers.Any(p => string.Equals(p.Name, peer.Name, StringComparison.OrdinalIgnoreCase));
             if (taken)
             {
                 await NetProtocol.WriteAsync(s, new NetMessage { Type = "refuse", Reason = $"someone called {peer.Name} is already in this session: join with another name" }, ct);

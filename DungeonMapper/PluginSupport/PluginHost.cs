@@ -137,6 +137,16 @@ public interface IPluginHost
     /// adds a pawn type to the campaign as one undo step (a hired follower):
     /// its id, or null for a player
     string? AddPawnType(string name, string side, bool hero) => null;
+    /// the DM gives a Player pawn type to a player (or the host: HostName, or
+    /// nobody: null), one undo step. false for a player or no such type
+    bool SetPlayedBy(string typeId, string? player) => false;
+
+    // ---- host modes (the DM's app): the host plays their heroes, seeing the
+    // map as a player, or is the DM ----
+    /// the host's play view is on
+    bool HostPlays => false;
+    /// turns it on or off; false for a player
+    bool SetHostPlays(bool on) => false;
     /// a new object type (the DM's), one undo step: its id, null for players
     string? AddObjectType(string name, string color, string border, bool caption) => null;
     /// the campaign's status presets (not "none")
