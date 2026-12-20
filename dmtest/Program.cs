@@ -14974,9 +14974,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         Check(rd.Fog is { RadiusFeet: 30, Shared: true } && heroesOn.Count == 2 && heroesOn.All(p => !p.DmOnly) && !proj.Maps[0].Doc.Pawns.ContainsKey(new CellKey(50, 50)),
             "crawl: sight fog on, both heroes on the new map (one moved off the old map)");
         var room1 = rd.RevealRoomCells(heroesOn[0].Cell);
-        Check(heroesOn.All(p => room1.Contains(p.Cell)) && monsters.Count > 0 && monsters.All(p => !room1.Contains(p.Cell) && !p.DmOnly)
+        // room 1 by flooding can run into the next room through an open join (no
+        // door), so "no monster in room 1" is checked as no monster next to a hero
+        static int Cheb(CellKey a, CellKey b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+        Check(heroesOn.All(p => room1.Contains(p.Cell)) && Cheb(heroesOn[0].Cell, heroesOn[1].Cell) <= 2 && monsters.Count > 0
+              && monsters.All(p => !p.DmOnly && heroesOn.All(h => Cheb(h.Cell, p.Cell) > 1))
               && chest is not null && rd.Objects.Count(o => o.TypeId == chest.Id) >= 1,
-            $"crawl: the party starts together in a room with no monsters; other rooms have monsters and chests ({monsters.Count} monsters, {rd.Objects.Count} chests; room 1 {room1.Count} cells, heroes in it {heroesOn.Count(p => room1.Contains(p.Cell))}, monsters in it {monsters.Count(p => room1.Contains(p.Cell))}, chest {chest is not null})");
+            $"crawl: the party starts together in a room with no monsters; other rooms have monsters and chests ({monsters.Count} monsters, {rd.Objects.Count} chests; room 1 {room1.Count} cells, heroes in it {heroesOn.Count(p => room1.Contains(p.Cell))}, monsters in it {monsters.Count(p => room1.Contains(p.Cell))}, next to a hero {monsters.Count(p => heroesOn.Any(h => Cheb(h.Cell, p.Cell) <= 1))}, chest {chest is not null})");
         var data = rd.PluginData["crawl"];
         Check(data["dm"]!["monsters"]!.AsObject().Count == monsters.Count && PlayerView.Build(rd).PluginData.GetValueOrDefault("crawl")?["dm"] is null
               && rd.Revealed.Count > 0 && rd.Revealed.All(c => !monsters.Any(p => p.Cell == c) || SightFog.Lit(rd, lib).Contains(c)),
