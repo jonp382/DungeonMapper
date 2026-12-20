@@ -1194,8 +1194,8 @@ function redraw()
           redraw()
         end },
       (t.played_by and not mine) and { kind = "text", style = "muted", text = t.played_by .. " plays" }
-        or { kind = "toggle", label = "you play", value = mine,
-          tip = "yours when you play (host mode below): you see what it sees and move it as a player",
+        or { kind = "toggle", label = "your hero", value = mine,
+          tip = "this hero is yours: the one you move and see through when you play as your heroes (host mode, below)",
           on_change = function(v) dm.campaign.set_played_by(t.id, v and dm.host_name or nil) redraw() end } }
   end
   if #rows == 0 then rows[1] = { kind = "text", style = "muted", text = "no Player heroes yet: add some in the pawn panel (side Player, hero)" } end
@@ -1208,8 +1208,8 @@ function redraw()
   }
   for _, r in ipairs(rows) do ui[#ui + 1] = r end
   for _, r in ipairs {
-    { kind = "section", title = "host mode", description = "you are the DM (you see everything), or you play: the map shows only what your heroes see, and you move them like a player" },
-    { kind = "toggle", label = "you play (see only what your heroes see)", value = dm.host_plays(),
+    { kind = "section", title = "host mode", description = "off: you are the DM and see everything. on: the map shows only what your heroes (ticked \"your hero\" above) see, and you move them like a player" },
+    { kind = "toggle", label = "play as your heroes", value = dm.host_plays(),
       tip = "the View menu's \"play as my heroes\" too; esc or a DM tool makes you the DM again",
       on_change = function(v) dm.set_host_plays(v) end },
     { kind = "section", title = "the dungeon" },

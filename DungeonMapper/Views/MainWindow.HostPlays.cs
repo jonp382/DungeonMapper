@@ -36,7 +36,7 @@ public partial class MainWindow
         bool any = ActiveLibrary.Pawns.Any(t => SightFog.PlayedBy(t, SessionHost.HostName));
         SetStatus(!on ? "you are the DM again: you see everything"
             : any ? "you play your heroes: you see what they see and move them as a player. esc or another tool: the DM again"
-            : "you play, but no hero is yours: give yourself one (the crawl panel, or the hosting window's heroes)",
+            : "you play, but no hero is yours: tick \"your hero\" in the crawl panel, or pick \"host\" in the hosting window's heroes",
             on && !any ? StatusKind.Warning : StatusKind.Info);
         RefreshToolInfo();
         NotifyPluginsMapChanged(); // addons that act for the host's heroes follow
