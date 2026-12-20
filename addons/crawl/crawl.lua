@@ -21,7 +21,11 @@
 -- the move setting (30 ft) a turn. a hero that comes near a secret door may
 -- find it. the strip has buttons for what your heroes can do: attack a
 -- monster next to it, open a door. the DM moves pawns freely.
--- later parts: the portal down, levels.
+-- part 4, the portal: when the monsters of the last room are gone a portal
+-- opens there. a hero next to it (out of a fight) steps through: the whole
+-- party drops into room 1 of a new, harder dungeon (depth + 1), hp kept.
+-- the DM's panel has test tools: hero stats, heal, open the portal, go down.
+-- later parts: levels.
 --
 -- campaign data (this addon's part):
 --   settings = { rooms, radius, own_view, move (ft a hero moves a turn in a fight),
@@ -31,7 +35,8 @@
 --   run = { depth, map } (the run's current map)
 --   heroes[type id] = { ac, attack, damage, xp } (left out: the defaults)
 --   stash = { gold, items = { name = qty } } (loot when the inventory addon is off)
--- map data: depth; log = { latest lines } (everyone);
+-- map data: depth; log = { latest lines } (everyone); portal = { x, y } once open (everyone);
+--   dm.boss[pawn id] = true (the last room's monsters); dm.portal_at = { cells } (where it opens);
 --   dm.monsters[pawn id] = monster key; dm.chests[object id] = { tier };
 --   dm.traps[object id] = { kind, spotted, sprung, looked = { [type id] = true } }
 --   dm.doors_looked["x,y,side"] = { [type id] = true } (secret doors looked for)
@@ -181,6 +186,7 @@ local function object_type(field, spec)
 end
 local function chest_type() return object_type("chest_type", { name = "Chest", color = "#8a5a2b", border = "#e0b040" }) end
 local function open_chest_type() return object_type("open_chest_type", { name = "Open chest", color = "#4a3a2a", border = "#7a6a50" }) end
+local function portal_type() return object_type("portal_type", { name = "Portal", color = "#4a1f7a", border = "#c080ff" }) end
 local function trap_type() return object_type("trap_type", { name = "Trap", color = "#7a1f1f", border = "#ff5040", caption = true }) end
 
 -- ---- dice: through the dice addon (logged for everyone) when it is on ----
@@ -256,7 +262,7 @@ end
 
 -- ---- a run ----
 
-local function new_run(depth)
+local function new_run(depth, how)
   depth = depth or 1
   local s = settings()
   local team = party()
@@ -283,7 +289,12 @@ local function new_run(depth)
   local d, why = gen().make { rooms = s.rooms + depth - 1, name = "crawl depth " .. depth, stairs = false, numbers = true }
   if not d then dm.status("crawl: " .. tostring(why), "error") return false end
   local fill = plan(d.rooms, depth)
-  local monsters, chests, traps = {}, {}, {}
+  local monsters, chests, traps, boss = {}, {}, {}, {}
+  local portal_at = {}
+  for i, c in ipairs(by_middle(d.rooms[#d.rooms])) do
+    if i > 9 then break end
+    portal_at[i] = { x = c.x, y = c.y }
+  end
   local ok, err = pcall(dm.maps.build, d.map, "crawl: depth " .. depth, function(b)
     b.fog { radius = s.radius, own_view = s.own_view }
     -- the party in the middle of room 1
@@ -302,6 +313,7 @@ local function new_run(depth)
         if not c then break end
         local id = b.pawn { type = types[m.key], x = c.x, y = c.y, hidden = false }
         monsters[id] = m.key
+        if n == #d.rooms then boss[id] = true end
       end
       if fill[n].chest and cells[used + 1] then
         used = used + 1
@@ -317,7 +329,8 @@ local function new_run(depth)
         traps[id] = { kind = t.key }
       end
     end
-    b.set_data { depth = depth, log = { "depth " .. depth .. ": the party steps into the dark" }, dm = { monsters = monsters, chests = chests, traps = traps } }
+    b.set_data { depth = depth, log = { "depth " .. depth .. ": " .. (how or "the party steps into the dark") },
+      dm = { monsters = monsters, chests = chests, traps = traps, boss = boss, portal_at = portal_at } }
   end)
   if not ok then dm.status("crawl: " .. tostring(err), "error") return false end
   dm.campaign.edit("crawl: depth " .. depth, function(c) c.run = { depth = depth, map = d.map } end)
@@ -710,6 +723,8 @@ local function hero_can_attack(hero, target)
   return true, key
 end
 
+local open_portal -- below: the attack that slays the last room's monster opens it
+
 local function hero_attack(hero, target, who)
   local ok, key = hero_can_attack(hero, target)
   if not ok then return false, key end
@@ -746,7 +761,55 @@ local function hero_attack(hero, target, who)
       c.heroes[hero.template].xp = (c.heroes[hero.template].xp or 0) + kind.xp
     end)
     check_end({})
+    open_portal()
   end
+  return true
+end
+
+-- ---- the portal: it opens in the last room once its monsters are gone ----
+
+-- opens it (force: whatever is left). true when it opened
+function open_portal(force)
+  if not on_run_map() then return false end
+  local d = dm.map.data()
+  local secret = d.dm or {}
+  if d.portal then return false, "the portal is open" end
+  local cells = secret.portal_at
+  if not cells or #cells == 0 then return false, "this run has no last room on record: start a new run" end
+  local taken = {}
+  for _, p in ipairs(dm.map.pawns()) do
+    taken[p.x .. "," .. p.y] = true
+    if not force and (secret.boss or {})[p.id] then return false, "monsters are still in the last room" end
+  end
+  for _, o in ipairs(dm.map.read { kinds = { "objects" } }.objects) do taken[o.x .. "," .. o.y] = true end
+  local at = cells[1]
+  for _, c in ipairs(cells) do if not taken[c.x .. "," .. c.y] then at = c break end end
+  local pt = portal_type()
+  if not pt then return false, "could not make the portal object type" end
+  fight_step("a portal opens", { "a portal opens in the last room" }, function(b, data)
+    b.object { type = pt, x = at.x, y = at.y, hidden = false, name = "portal" }
+    data.portal = { x = at.x, y = at.y }
+  end)
+  return true
+end
+
+-- the party goes down: a new dungeon one deeper, the heroes with it
+local function descend(how)
+  local run = dm.campaign.data().run
+  if not run then return false, "there is no run" end
+  local cb = combat()
+  if on_run_map() and cb.active() then cb.stop() end
+  return new_run((run.depth or 1) + 1, how)
+end
+
+-- a hero next to the open portal steps through, out of a fight
+local function step_through(hero)
+  local d = dm.map.data()
+  if not d.portal then return false, "there is no portal" end
+  if cheb(hero, d.portal) > 1 then return false, hero.name .. " is not next to the portal" end
+  if d.in_fight then return false, "not in the middle of a fight" end
+  local ok = descend(hero.name .. " leads the party through the portal")
+  if not ok then return false, "the way down did not open (the DM's status line says why)" end
   return true
 end
 
@@ -837,12 +900,13 @@ local function open_door(hero, side, who)
 end
 
 dm.on("player_action", function(player, action, a)
-  if action ~= "attack" and action ~= "open_door" then return false, "crawl has no action " .. tostring(action) end
+  if action ~= "attack" and action ~= "open_door" and action ~= "step_through" then return false, "crawl has no action " .. tostring(action) end
   if not on_run_map() then return false, "the run's map is not open" end
   local hero = pawn_by_id(a.hero)
   if not hero then return false, "that pawn is not on the map" end
   if not plays(player, hero.template) then return false, "you do not play " .. hero.name end
   if action == "open_door" then return open_door(hero, a.side, player) end
+  if action == "step_through" then return step_through(hero) end
   local target = pawn_by_id(a.target)
   if not target or target.hidden then return false, "that pawn is not on the map" end
   return hero_attack(hero, target, player)
@@ -899,6 +963,16 @@ local function hero_buttons(h, only, short)
     end
   end
   if only then return items end
+  local portal = dm.map.data().portal
+  if portal and not dm.map.data().in_fight and cheb(h, portal) <= 1 then
+    items[#items + 1] = { kind = "button", label = (short and "" or (h.name .. ": ")) .. "step through the portal", style = "primary",
+      tip = "the whole party goes down to a new, harder dungeon",
+      on_click = function()
+        if not dm.is_dm() then dm.send("step_through", { hero = h.id }) return end
+        local ok, why = step_through(h)
+        if not ok then dm.status("crawl: " .. why, "warning") end
+      end }
+  end
   for _, d in ipairs(doors_at(h)) do
     if d.state == "locked" then
       items[#items + 1] = { kind = "text", style = "muted", text = (short and "" or (h.name .. ": ")) .. "the " .. SIDE_NAME[d.side] .. " door is locked" }
@@ -978,7 +1052,7 @@ local function run_text()
   for _, p in ipairs(dm.map.pawns()) do on[p.id] = true end
   for id in pairs((d.dm or {}).monsters or {}) do if on[id] then alive = alive + 1 end end
   for _ in pairs((d.dm or {}).chests or {}) do chests = chests + 1 end
-  return "depth " .. run.depth .. ": " .. alive .. " monsters left, " .. chests .. " chests"
+  return "depth " .. run.depth .. ": " .. alive .. " monsters left, " .. chests .. " chests" .. (d.portal and ", the portal is open" or "")
 end
 
 function redraw()
@@ -1016,11 +1090,63 @@ function redraw()
     { kind = "toggle", label = "each player sees only their own heroes", value = s.own_view,
       tip = "harder: players share nothing they see. off: the party shares one view", on_change = function(v) set("own_view", v, "crawl: " .. (v and "own view" or "shared view")) redraw() end },
   } do ui[#ui + 1] = r end
+  -- test tools: make the party stronger, heal it, skip ahead
+  ui[#ui + 1] = { kind = "section", title = "test tools", collapsible = true, collapsed = true,
+    description = "for trying the game out: hero stats, healing, the way down" }
+  local stats = dm.campaign.data().heroes or {}
+  for _, t in ipairs(party()) do
+    local st = hero_stats(t.id)
+    local function put(field, value, what)
+      dm.campaign.edit("crawl: " .. t.name .. " " .. what, function(c)
+        c.heroes = c.heroes or {}
+        c.heroes[t.id] = c.heroes[t.id] or {}
+        c.heroes[t.id][field] = value
+      end)
+      redraw()
+    end
+    ui[#ui + 1] = { kind = "text", style = "label", text = t.name .. " (" .. ((stats[t.id] or {}).xp or 0) .. " XP)" }
+    ui[#ui + 1] = { kind = "row",
+      { kind = "number", label = "AC", value = st.ac, min = 0, max = 40, on_change = function(v) put("ac", math.floor(v), "AC " .. math.floor(v)) end },
+      { kind = "number", label = "attack +", value = st.attack, min = -5, max = 40, on_change = function(v) put("attack", math.floor(v), "attack +" .. math.floor(v)) end },
+      { kind = "textbox", label = "damage", value = st.damage, placeholder = "1d8",
+        on_change = function(v)
+          v = string.gsub(v or "", "%s", "")
+          if not string.match(v, "^%d*d%d+[%+%-]?%d*$") then dm.status("crawl: damage is dice like 1d8 or 2d6+3", "warning") redraw() return end
+          put("damage", v, "damage " .. v)
+        end } }
+  end
+  for _, r in ipairs {
+    { kind = "row",
+      { kind = "button", label = "heal the party", tip = "every party hero on the run's map back to full hp",
+        on_click = function()
+          if not on_run_map() then dm.status("crawl: open the run's map first", "warning") return end
+          local cb = combat()
+          for _, p in ipairs(dm.map.pawns()) do
+            if p.hero and p.side == "Player" and party_type(p.template) then
+              local _, max = cb.hp(p.id)
+              if max then cb.set_hp(p.id, max) end
+            end
+          end
+        end },
+      { kind = "button", label = "open the portal", tip = "open it now, monsters or not",
+        on_click = function()
+          local ok, why = open_portal(true)
+          if not ok and why then dm.status("crawl: " .. why, "warning") end
+          redraw()
+        end },
+      { kind = "button", label = "go down now", slow = true, tip = "the party goes to a new dungeon one deeper",
+        on_click = function() descend("the DM sends the party down") redraw() end } },
+  } do ui[#ui + 1] = r end
   panel.set(ui)
   if button then button.set { active = true } end
 end
 
-dm.on("map_changed", function() draw_strip() redraw() end)
+dm.on("map_changed", function()
+  -- the DM took the last room's monsters away (or undid down to that): the portal
+  if dm.is_dm() and on_run_map() then open_portal() end
+  draw_strip()
+  redraw()
+end)
 dm.on("addons_changed", redraw)
 
 if dm.is_dm() then

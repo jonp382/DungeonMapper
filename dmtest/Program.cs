@@ -15210,6 +15210,40 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                   && (fm.Doors[edge].DmOnly ? !FLog().Contains("Wren finds a secret door") : FLog().Last() == "Wren finds a secret door"),
                 $"crawl: a hero near a secret door looks for it, and found it is shown ({looked?.ToJsonString()} {string.Join(" / ", FLog())})");
         }
+        // part 4, the portal: the last room's monsters gone, a portal opens there; a hero next to it takes the party down
+        {
+            ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1));
+            Pump();
+            var pr = proj.Maps.Last().Doc;
+            var sec = pr.PluginData["crawl"]["dm"]!;
+            var boss = sec["boss"]!.AsObject().Select(kv => kv.Key).ToHashSet();
+            Check(boss.Count > 0 && sec["portal_at"]!.AsArray().Count > 0 && pr.PluginData["crawl"]["portal"] is null,
+                $"crawl: a run knows the last room's monsters and where its portal opens ({boss.Count})");
+            foreach (var c in pr.Pawns.Where(kv => boss.Contains(kv.Value.Id)).Select(kv => kv.Key).ToList()) pr.Pawns.Remove(c);
+            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump(); Pump();
+            var portal = pr.PluginData["crawl"]["portal"];
+            var portalType = objs.Types.FirstOrDefault(x => x.Name == "Portal");
+            Check(portal is not null && portalType is not null && pr.Objects.Any(o => o.TypeId == portalType.Id && !o.DmOnly && o.X == int.Parse(portal["x"]!.ToString()) && o.Y == int.Parse(portal["y"]!.ToString()))
+                  && pr.PluginData["crawl"]["log"]!.AsArray().Any(l => l!.ToString() == "a portal opens in the last room"),
+                $"crawl: with the last room's monsters gone a portal opens there, shown to players ({portal?.ToJsonString()})");
+            var pc = new CellKey(int.Parse(portal!["x"]!.ToString()), int.Parse(portal["y"]!.ToString()));
+            var beside = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(pc.X + dx, pc.Y + dy)))
+                .First(c => pr.IsFloorCell(c) && !pr.Pawns.ContainsKey(c));
+            MoveIn(pr, "h-a", beside);
+            var wren2 = pr.Pawns.Values.First(x => x.TemplateId == "h-a");
+            var act2 = typeof(DungeonMapper.PluginSupport.LuaAddon).GetMethod("OnPlayerAction", flags)!;
+            string? Step(string who) => (string?)act2.Invoke(ci, new object[] { who, "step_through", System.Text.Json.Nodes.JsonNode.Parse("{\"hero\":\"" + wren2.Id + "\"}")!.AsObject() });
+            Check(Step("Yara") == "you do not play Wren", "crawl: only Wren's player steps Wren through");
+            int mapsNow = proj.Maps.Count;
+            var stepped = Step("Zed");
+            Pump();
+            var deeper = proj.Maps.Last();
+            Check(stepped is null && proj.Maps.Count == mapsNow + 1 && deeper.Name == "crawl depth 2" && proj.ActiveName == "crawl depth 2"
+                  && deeper.Doc.Pawns.Values.Count(p => p.TemplateId is "h-a" or "h-b") == 2 && !pr.Pawns.Values.Any(p => p.TemplateId is "h-a" or "h-b")
+                  && proj.PluginData["crawl"]["run"]!["depth"]!.ToString() == "2"
+                  && deeper.Doc.PluginData["crawl"]["log"]!.AsArray()[0]!.ToString() == "depth 2: Wren leads the party through the portal",
+                $"crawl: stepping through takes the whole party to a new dungeon one deeper ({stepped} {deeper.Name} {Status()})");
+        }
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }
     finally
