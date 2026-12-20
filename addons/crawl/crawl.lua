@@ -1063,8 +1063,9 @@ function run_turns()
   if not ok then error(err, 0) end
 end
 
--- a hero attacks a monster next to it, on its turn, once
-local function hero_can_attack(hero, target)
+-- a hero attacks a monster next to it, on its turn, once. off: a Rogue's
+-- off-hand attack, once, after that
+local function hero_can_attack(hero, target, off)
   local cb = combat()
   local t = cb.active() and cb.turn()
   if not t then return false, "there is no fight" end
@@ -1077,7 +1078,14 @@ local function hero_can_attack(hero, target)
   if not reach(hero, target) then return false, "a wall is in the way" end
   local a = dm.map.data().attacked
   local key = t.round .. "|" .. t.init .. "|" .. t.side
-  if a and a.turn == key and a[hero.id] then return false, hero.name .. " has already acted this turn" end
+  local this_turn = a and a.turn == key
+  if off then
+    if not hero_stats(hero.template).offhand then return false, hero.name .. " has no off-hand attack" end
+    if not (this_turn and a[hero.id]) then return false, hero.name .. " attacks first, then with the off hand" end
+    if a["off:" .. hero.id] then return false, hero.name .. " has already made its off-hand attack" end
+    return true, key
+  end
+  if this_turn and a[hero.id] then return false, hero.name .. " has already acted this turn" end
   return true, key
 end
 
@@ -1113,15 +1121,20 @@ end
 
 local open_portal -- below: the attack that slays the last room's monster opens it
 
-local function hero_attack(hero, target, who)
-  local ok, key = hero_can_attack(hero, target)
+local function hero_attack(hero, target, who, off)
+  local ok, key = hero_can_attack(hero, target, off)
   if not ok then return false, key end
   local secret = dm.map.data().dm or {}
   local kind = BY_KEY[(secret.monsters or {})[target.id]]
   if not kind then return false, "that is not a monster" end
   local st = hero_stats(hero.template)
   local lines = {}
-  local dmg = attack(hero, st.attack, st.damage, { name = target.name }, kind.ac, lines)
+  local dmg
+  if off then
+    dmg = attack({ name = hero.name .. "'s " .. st.offhand.name }, st.offhand_attack, st.offhand.damage, { name = target.name }, kind.ac, lines)
+  else
+    dmg = attack(hero, st.attack, st.damage, { name = target.name }, kind.ac, lines)
+  end
   local cb = combat()
   local slain = false
   if dmg > 0 then
@@ -1133,9 +1146,9 @@ local function hero_attack(hero, target, who)
       cb.set_hp(target.id, hp - dmg)
     end
   end
-  fight_step((who and (who .. ": ") or "") .. hero.name .. " attacks " .. target.name, lines, function(b, data)
+  fight_step((who and (who .. ": ") or "") .. hero.name .. (off and " attacks off-hand " or " attacks ") .. target.name, lines, function(b, data)
     if data.attacked == nil or data.attacked.turn ~= key then data.attacked = { turn = key } end
-    data.attacked[hero.id] = true
+    data.attacked[off and ("off:" .. hero.id) or hero.id] = true
     if slain then
       b.remove(target.id)
       if data.dm.monsters then data.dm.monsters[target.id] = nil end
@@ -1353,7 +1366,7 @@ local function open_door(hero, side, who)
 end
 
 dm.on("player_action", function(player, action, a)
-  if action ~= "attack" and action ~= "open_door" and action ~= "step_through" and action ~= "drink" then return false, "crawl has no action " .. tostring(action) end
+  if action ~= "attack" and action ~= "offhand" and action ~= "open_door" and action ~= "step_through" and action ~= "drink" then return false, "crawl has no action " .. tostring(action) end
   if not on_run_map() then return false, "the run's map is not open" end
   local hero = pawn_by_id(a.hero)
   if not hero then return false, "that pawn is not on the map" end
@@ -1363,7 +1376,7 @@ dm.on("player_action", function(player, action, a)
   if action == "drink" then return drink(hero, player) end
   local target = pawn_by_id(a.target)
   if not target or target.hidden then return false, "that pawn is not on the map" end
-  return hero_attack(hero, target, player)
+  return hero_attack(hero, target, player, action == "offhand")
 end)
 
 dm.on("combat.turn_changed", function() if on_run_map() then run_turns() end end)
@@ -1396,9 +1409,9 @@ local function my_heroes()
   return out
 end
 
-local function do_attack(h, target)
-  if not dm.is_dm() then dm.send("attack", { hero = h.id, target = target.id }) return end
-  local ok, why = hero_attack(h, target)
+local function do_attack(h, target, off)
+  if not dm.is_dm() then dm.send(off and "offhand" or "attack", { hero = h.id, target = target.id }) return end
+  local ok, why = hero_attack(h, target, nil, off)
   if not ok then dm.status("crawl: " .. why, "warning") else run_turns() end
 end
 
@@ -1426,6 +1439,17 @@ local function hero_buttons(h, only, short)
         items[#items + 1] = { kind = "button", label = (short and "attack " or (h.name .. " attacks ")) .. m.name, style = "primary",
           enabled = not acted, tip = acted and (h.name .. " has already acted this turn") or nil,
           on_click = function() do_attack(h, m) end }
+      end
+    end
+    -- a Rogue's off-hand attack: after its attack, once
+    local st = acted and hero_stats(h.template)
+    if st and st.offhand and not data.attacked["off:" .. h.id] then
+      for _, m in ipairs(dm.map.pawns()) do
+        if m.side == "Enemy" and not m.hidden and reach(h, m) and (not only or m.id == only) then
+          items[#items + 1] = { kind = "button", label = (short and "off-hand attack " or (h.name .. " off-hand attacks ")) .. m.name, style = "primary",
+            tip = st.offhand.name .. ": attack +" .. st.offhand_attack .. ", " .. st.offhand.damage,
+            on_click = function() do_attack(h, m, true) end }
+        end
       end
     end
   end
@@ -1697,10 +1721,11 @@ if dm.is_dm() then
       return a ~= nil and b ~= nil and reach(a, b)
     end,
     -- a hero attacks a monster next to it on its turn (the pawn menu's button)
-    attack = function(hero_id, target_id)
+    -- off: a Rogue's off-hand attack (after its attack)
+    attack = function(hero_id, target_id, off)
       local hero, target = pawn_by_id(hero_id), pawn_by_id(target_id)
       if not hero or not target then return false, "that pawn is not on the map" end
-      local ok, why = hero_attack(hero, target)
+      local ok, why = hero_attack(hero, target, nil, off == true)
       if ok then run_turns() end
       return ok, why
     end,

@@ -15450,6 +15450,29 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 Check(rhp[1]!.ToString() == "8" && rline == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4"
                       && rline2 == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4 · can't use Greatsword",
                     $"crawl: a Rogue has 8 hp, fights with a shortsword and an off-hand dagger, and can't use a greatsword ({rhp[1]} {rline} / {rline2})");
+                // the off-hand attack: after the attack, once, in a fight on its turn
+                var rogueCell = rogue.Cell;
+                var gcell = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(rogueCell.X + dx, rogueCell.Y + dy)))
+                    .First(c => c != rogueCell && (c.X == rogueCell.X || c.Y == rogueCell.Y) && rdoc.IsFloorCell(c) && !rdoc.Pawns.ContainsKey(c) && !rdoc.HasWall(EdgeKey.Normalize(rogueCell, c.X > rogueCell.X ? Side.East : c.X < rogueCell.X ? Side.West : c.Y > rogueCell.Y ? Side.South : Side.North)));
+                var tgt = new Pawn { Cell = gcell, TemplateId = gobType, DmOnly = false };
+                rdoc.Pawns[gcell] = tgt;
+                rdoc.PluginData["crawl"]["dm"]!["monsters"]![tgt.Id] = "goblin";
+                t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+                if (cbi.CallExport("active", new System.Text.Json.Nodes.JsonArray())[0]!.ToJsonString() == "true") cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
+                cbi.CallExport("start", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"" + rogue.Id + "\":30,\"" + tgt.Id + "\":1}")));
+                string? Atk(bool off) { var r = ci.CallExport("attack", new System.Text.Json.Nodes.JsonArray(rogue.Id, tgt.Id, off)); return r[0]!.ToJsonString() == "true" ? null : r.Count > 1 ? r[1]?.ToString() : "false"; }
+                var offFirst = Atk(true);
+                var main = Atk(false);
+                Pump();
+                bool alive = rdoc.Pawns.Values.Any(x => x.Id == tgt.Id);
+                var offThen = alive ? Atk(true) : null;
+                Pump();
+                var offAgain = alive ? Atk(true) : "skipped";
+                var rlog = rdoc.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
+                Check(offFirst?.Contains("attacks first") == true && main is null && offThen is null && (!alive || offAgain?.Contains("already made its off-hand attack") == true)
+                      && (!alive || rlog.Any(l => l.Contains("'s Dagger"))),
+                    $"crawl: a Rogue's off-hand attack comes after its attack, once a turn ({offFirst} / {main} / {offThen} / {offAgain} / {string.Join(" / ", rlog)})");
+                cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
                 ((System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["settings"]!).Remove("class");
             }
         }
