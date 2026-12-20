@@ -14976,7 +14976,7 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var room1 = rd.RevealRoomCells(heroesOn[0].Cell);
         Check(heroesOn.All(p => room1.Contains(p.Cell)) && monsters.Count > 0 && monsters.All(p => !room1.Contains(p.Cell) && !p.DmOnly)
               && chest is not null && rd.Objects.Count(o => o.TypeId == chest.Id) >= 1,
-            $"crawl: the party starts together in a room with no monsters; other rooms have monsters and chests ({monsters.Count} monsters, {rd.Objects.Count} chests)");
+            $"crawl: the party starts together in a room with no monsters; other rooms have monsters and chests ({monsters.Count} monsters, {rd.Objects.Count} chests; room 1 {room1.Count} cells, heroes in it {heroesOn.Count(p => room1.Contains(p.Cell))}, monsters in it {monsters.Count(p => room1.Contains(p.Cell))}, chest {chest is not null})");
         var data = rd.PluginData["crawl"];
         Check(data["dm"]!["monsters"]!.AsObject().Count == monsters.Count && PlayerView.Build(rd).PluginData.GetValueOrDefault("crawl")?["dm"] is null
               && rd.Revealed.Count > 0 && rd.Revealed.All(c => !monsters.Any(p => p.Cell == c) || SightFog.Lit(rd, lib).Contains(c)),
