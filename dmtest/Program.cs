@@ -15318,8 +15318,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             var hpAfter = Hp();
             var dlog = dd.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
             System.Text.Json.Nodes.JsonNode HeroA() => proj.PluginData["crawl"]["heroes"]!["h-a"]!;
-            Check(leveled == "true" && HeroA()["level"]?.ToString() == "3" && HeroA()["attack"]?.ToString() == (attackBefore + 2).ToString()
-                  && hpAfter[1] - hpBefore[1] is >= 2 and <= 16 && hpAfter[0] - hpBefore[0] == hpAfter[1] - hpBefore[1] && dlog.Any(l => l.StartsWith("Wren reaches level 3: +")),
+            Check(leveled == "true" && HeroA()["level"]?.ToString() == "3"
+                  && hpAfter[1] - hpBefore[1] is >= 2 and <= 16 && hpAfter[0] - hpBefore[0] == hpAfter[1] - hpBefore[1] && dlog.Any(l => l.StartsWith("Wren reaches level 3: +") && l.EndsWith("attack +" + (attackBefore + 2))),
                 $"crawl: 320 XP takes a hero to level 3: +2d8 max hp (healed), attack +2 ({leveled} {string.Join(",", hpBefore)} -> {string.Join(",", hpAfter)} {HeroA().ToJsonString()} {string.Join(" / ", dlog)})");
             Check(ci.CallExport("level_up", new System.Text.Json.Nodes.JsonArray(wren3.Id))[0]!.ToString() == "false", "crawl: no new level without the XP for it");
             var invEntry = m.Plugins.First(p => p.Id == "inventory");
@@ -15400,6 +15400,48 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                       && fr[0]!.ToString() == typeMax && fr[1]!.ToString() == typeMax
                       && !names.Contains("Potion of Healing") && names.Contains("Rope") && (holder["money"]?["gp"]?.ToString() ?? "0") == "0",
                     $"crawl: a new run starts the party over: level 1, full hp, loot and money gone, other items kept ({started} {fr[0]}/{fr[1]} max {typeMax} {string.Join(",", names)} {holder["money"]?.ToJsonString()})");
+                // classes: Wren a Fighter: the kit on the next new run, the numbers from it
+                var settingsNode = proj.PluginData["crawl"]["settings"] as System.Text.Json.Nodes.JsonObject;
+                if (settingsNode is null) { settingsNode = new System.Text.Json.Nodes.JsonObject(); proj.PluginData["crawl"]["settings"] = settingsNode; }
+                settingsNode["class"] = System.Text.Json.Nodes.JsonNode.Parse("{\"h-a\":\"fighter\"}");
+                List<(string name, string group, string note)> Things()
+                {
+                    var hh = invI.CallExport("holder", new System.Text.Json.Nodes.JsonArray("t:h-a"))[0]!;
+                    var its = hh["items"] is System.Text.Json.Nodes.JsonArray x ? x.ToList() : hh["items"] is System.Text.Json.Nodes.JsonObject y ? y.Select(kv => kv.Value).ToList() : new();
+                    return its.Select(i => (i!["name"]!.ToString(), i["group"]?.ToString() ?? "", i["note"]?.ToString() ?? "")).ToList();
+                }
+                for (int runN = 0; runN < 2; runN++) { ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1)); Pump(); }
+                var fd = proj.Maps.Last().Doc;
+                var fw = fd.Pawns.Values.First(x => x.TemplateId == "h-a");
+                var things = Things();
+                var fhp = cbi.CallExport("hp", new System.Text.Json.Nodes.JsonArray(fw.Id));
+                var crawlSection = ((System.Collections.IList)t.GetField("_addonPawnSections", flags)!.GetValue(w)!).Cast<(DungeonMapper.PluginSupport.PluginEntry Entry, DungeonMapper.PluginSupport.PawnSectionSpec Spec)>().First(x => x.Entry.Id == "crawl").Spec;
+                var fmenu = crawlSection.Build(ch.PawnsOn(fd).First(i => i.TemplateId == "h-a")).Select(n => n.Label ?? n.Text).ToList();
+                Check(things.Count(x => x.name == "Longsword" && x.group == "equipped") == 1 && things.Count(x => x.name == "Chainmail" && x.group == "equipped") == 1
+                      && things.Count(x => x.name == "Shield") == 1 && things.Any(x => x.name == "Rope") && fhp[0]!.ToString() == "12" && fhp[1]!.ToString() == "12"
+                      && fmenu.Contains("Fighter 1 · AC 15 · attack +3 · Longsword 1d8"),
+                    $"crawl: a Fighter starts each run with one longsword, chainmail and shield, 12 hp, AC 15 ({string.Join(",", things)} {fhp[0]}/{fhp[1]} {string.Join(";", fmenu)})");
+                // a better weapon equipped: the best one counts
+                invI.CallExport("add_catalog_item", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Greatsword\",\"kind\":\"weapon\",\"stats\":{\"damage\":\"1d12\",\"atk\":0}}")));
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-a", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Greatsword\",\"group\":\"equipped\"}")));
+                var fmenu2 = crawlSection.Build(ch.PawnsOn(fd).First(i => i.TemplateId == "h-a")).Select(n => n.Label ?? n.Text).ToList();
+                Check(fmenu2.Contains("Fighter 1 · AC 15 · attack +3 · Greatsword 1d12"),
+                    $"crawl: the hero's best equipped weapon is the one it fights with ({string.Join(";", fmenu2)})");
+                // a Rogue: 8 hp, light blades and light armour only, an off-hand dagger
+                settingsNode = (System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["settings"]!;
+                settingsNode["class"] = System.Text.Json.Nodes.JsonNode.Parse("{\"h-a\":\"fighter\",\"h-b\":\"rogue\"}");
+                ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1)); Pump();
+                var rdoc = proj.Maps.Last().Doc;
+                var rogue = rdoc.Pawns.Values.First(x => x.TemplateId == "h-b");
+                var rhp = cbi.CallExport("hp", new System.Text.Json.Nodes.JsonArray(rogue.Id));
+                string RogueLine() { var all = crawlSection.Build(ch.PawnsOn(rdoc).First(i => i.TemplateId == "h-b")).Select(n => n.Text ?? n.Label ?? "").ToList(); return all.FirstOrDefault(x => x.StartsWith("Rogue")) ?? ("[" + string.Join(";", all) + "]"); }
+                var rline = RogueLine();
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-b", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Greatsword\",\"group\":\"equipped\"}")));
+                var rline2 = RogueLine();
+                Check(rhp[1]!.ToString() == "8" && rline == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4"
+                      && rline2 == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4 · can't use Greatsword",
+                    $"crawl: a Rogue has 8 hp, fights with a shortsword and an off-hand dagger, and can't use a greatsword ({rhp[1]} {rline} / {rline2})");
+                ((System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["settings"]!).Remove("class");
             }
         }
     }

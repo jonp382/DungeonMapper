@@ -31,6 +31,11 @@
 -- stash) from its own pawn menu: 2d4+2 hp; in a fight on its turn, instead
 -- of attacking.
 -- "new run" starts over: the party back to level 1, full hp, no loot.
+-- classes (Fighter, Rogue, Cleric) are gear: each starts a run with its kit
+-- and uses only its weapon groups and armour (Rogue: light blades, light
+-- armour, an off-hand attack at -2 after its attack; Cleric: blunt);
+-- a hero's AC is its equipped armour's, its attack and damage its best
+-- weapon's (plus class and level). chests from depth 2 may hold better gear.
 -- part 6, host modes: the host is the DM (sees everything), or plays: the
 -- map shows only what the host's heroes see and the host moves them as a
 -- player (dm.set_host_plays). the party list says who plays each hero; the
@@ -42,7 +47,8 @@
 --   types[monster key] = pawn type id (made the first time a run needs it)
 --   chest_type = object type id
 --   run = { depth, map } (the run's current map)
---   heroes[type id] = { ac, attack, damage, xp, level } (left out: the defaults, level 1)
+--   settings.class[type id] = class key (left out: no class)
+--   heroes[type id] = { xp, level; ac, attack, damage: test tools numbers that win over gear } (left out: level 1)
 --   stash = { gold, items = { name = qty } } (loot when the inventory addon is off)
 -- map data: depth; log = { latest lines } (everyone); portal = { x, y } once open (everyone);
 --   dm.boss[pawn id] = true (the last room's monsters); dm.portal_at = { cells } (where it opens);
@@ -91,6 +97,63 @@ local HERO_HP = 12 -- a hero's max hp when it has none yet
 -- the XP each level from 2 on needs
 local LEVELS = { 100, 300, 600, 1000, 1500, 2100, 2800, 3600, 4500, 5500 }
 local POTION = "Potion of Healing"
+
+-- ---- gear and classes ----
+-- gear is inventory catalog items (the same names and stats as barrowmaze's,
+-- so a campaign with both shares them): a weapon's stats { damage, atk }, an
+-- armour's { mod } (body armour is 10 or more, a shield or ring adds). a
+-- hero's AC is its equipped armour's mods (10 with none), its attack and
+-- damage its best equipped weapon's (1d4 with none)
+local GEAR = {
+  ["Dagger"] = { kind = "weapon", weight = 1, cost = 1, stats = { damage = "1d4", atk = 0, range = "Melee", skill = "DEX", group = "light blade", offhand = true } },
+  ["Shortsword"] = { kind = "weapon", weight = 2, cost = 7, stats = { damage = "1d6", atk = 0, range = "Melee", skill = "DEX", group = "light blade" } },
+  ["Mace"] = { kind = "weapon", weight = 3, cost = 5, stats = { damage = "1d6", atk = 0, range = "Melee", skill = "STR", group = "blunt" } },
+  ["Longsword"] = { kind = "weapon", weight = 4, cost = 9, stats = { damage = "1d8", atk = 0, range = "Melee", skill = "STR", group = "martial" } },
+  ["Warhammer"] = { kind = "weapon", weight = 5, cost = 10, stats = { damage = "1d10", atk = 0, range = "Melee", skill = "STR", group = "blunt" } },
+  ["Greatsword"] = { kind = "weapon", weight = 8, cost = 12, stats = { damage = "1d12", atk = 0, range = "Melee", skill = "STR", group = "martial" } },
+  ["Magic Dagger +1"] = { kind = "weapon", weight = 1, cost = 0, stats = { damage = "1d4", atk = 1, range = "Melee", skill = "DEX", group = "light blade", offhand = true } },
+  ["Magic Shortsword +1"] = { kind = "weapon", weight = 2, cost = 0, stats = { damage = "1d6", atk = 1, range = "Melee", skill = "DEX", group = "light blade" } },
+  ["Magic Longsword +1"] = { kind = "weapon", weight = 4, cost = 0, stats = { damage = "1d8", atk = 1, range = "Melee", skill = "STR", group = "martial" } },
+  ["Magic Mace +1"] = { kind = "weapon", weight = 3, cost = 0, stats = { damage = "1d6", atk = 1, range = "Melee", skill = "STR", group = "blunt" } },
+  ["Magic Warhammer +1"] = { kind = "weapon", weight = 5, cost = 0, stats = { damage = "1d10", atk = 1, range = "Melee", skill = "STR", group = "blunt" } },
+  ["Leather Armour"] = { kind = "armour", weight = 15, cost = 10, stats = { mod = 11, weight_class = "light" } },
+  ["Studded Leather"] = { kind = "armour", weight = 13, cost = 45, stats = { mod = 12, weight_class = "light" } },
+  ["Elven Leather +1"] = { kind = "armour", weight = 10, cost = 0, stats = { mod = 13, weight_class = "light" } },
+  ["Chainmail"] = { kind = "armour", weight = 30, cost = 60, stats = { mod = 13, weight_class = "medium" } },
+  ["Magical Chainmail +1"] = { kind = "armour", weight = 30, cost = 60, stats = { mod = 14, weight_class = "medium" } },
+  ["Plate mail"] = { kind = "armour", weight = 50, cost = 250, stats = { mod = 16, weight_class = "heavy" } },
+  ["Shield"] = { kind = "armour", weight = 10, cost = 15, stats = { mod = 2, weight_class = "shield" } },
+  ["Magical Shield +1"] = { kind = "armour", weight = 10, cost = 15, stats = { mod = 3, weight_class = "shield" } },
+}
+-- what a chest may hold besides gold and potions, from a depth on. gear the
+-- party can use comes up more (user: favoured, not overly; see loot)
+local GEAR_LOOT = {
+  { name = "Warhammer", from = 2 }, { name = "Magic Longsword +1", from = 2 }, { name = "Magic Mace +1", from = 2 },
+  { name = "Magic Dagger +1", from = 2 }, { name = "Studded Leather", from = 2 },
+  { name = "Magic Shortsword +1", from = 3 }, { name = "Greatsword", from = 3 }, { name = "Magical Shield +1", from = 3 },
+  { name = "Magical Chainmail +1", from = 3 }, { name = "Magic Warhammer +1", from = 3 },
+  { name = "Plate mail", from = 4 }, { name = "Elven Leather +1", from = 4 },
+}
+-- a class: starting hp, the hp die each level, base attack, AC on top of
+-- armour, a bonus to spot traps and secret doors, to initiative (higher
+-- goes first), the weapon groups and armour it can use (none: any), and the
+-- starting kit ({ name, equipped, qty }). weapon groups: light blade, blunt,
+-- martial; armour: light, medium, heavy, shield, accessory (a ring, a cloak)
+local CLASSES = {
+  { key = "fighter", name = "Fighter", hp = 12, die = "1d10", attack = 3, ac = 0, spot = 0, init = 2,
+    kit = { { "Longsword", true }, { "Chainmail", true }, { "Shield", true } } },
+  -- a glass cannon (user): in, hit (twice), out
+  { key = "rogue", name = "Rogue", hp = 8, die = "1d8", attack = 4, ac = 2, spot = 4, init = 4, offhand = true,
+    weapons = { ["light blade"] = true }, armour = { light = true, accessory = true },
+    kit = { { "Shortsword", true }, { "Leather Armour", true }, { "Dagger", true } } },
+  { key = "cleric", name = "Cleric", hp = 10, die = "1d8", attack = 2, ac = 0, spot = 0, init = 0,
+    weapons = { blunt = true },
+    kit = { { "Mace", true }, { "Chainmail", true }, { "Shield", true }, { POTION, false, 1 } } },
+}
+local OFFHAND_PENALTY = 2
+local CLASS_BY_KEY, CLASS_BY_NAME = {}, {}
+for _, c in ipairs(CLASSES) do CLASS_BY_KEY[c.key] = c; CLASS_BY_NAME[c.name] = c end
+local KIT_NOTE, FOUND_NOTE = "starting kit", "found in the dungeon"
 
 local function level_for(xp)
   local l = 1
@@ -141,8 +204,12 @@ local function settings()
     own_view = s.own_view == true,
     move = s.move or 30,
     party = s.party or {},
+    class = s.class or {}, -- [type id] = class key (left out: none)
   }
 end
+
+-- a hero's class (nil: none)
+local function class_of(template) return CLASS_BY_KEY[(settings().class or {})[template] or ""] end
 
 local function set(field, value, step)
   dm.campaign.edit(step, function(c)
@@ -283,6 +350,8 @@ end
 -- a fresh start (a new run from depth 1): every party hero back to level 1
 -- with no XP, the default stats and full hp; the stash and the loot (the
 -- inventory's loot group and money) gone
+local catalog_item -- below, with the loot
+
 local function reset_party(team)
   dm.campaign.edit("crawl: the party starts over", function(c)
     for _, t in ipairs(team) do if c.heroes then c.heroes[t.id] = nil end end
@@ -296,11 +365,16 @@ local function reset_party(team)
     local h = inv.holder(key)
     if h then
       for _, it in ipairs(h.items or {}) do
-        if it.group == "loot" then inv.remove(key, it.id) end
+        if it.group == "loot" or it.note == KIT_NOTE or it.note == FOUND_NOTE then inv.remove(key, it.id) end
       end
       for _, cur in ipairs(currencies) do
         if h.money and (h.money[cur] or 0) ~= 0 then inv.set_money(key, cur, 0) end
       end
+    end
+    -- the class's starting kit
+    local c = class_of(t.id)
+    for _, k in ipairs((c and c.kit) or {}) do
+      inv.add(key, { item = catalog_item(k[1]), name = k[1], qty = k[3], group = k[2] and "equipped" or "gear", note = KIT_NOTE })
     end
   end
 end
@@ -321,7 +395,9 @@ local function new_run(depth, how, fresh)
   -- heroes with no hp yet get some
   local cb = combat()
   for _, t in ipairs(team) do
-    if not cb.type_max(t.id) then cb.set_type_max(t.id, HERO_HP) end
+    local c = class_of(t.id)
+    if fresh and c then cb.set_type_max(t.id, c.hp)
+    elseif not cb.type_max(t.id) then cb.set_type_max(t.id, (c and c.hp) or HERO_HP) end
   end
   local types = {}
   for _, m in ipairs(MONSTERS) do
@@ -411,7 +487,17 @@ local function party_type(template)
 end
 
 -- gives loot to a hero: the inventory addon when it is on, else the stash
-local function give(hero, gold, items)
+-- the catalog entry for a gear item, made the first time it is needed (or a
+-- campaign's own of that name): its id
+function catalog_item(name)
+  local inv = dm.addon("inventory")
+  local _, _, id = inv.lookup(name)
+  if id then return id end
+  local g = GEAR[name] or (name == POTION and { kind = "item", weight = 0.5, cost = 50 }) or { kind = "item" }
+  return inv.add_catalog_item({ name = name, kind = g.kind, weight = g.weight, cost = g.cost, stats = g.stats }, "crawl: catalog: " .. name)
+end
+
+local function give(hero, gold, items, found)
   local inv = dm.addon("inventory")
   if inv then
     local key = inv.key_of_type(hero.template)
@@ -419,6 +505,8 @@ local function give(hero, gold, items)
     local cur = (inv.config().currencies or { "gp" })[1]
     if gold > 0 then inv.set_money(key, cur, ((h and h.money and h.money[cur]) or 0) + gold) end
     for name, qty in pairs(items) do inv.add(key, { name = name, qty = qty, group = "loot" }) end
+    -- gear goes with the hero's gear, to equip
+    for _, name in ipairs(found or {}) do inv.add(key, { item = catalog_item(name), name = name, group = "gear", note = FOUND_NOTE }) end
     return
   end
   dm.campaign.edit("crawl: " .. hero.name .. " stashes the loot", function(c)
@@ -429,12 +517,40 @@ local function give(hero, gold, items)
   end)
 end
 
+local can_use -- below, with the heroes' numbers
+
 local function loot(tier)
   local gold = roll(tier .. "d10", "chest gold") + 5 * tier
   local items = {}
   if math.random() < 0.35 then items["Potion of Healing"] = 1 end
   if tier >= 3 and math.random() < 0.2 then items["Gem"] = 1 end
-  return gold, items
+  -- a weapon or armour, from depth 2 (to equip: the inventory addon only)
+  local found = {}
+  if dm.addon("inventory") and math.random() < 0.1 + 0.08 * tier then
+    -- each item counts 1, plus 1 for each party hero (with a class) who can
+    -- use it: what the party can use comes up more, the rest still can
+    local here, total = {}, 0
+    for _, g in ipairs(GEAR_LOOT) do
+      local spec = GEAR[g.name]
+      if tier >= g.from and spec then
+        local w = 1
+        for _, t in ipairs(party()) do
+          if class_of(t.id) and can_use(class_of(t.id), { name = g.name, kind = spec.kind, stats = spec.stats }) then w = w + 1 end
+        end
+        here[#here + 1] = { name = g.name, w = w }
+        total = total + w
+      end
+    end
+    if total > 0 then
+      local r = math.random() * total
+      for _, g in ipairs(here) do
+        r = r - g.w
+        if r <= 0 then found[1] = g.name break end
+      end
+      found[1] = found[1] or here[#here].name
+    end
+  end
+  return gold, items, found
 end
 
 local function item_text(items)
@@ -453,6 +569,7 @@ local function explore(hero)
   local lines, changes = {}, {}
   local here = { x = hero.x, y = hero.y }
   local cb = combat()
+  local spot_bonus = (class_of(hero.template) or {}).spot or 0
 
   -- a trap under it, not spotted: a save, else damage
   for id, t in pairs(secret.traps or {}) do
@@ -478,7 +595,7 @@ local function explore(hero)
     local o = objects[id]
     if o and not t.sprung and not t.spotted and not (t.looked or {})[hero.template]
         and cheb(o, here) <= 2 and not (o.x == here.x and o.y == here.y) and dm.map.sees(here, o) then
-      local spot = roll("1d20", hero.name .. " looks for traps")
+      local spot = roll("1d20", hero.name .. " looks for traps") + spot_bonus
       changes[#changes + 1] = { trap = id, looked = hero.template, spotted = spot >= SPOT_DC }
       if spot >= SPOT_DC then
         lines[#lines + 1] = hero.name .. " spots a " .. ((TRAP_BY_KEY[t.kind] or TRAPS[1]).name)
@@ -495,7 +612,7 @@ local function explore(hero)
       for _, door in ipairs(doors_touching(c)) do
         if door.hidden and not secrets[door.key] and not (looked[door.key] or {})[hero.template] and dm.map.sees(here, c) then
           secrets[door.key] = true
-          local spot = roll("1d20", hero.name .. " looks for secret doors")
+          local spot = roll("1d20", hero.name .. " looks for secret doors") + spot_bonus
           changes[#changes + 1] = { door = door, key = door.key, looked = hero.template, spotted = spot >= SPOT_DC }
           if spot >= SPOT_DC then lines[#lines + 1] = hero.name .. " finds a secret door" end
         end
@@ -506,9 +623,10 @@ local function explore(hero)
   for id, c in pairs(secret.chests or {}) do
     local o = objects[id]
     if o and not c.opened and cheb(o, here) <= 1 then
-      local gold, items = loot(c.tier or d.depth or 1)
-      give(hero, gold, items)
+      local gold, items, found = loot(c.tier or d.depth or 1)
+      give(hero, gold, items, found)
       local got = item_text(items)
+      if #found > 0 then got = got .. (got ~= "" and ", " or "") .. table.concat(found, ", ") end
       lines[#lines + 1] = hero.name .. " opens a chest: " .. gold .. " gold" .. (got ~= "" and (", " .. got) or "")
       changes[#changes + 1] = { chest = id }
     end
@@ -562,9 +680,146 @@ end
 
 local acting = false -- monsters are taking their turns (their moves start nothing)
 
+-- the first dice in a damage text ("1d8/1d10" is 1d8)
+local function dice_of(text)
+  return type(text) == "string" and string.match(string.gsub(text, "%s", ""), "%d*d%d+[%+%-]?%d*") or nil
+end
+local function average(dice)
+  local n, sides, sign, plus = string.match(dice, "^(%d*)d(%d+)([%+%-]?)(%d*)$")
+  if not sides then return 0 end
+  local a = (tonumber(n) or 1) * (tonumber(sides) + 1) / 2
+  if plus ~= "" then a = a + (sign == "-" and -1 or 1) * tonumber(plus) end
+  return a
+end
+
+-- a hero's gear: the equipped weapons and armour (the inventory's, else its
+-- class kit's), and whether it has any gear at all
+local function gear_of(template)
+  local inv = dm.addon("inventory")
+  local out = {}
+  if inv then
+    local h = inv.holder(inv.key_of_type(template))
+    local any = false
+    for _, it in ipairs((h and h.items) or {}) do
+      if it.kind == "weapon" or it.kind == "armour" then
+        any = true
+        if it.equipped then out[#out + 1] = { name = it.name, kind = it.kind, stats = it.stats or {}, qty = it.qty or 1 } end
+      end
+    end
+    return out, any
+  end
+  local c = class_of(template)
+  for _, k in ipairs((c and c.kit) or {}) do
+    local g = GEAR[k[1]]
+    if g and k[2] then out[#out + 1] = { name = k[1], kind = g.kind, stats = g.stats, qty = 1 } end
+  end
+  return out, #out > 0
+end
+
+
+-- a weapon's group and whether it is an off-hand one; an armour's weight
+-- class. crawl's own gear says; a campaign's other items by their stats,
+-- else by name (and an armour by its AC)
+local function weapon_group(g)
+  local own = GEAR[g.name] and GEAR[g.name].stats or {}
+  local group = own.group or g.stats.group
+  local n = string.lower(g.name)
+  if not group then
+    if n:find("dagger") or n:find("shortsword") or n:find("short sword") or n:find("rapier") then group = "light blade"
+    elseif n:find("mace") or n:find("hammer") or n:find("club") or n:find("flail") or n:find("staff") or n:find("morning") then group = "blunt"
+    else group = "martial" end
+  end
+  local off = own.offhand
+  if off == nil then off = g.stats.offhand end
+  if off == nil then off = n:find("dagger") ~= nil end
+  return group, off == true
+end
+local function armour_class(g)
+  local own = GEAR[g.name] and GEAR[g.name].stats or {}
+  local w = own.weight_class or g.stats.weight_class
+  if w then return w end
+  local mod = tonumber(g.stats.mod) or 0
+  if string.lower(g.name):find("shield") then return "shield" end
+  if mod < 10 then return "accessory" end
+  if mod <= 12 then return "light" end
+  if mod <= 14 then return "medium" end
+  return "heavy"
+end
+
+-- whether a class can use a piece of gear
+function can_use(c, g)
+  if not c then return true end
+  if g.kind == "weapon" then return c.weapons == nil or c.weapons[(weapon_group(g))] == true end
+  return c.armour == nil or c.armour[armour_class(g)] == true
+end
+
+-- a hero's numbers: AC (armour + class), attack (class + level + weapon),
+-- damage (the weapon's); a Rogue's off-hand weapon. gear the class can not
+-- use does not count (cant: its names). a hero with no class and no gear has
+-- the old defaults. the test tools' numbers (ac, attack, damage) win
 local function hero_stats(template)
   local h = (dm.campaign.data().heroes or {})[template] or {}
-  return { ac = h.ac or HERO.ac, attack = h.attack or HERO.attack, damage = h.damage or HERO.damage }
+  local c = class_of(template)
+  local gear, any = gear_of(template)
+  local st = { level = h.level or 1, cant = {} }
+  local base = ((c and c.attack) or HERO.attack) + st.level - 1
+  if not c and not any then
+    st.ac, st.attack, st.damage = HERO.ac, HERO.attack + st.level - 1, HERO.damage
+  else
+    local ac, armour, weapons = 0, {}, {}
+    for _, g in ipairs(gear) do
+      if not can_use(c, g) then
+        st.cant[#st.cant + 1] = g.name
+      elseif g.kind == "armour" then
+        ac = ac + (tonumber(g.stats.mod) or 0)
+        armour[#armour + 1] = g.name
+      else
+        local dice = dice_of(g.stats.damage)
+        if dice then
+          local _, off = weapon_group(g)
+          local atk = tonumber(g.stats.atk) or 0
+          weapons[#weapons + 1] = { name = g.name, damage = dice, atk = atk, offhand = off, qty = g.qty or 1, score = average(dice) + atk }
+        end
+      end
+    end
+    -- the main weapon: the best; the off-hand one: the best off-hand weapon
+    -- left (the same item again when the hero carries two)
+    table.sort(weapons, function(a, b) return a.score > b.score end)
+    local weapon = weapons[1]
+    if c and c.offhand and weapon then
+      for i, w in ipairs(weapons) do
+        if w.offhand and (i > 1 or w.qty > 1) then st.offhand = w break end
+      end
+    end
+    if #armour == 0 then ac = 10 end
+    st.ac = ac + ((c and c.ac) or 0)
+    st.attack = base + (weapon and weapon.atk or 0)
+    st.damage = weapon and weapon.damage or "1d4"
+    st.weapon = weapon and weapon.name or "unarmed"
+    st.armour = #armour > 0 and table.concat(armour, ", ") or "no armour"
+  end
+  st.class = c and c.name or nil
+  if h.ac then st.ac = h.ac end
+  if h.attack then st.attack = h.attack end
+  if h.damage then st.damage = h.damage end
+  if st.offhand then
+    st.offhand_attack = (h.attack or (base + st.offhand.atk)) - OFFHAND_PENALTY
+  end
+  st.cheats = h.ac ~= nil or h.attack ~= nil or h.damage ~= nil
+  return st
+end
+
+-- "Fighter · AC 15 · attack +3 · Longsword 1d8"
+local function stats_text(template)
+  local st = hero_stats(template)
+  local parts = {}
+  if st.class then parts[#parts + 1] = st.class .. " " .. st.level else parts[#parts + 1] = "level " .. st.level end
+  parts[#parts + 1] = "AC " .. st.ac
+  parts[#parts + 1] = "attack +" .. st.attack
+  parts[#parts + 1] = (st.weapon and (st.weapon .. " ") or "") .. st.damage
+    .. (st.offhand and (" + off-hand " .. st.offhand.name .. " " .. st.offhand.damage) or "")
+  if #st.cant > 0 then parts[#parts + 1] = "can't use " .. table.concat(st.cant, ", ") end
+  return table.concat(parts, " · ")
 end
 
 -- the pawns on the map: party heroes (standing: hp left) and monsters
@@ -816,16 +1071,18 @@ local function level_up(hero)
   local h = (dm.campaign.data().heroes or {})[hero.template] or {}
   local have, want = h.level or 1, level_for(h.xp or 0)
   if want <= have then return false end
-  local st = hero_stats(hero.template)
+  local cl = class_of(hero.template)
   local gain = 0
-  for lv = have + 1, want do gain = gain + roll("1d8", hero.name .. "'s hp for level " .. lv) end
-  local attack = st.attack + (want - have)
+  for lv = have + 1, want do gain = gain + roll((cl and cl.die) or "1d8", hero.name .. "'s hp for level " .. lv) end
   dm.campaign.edit("crawl: " .. hero.name .. " reaches level " .. want, function(c)
     c.heroes = c.heroes or {}
     c.heroes[hero.template] = c.heroes[hero.template] or {}
-    c.heroes[hero.template].level = want
-    c.heroes[hero.template].attack = attack
+    local hh = c.heroes[hero.template]
+    hh.level = want
+    -- a test tools attack goes up with the levels too
+    if hh.attack then hh.attack = hh.attack + (want - have) end
   end)
+  local attack = hero_stats(hero.template).attack
   local cb = combat()
   local hp, max = cb.hp(hero.id)
   if max then
@@ -1182,6 +1439,7 @@ dm.pawn_menu.section {
       if h.id == p.id then
         for _, b in ipairs(hero_buttons(h, nil, true)) do items[#items + 1] = b end
         if #items == 0 then items[1] = { kind = "text", style = "muted", text = "nothing to do here: stand next to a door, or next to a monster in a fight" } end
+        table.insert(items, 1, { kind = "text", style = "muted", text = stats_text(h.template) })
       elseif cheb(h, p) == 1 then
         for _, b in ipairs(hero_buttons(h, p.id)) do items[#items + 1] = b end
       end
@@ -1244,11 +1502,22 @@ end
 function redraw()
   if not panel.shown() then if button then button.set { active = false } end return end
   local s = settings()
+  -- each hero its own folding section: its name, its numbers under it, and
+  -- its settings inside
   local rows = {}
+  local names = { "no class" }
+  for _, c in ipairs(CLASSES) do names[#names + 1] = c.name end
   for _, t in ipairs(heroes()) do
     local mine = t.played_by ~= nil and string.lower(t.played_by) == dm.host_name
+    local going = s.party[t.id] ~= false
+    local cl = class_of(t.id)
+    local about = { stats_text(t.id) }
+    if not going then about[#about + 1] = "stays behind" end
+    if mine then about[#about + 1] = "yours" elseif t.played_by then about[#about + 1] = t.played_by .. " plays" end
+    rows[#rows + 1] = { kind = "section", key = "hero:" .. t.id, title = t.name, collapsible = true, collapsed = true,
+      description = table.concat(about, " · ") }
     rows[#rows + 1] = { kind = "row",
-      { kind = "toggle", label = t.name, value = s.party[t.id] ~= false,
+      { kind = "toggle", label = "goes on the run", value = going,
         on_change = function(v)
           dm.campaign.edit("crawl: " .. t.name .. (v and " joins the party" or " stays behind"), function(c)
             c.settings = c.settings or {}
@@ -1261,6 +1530,17 @@ function redraw()
         or { kind = "toggle", label = "your hero", value = mine,
           tip = "this hero is yours: the one you move and see through when you play as your heroes (host mode, below)",
           on_change = function(v) dm.campaign.set_played_by(t.id, v and dm.host_name or nil) redraw() end } }
+    rows[#rows + 1] = { kind = "choice", style = "dropdown", label = "class", options = names, value = cl and cl.name or "no class",
+      tip = "Fighter: any weapon and armour; longsword, chainmail and shield, 12 hp, d10 a level. Rogue (light blades, light armour): shortsword, dagger and leather, 8 hp, attack +4, +2 AC, +4 initiative and spotting, an off-hand dagger attack at -2 after its attack. Cleric (blunt weapons, any armour): mace, chainmail, shield and a potion of healing. the kit comes with the next new run",
+      on_change = function(v)
+        local c = CLASS_BY_NAME[v]
+        dm.campaign.edit("crawl: " .. t.name .. (c and (" is a " .. c.name) or " has no class"), function(camp)
+          camp.settings = camp.settings or {}
+          camp.settings.class = camp.settings.class or {}
+          camp.settings.class[t.id] = c and c.key or nil
+        end)
+        redraw()
+      end }
   end
   if #rows == 0 then rows[1] = { kind = "text", style = "muted", text = "no Player heroes yet: add some in the pawn panel (side Player, hero)" } end
   local ui = {
@@ -1268,7 +1548,7 @@ function redraw()
     { kind = "text", text = run_text() },
     { kind = "button", label = "new run", style = "primary", slow = true,
       tip = "start over: a new dungeon at depth 1, the party back to level 1 with full hp and no loot", on_click = function() new_run(1, nil, true); redraw() end },
-    { kind = "section", title = "the party", description = "the campaign's Player heroes; untick one to leave them behind" },
+    { kind = "section", title = "the party", description = "the campaign's Player heroes: open one for who plays it, its class and whether it goes" },
   }
   for _, r in ipairs(rows) do ui[#ui + 1] = r end
   for _, r in ipairs {
@@ -1317,11 +1597,22 @@ function redraw()
       { kind = "number", label = "AC", value = st.ac, min = 0, max = 40, on_change = function(v) put("ac", math.floor(v), "AC " .. math.floor(v)) end },
       { kind = "number", label = "attack +", value = st.attack, min = -5, max = 40, on_change = function(v) put("attack", math.floor(v), "attack +" .. math.floor(v)) end },
       { kind = "textbox", label = "damage", value = st.damage, placeholder = "1d8",
+        tip = "these three win over the hero's class and gear until \"use gear\" (or a new run)",
         on_change = function(v)
           v = string.gsub(v or "", "%s", "")
           if not string.match(v, "^%d*d%d+[%+%-]?%d*$") then dm.status("crawl: damage is dice like 1d8 or 2d6+3", "warning") redraw() return end
           put("damage", v, "damage " .. v)
         end } }
+    if st.cheats then
+      ui[#ui + 1] = { kind = "button", label = "use " .. t.name .. "'s gear again", style = "quiet", tip = "drop the AC, attack and damage typed here",
+        on_click = function()
+          dm.campaign.edit("crawl: " .. t.name .. " uses their gear again", function(c)
+            local h = c.heroes and c.heroes[t.id]
+            if h then h.ac, h.attack, h.damage = nil, nil, nil end
+          end)
+          redraw()
+        end }
+    end
   end
   for _, r in ipairs {
     { kind = "row",
