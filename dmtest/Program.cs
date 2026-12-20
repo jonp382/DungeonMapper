@@ -15428,13 +15428,13 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 var fmenu = crawlSection.Build(ch.PawnsOn(fd).First(i => i.TemplateId == "h-a")).Select(n => n.Label ?? n.Text).ToList();
                 Check(things.Count(x => x.name == "Longsword" && x.group == "equipped") == 1 && things.Count(x => x.name == "Chainmail" && x.group == "equipped") == 1
                       && things.Count(x => x.name == "Shield") == 1 && things.Any(x => x.name == "Rope") && fhp[0]!.ToString() == "12" && fhp[1]!.ToString() == "12"
-                      && fmenu.Contains("Fighter 1 · AC 15 · attack +3 · Longsword 1d8"),
-                    $"crawl: a Fighter starts each run with one longsword, chainmail and shield, 12 hp, AC 15 ({string.Join(",", things)} {fhp[0]}/{fhp[1]} {string.Join(";", fmenu)})");
+                      && fmenu.Contains("Fighter 1 · AC 17 · attack +4 · Longsword 1d8"),
+                    $"crawl: a Fighter starts each run with one longsword, chainmail and shield, 12 hp, AC 17 ({string.Join(",", things)} {fhp[0]}/{fhp[1]} {string.Join(";", fmenu)})");
                 // a better weapon equipped: the best one counts
                 invI.CallExport("add_catalog_item", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Greatsword\",\"kind\":\"weapon\",\"stats\":{\"damage\":\"1d12\",\"atk\":0}}")));
                 invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-a", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Greatsword\",\"group\":\"equipped\"}")));
                 var fmenu2 = crawlSection.Build(ch.PawnsOn(fd).First(i => i.TemplateId == "h-a")).Select(n => n.Label ?? n.Text).ToList();
-                Check(fmenu2.Contains("Fighter 1 · AC 15 · attack +3 · Greatsword 1d12"),
+                Check(fmenu2.Contains("Fighter 1 · AC 15 · attack +4 · Greatsword 1d12 · shield unused (two-handed)"),
                     $"crawl: the hero's best equipped weapon is the one it fights with ({string.Join(";", fmenu2)})");
                 // a Rogue: 8 hp, light blades and light armour only, an off-hand dagger
                 settingsNode = (System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["settings"]!;
@@ -15447,9 +15447,53 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 var rline = RogueLine();
                 invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-b", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Greatsword\",\"group\":\"equipped\"}")));
                 var rline2 = RogueLine();
-                Check(rhp[1]!.ToString() == "8" && rline == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4"
-                      && rline2 == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4 · can't use Greatsword",
+                Check(rhp[1]!.ToString() == "8" && rline == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4 · sneak attack 1d4"
+                      && rline2 == "Rogue 1 · AC 13 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4 · sneak attack 1d4 · can't use Greatsword",
                     $"crawl: a Rogue has 8 hp, fights with a shortsword and an off-hand dagger, and can't use a greatsword ({rhp[1]} {rline} / {rline2})");
+                // equip buttons: put away what the class can't use, equip what it can (body armour takes the worn one's place)
+                List<DungeonMapper.PluginSupport.UiNode> RogueMenu() => crawlSection.Build(ch.PawnsOn(rdoc).First(i => i.TemplateId == "h-b")).ToList();
+                invI.CallExport("add_catalog_item", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Studded Leather\",\"kind\":\"armour\",\"stats\":{\"mod\":12}}")));
+                invI.CallExport("add_catalog_item", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Plate mail\",\"kind\":\"armour\",\"stats\":{\"mod\":16}}")));
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-b", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Studded Leather\",\"group\":\"gear\"}")));
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-b", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Plate mail\",\"group\":\"gear\"}")));
+                var eqMenu = RogueMenu().Select(n => n.Label ?? "").ToList();
+                RogueMenu().FirstOrDefault(n => n.Label == "put away Greatsword")?.OnClick?.Invoke(); Pump();
+                RogueMenu().FirstOrDefault(n => n.Label == "equip Studded Leather")?.OnClick?.Invoke(); Pump();
+                var rline3 = RogueLine();
+                var eqMenu2 = RogueMenu().Select(n => n.Label ?? "").ToList();
+                Check(eqMenu.Contains("put away Greatsword") && eqMenu.Contains("equip Studded Leather") && !eqMenu.Contains("equip Plate mail")
+                      && rline3 == "Rogue 1 · AC 14 · attack +4 · Shortsword 1d6 + off-hand Dagger 1d4 · sneak attack 1d4"
+                      && eqMenu2.Contains("equip Leather Armour") && !eqMenu2.Contains("equip Studded Leather"),
+                    $"crawl: equip buttons put away what the class can't use and swap body armour ({string.Join(";", eqMenu)} / {rline3} / {string.Join(";", eqMenu2)})");
+                // any item can be enchanted: "Shortsword +1" is +1 to attack and damage, for that weapon only (the off-hand dagger stays)
+                invI.CallExport("add_catalog_item", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Shortsword +1\",\"kind\":\"weapon\",\"stats\":{}}")));
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-b", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Shortsword +1\",\"group\":\"equipped\"}")));
+                var rline4 = RogueLine();
+                Check(rline4 == "Rogue 1 · AC 14 · attack +5 · Shortsword +1 1d6+1 + off-hand Dagger 1d4 · sneak attack 1d4",
+                    $"crawl: an enchanted weapon adds its + to attack and damage, only its own ({rline4})");
+                // a hero's move on a whole run map stays quick (fights are checked on every move)
+                {
+                    var rp = rdoc.Pawns.Values.First(x => x.TemplateId == "h-b");
+                    var home = rp.Cell;
+                    var step = new[] { new CellKey(home.X + 1, home.Y), new CellKey(home.X - 1, home.Y), new CellKey(home.X, home.Y + 1), new CellKey(home.X, home.Y - 1) }
+                        .FirstOrDefault(c => rdoc.IsFloorCell(c) && !rdoc.Pawns.ContainsKey(c));
+                    long ms = -1;
+                    if (step != default)
+                    {
+                        t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 0; i < 4; i++)
+                        {
+                            var cur = rdoc.Pawns.Values.First(x => x.Id == rp.Id);
+                            var to = cur.Cell == home ? step : home;
+                            rdoc.Pawns.Remove(cur.Cell);
+                            rdoc.Pawns[to] = cur.MovedTo(to);
+                            t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+                        }
+                        ms = sw.ElapsedMilliseconds / 4;
+                    }
+                    Check(ms >= 0 && ms < 150, $"crawl: a hero's move on a run map takes under 150 ms to judge ({ms} ms a move, {rdoc.Pawns.Count} pawns)");
+                }
                 // the off-hand attack: after the attack, once, in a fight on its turn
                 var rogueCell = rogue.Cell;
                 var gcell = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(rogueCell.X + dx, rogueCell.Y + dy)))
@@ -15470,9 +15514,104 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 var offAgain = alive ? Atk(true) : "skipped";
                 var rlog = rdoc.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
                 Check(offFirst?.Contains("attacks first") == true && main is null && offThen is null && (!alive || offAgain?.Contains("already made its off-hand attack") == true)
-                      && (!alive || rlog.Any(l => l.Contains("'s Dagger"))),
+                      && (!alive || rlog.Any(l => l.Contains("'s Dagger")))
+                      && rlog.Where(l => (l.Contains(" hits Goblin") || l.Contains(" crits Goblin")) && !l.Contains("'s Dagger")).All(l => l.Contains("(sneak attack +"))
+                      && !rlog.Any(l => l.Contains("'s Dagger") && l.Contains("sneak attack")),
                     $"crawl: a Rogue's off-hand attack comes after its attack, once a turn ({offFirst} / {main} / {offThen} / {offAgain} / {string.Join(" / ", rlog)})");
                 cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
+                // resting: out of a fight with no monster in sight each hero heals its hit die (a downed one gets up),
+                // with combat text and a toast; a wandering monster comes first: the party acts first, the heal waits for the fight's end
+                {
+                    System.Text.Json.Nodes.JsonObject CData() => (System.Text.Json.Nodes.JsonObject)rdoc.PluginData["crawl"]!;
+                    var cdat = CData();
+                    foreach (var mid in cdat["dm"]!["monsters"]!.AsObject().Select(kv => kv.Key).ToList())
+                    {
+                        var mp = rdoc.Pawns.Values.FirstOrDefault(x => x.Id == mid);
+                        if (mp is not null) rdoc.Pawns.Remove(mp.Cell);
+                    }
+                    cdat["dm"]!["monsters"] = new System.Text.Json.Nodes.JsonObject();
+                    ((System.Text.Json.Nodes.JsonObject)cdat["dm"]!).Remove("fighting");
+                    cdat.Remove("in_fight"); cdat.Remove("turn"); cdat.Remove("attacked");
+                    t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+                    var fighter = rdoc.Pawns.Values.First(x => x.TemplateId == "h-a");
+                    int RHp(string id) => int.Parse(cbi.CallExport("hp", new System.Text.Json.Nodes.JsonArray(id))[0]!.ToString());
+                    static int ChebR(CellKey a, CellKey b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+                    cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(fighter.Id, 1));
+                    cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(rogue.Id, 0));
+                    var rest1 = ci.CallExport("rest", new System.Text.Json.Nodes.JsonArray(fighter.Id, false)); Pump();
+                    int fHp = RHp(fighter.Id), rHp = RHp(rogue.Id);
+                    var fl = CData()["floats"]?["list"]?.AsArray().Select(e => e!).ToList() ?? new();
+                    bool restToast = fl.Any(e => e["toast"]?.ToString().StartsWith("the party rests") == true);
+                    bool restPlus = fl.Any(e => e["pawn"]?.ToString() == fighter.Id && e["text"]?.ToString() == "+11");
+                    Check(rest1[0]!.ToJsonString() == "true" && fHp == 12 && rHp == 4 && restToast && restPlus && CData()["rests"]?.ToString() == "1",
+                        $"crawl: a rest heals half the max hp (a Fighter all of it), a downed hero gets up, with combat text and a toast ({rest1.ToJsonString()} {fHp} {rHp} {string.Join(";", fl.Select(e => e.ToJsonString()))})");
+
+                    cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(fighter.Id, 1));
+                    var rest2 = ci.CallExport("rest", new System.Text.Json.Nodes.JsonArray(fighter.Id, true)); Pump();
+                    var wid = CData()["dm"]?["wanderer"]?.ToString();
+                    var wp = rdoc.Pawns.Values.FirstOrDefault(x => x.Id == wid);
+                    var turnNow = CData()["turn"]?["pawns"]?.AsArray().Select(x => x!.ToString()).ToList() ?? new();
+                    bool heroesFirst = turnNow.Count > 0 && turnNow.All(id => id == fighter.Id || id == rogue.Id);
+                    int during = RHp(fighter.Id);
+                    int far = wp is null ? -1 : Math.Min(ChebR(wp.Cell, fighter.Cell), ChebR(wp.Cell, rogue.Cell));
+                    bool restRefused = ci.CallExport("rest", new System.Text.Json.Nodes.JsonArray(fighter.Id, false))[0]!.ToJsonString() != "true";
+                    // the hero whose turn it is slays it: the rest heals then
+                    string slay = "no wanderer";
+                    if (wp is not null && heroesFirst)
+                    {
+                        var actor = rdoc.Pawns.Values.First(x => x.Id == turnNow[0]);
+                        var ac = actor.Cell;
+                        var next = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => new CellKey(ac.X + dx, ac.Y + dy)))
+                            .First(c => c != ac && (c.X == ac.X || c.Y == ac.Y) && rdoc.IsFloorCell(c) && !rdoc.Pawns.ContainsKey(c) && !rdoc.HasWall(EdgeKey.Normalize(ac, c.X > ac.X ? Side.East : c.X < ac.X ? Side.West : c.Y > ac.Y ? Side.South : Side.North)));
+                        rdoc.Pawns.Remove(wp.Cell); wp.Cell = next; rdoc.Pawns[next] = wp;
+                        cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wp.Id, 1));
+                        var heroesNode = proj.PluginData["crawl"]["heroes"] as System.Text.Json.Nodes.JsonObject;
+                        if (heroesNode is null) { heroesNode = new System.Text.Json.Nodes.JsonObject(); proj.PluginData["crawl"]["heroes"] = heroesNode; }
+                        heroesNode[actor.TemplateId] ??= new System.Text.Json.Nodes.JsonObject();
+                        heroesNode[actor.TemplateId]!["attack"] = 100;
+                        t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+                        var ar = ci.CallExport("attack", new System.Text.Json.Nodes.JsonArray(actor.Id, wp.Id, false)); Pump();
+                        slay = ar.ToJsonString();
+                        ((System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["heroes"]![actor.TemplateId]!).Remove("attack");
+                    }
+                    int after = RHp(fighter.Id);
+                    bool fightOver = cbi.CallExport("active", new System.Text.Json.Nodes.JsonArray())[0]!.ToJsonString() != "true";
+                    Check(rest2[0]!.ToJsonString() == "true" && wp is not null && heroesFirst && during == 1 && far >= 2 && restRefused
+                          && fightOver && after > 1 && CData()["rest_pending"] is null && CData()["rests"]?.ToString() == "2",
+                        $"crawl: a wandering monster during a rest: the party acts first, the heal comes after the fight ({rest2.ToJsonString()} {wid} {string.Join(",", turnNow)} {during} {far} {restRefused} {slay} {fightOver} {after} {string.Join(" / ", CData()["log"]!.AsArray())})");
+                    var rest3 = ci.CallExport("rest", new System.Text.Json.Nodes.JsonArray(fighter.Id, false));
+                    Check(rest3.Count > 1 && rest3[1]!.ToString().Contains("rested 2 times"), $"crawl: two rests a depth ({rest3.ToJsonString()})");
+
+                    // two monsters in the fight: slaying one does not end it (Bug Reports/combat bug 1-2)
+                    var rc = rogue.Cell;
+                    var free = Enumerable.Range(-6, 13).SelectMany(dx => Enumerable.Range(-6, 13).Select(dy => new CellKey(rc.X + dx, rc.Y + dy)))
+                        .Where(c => rdoc.IsFloorCell(c) && !rdoc.Pawns.ContainsKey(c)).ToList();
+                    var aCell = free.First(c => ChebR(c, rc) == 1 && (c.X == rc.X || c.Y == rc.Y) && !rdoc.HasWall(EdgeKey.Normalize(rc, c.X > rc.X ? Side.East : c.X < rc.X ? Side.West : c.Y > rc.Y ? Side.South : Side.North)));
+                    var bCell = free.OrderBy(c => Math.Abs(ChebR(c, rc) - 4)).First(c => c != aCell);
+                    var mA = new Pawn { Cell = aCell, TemplateId = gobType, DmOnly = false };
+                    var mB = new Pawn { Cell = bCell, TemplateId = gobType, DmOnly = false };
+                    rdoc.Pawns[aCell] = mA; rdoc.Pawns[bCell] = mB;
+                    var cd2 = CData();
+                    cd2["dm"]!["monsters"]![mA.Id] = "goblin"; cd2["dm"]!["monsters"]![mB.Id] = "goblin";
+                    cd2["dm"]!["fighting"] = System.Text.Json.Nodes.JsonNode.Parse("{\"" + mA.Id + "\":true,\"" + mB.Id + "\":true}");
+                    cd2["in_fight"] = true;
+                    t.GetMethod("NotifyPluginsMapChanged", flags)!.Invoke(w, null); Pump();
+                    if (cbi.CallExport("active", new System.Text.Json.Nodes.JsonArray())[0]!.ToJsonString() == "true") cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
+                    CData()["in_fight"] = true;
+                    CData()["dm"]!["fighting"] = System.Text.Json.Nodes.JsonNode.Parse("{\"" + mA.Id + "\":true,\"" + mB.Id + "\":true}");
+                    cbi.CallExport("start", new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonNode.Parse("{\"" + rogue.Id + "\":30,\"" + fighter.Id + "\":29,\"" + mA.Id + "\":5,\"" + mB.Id + "\":4}"))); Pump();
+                    cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(mA.Id, 1));
+                    var hn = proj.PluginData["crawl"]["heroes"] as System.Text.Json.Nodes.JsonObject;
+                    if (hn is null) { hn = new System.Text.Json.Nodes.JsonObject(); proj.PluginData["crawl"]["heroes"] = hn; }
+                    hn["h-b"] ??= new System.Text.Json.Nodes.JsonObject();
+                    hn["h-b"]!["attack"] = 100;
+                    var killA = ci.CallExport("attack", new System.Text.Json.Nodes.JsonArray(rogue.Id, mA.Id, false)); Pump();
+                    ((System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["heroes"]!["h-b"]!).Remove("attack");
+                    bool stillOn = cbi.CallExport("active", new System.Text.Json.Nodes.JsonArray())[0]!.ToJsonString() == "true";
+                    Check(killA[0]!.ToJsonString() == "true" && !rdoc.Pawns.Values.Any(x => x.Id == mA.Id) && stillOn && CData()["dm"]?["fighting"]?[mB.Id] is not null,
+                        $"crawl: slaying one monster does not end the fight while another is in it ({killA.ToJsonString()} {stillOn} {CData()["dm"]?["fighting"]?.ToJsonString()} / {string.Join(" / ", CData()["log"]!.AsArray())})");
+                    cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
+                }
                 ((System.Text.Json.Nodes.JsonObject)proj.PluginData["crawl"]["settings"]!).Remove("class");
             }
         }

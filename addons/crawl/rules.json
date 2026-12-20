@@ -1,0 +1,464 @@
+{
+  "_about": [
+    "dungeon crawl's rules. Change a value, save, then turn crawl off and on (settings > plugins) or restart the app. If the file has a mistake crawl turns off and the status line says why.",
+    "numbers: base_ac = a hero's AC with no body armour. rest_heals = the part of max hp a rest gives back (0.5 = half; a class with rest: full gets all). rest_risk_one_in = the chance of a wandering monster (6 = 1 in 6). chest_gear: the chance a chest holds gear = base + per_depth x depth.",
+    "enchantment: gear found can be +1 up to +max. The chance it is enchanted at all = base + per_depth x depth (at most 'most'). Each step above +1 (to +2, then +3...) has the chance in 'higher', worked out the same way, so deeper finds are better. +N adds N to a weapon's attack and damage (Longsword +1: attack +1, 1d8+1) and N to armour's AC.",
+    "classes: hp at level 1 and hp_per_level after (no rolls); attack and attack_per_level; init (initiative, higher goes first) and init_per_level; ac = added to armour; spot = bonus to find traps and secret doors; offhand = an off-hand attack; sneak_attack = extra damage dice on the main attack against a monster that acts after the hero in the fight, one more die every N levels; rest: full = rests heal all its hp; weapons / armour = the groups it can use (left out: any). Weapon groups: light blade, blunt, martial. Armour weight classes: light, medium, heavy, shield, accessory. kit = what it starts each run with.",
+    "gear: each item once. starting_depth = the first depth chests can hold it. A weapon: damage, atk (to hit), group, offhand (can be an off-hand weapon), two_handed (a shield gives no AC while it is the hero's weapon). Armour: mod = its AC for body armour (light, medium, heavy), or what it adds for a shield or an accessory.",
+    "monsters: cost = how much of a room's budget it takes; starting_depth / last_depth = the depths it lives at. traps: starting_depth = the first depth it shows up."
+  ],
+  "numbers": {
+    "base_ac": 12,
+    "spot_dc": 13,
+    "sight_cells": 12,
+    "monster_speed_cells": 6,
+    "hero_hp": 12,
+    "levels_xp": [
+      100,
+      300,
+      600,
+      1000,
+      1500,
+      2100,
+      2800,
+      3600,
+      4500,
+      5500
+    ],
+    "offhand_penalty": 2,
+    "rests_per_depth": 2,
+    "rest_risk_one_in": 6,
+    "rest_heals": 0.5,
+    "potion_heal": "2d4+2",
+    "potion_in_chest": 0.35,
+    "chest_gear": {
+      "base": 0.1,
+      "per_depth": 0.08
+    },
+    "enchantment": {
+      "max": 3,
+      "chance": {
+        "base": 0.1,
+        "per_depth": 0.05,
+        "most": 0.6
+      },
+      "higher": {
+        "base": 0.05,
+        "per_depth": 0.05,
+        "most": 0.5
+      }
+    },
+    "no_class": {
+      "attack": 3,
+      "damage": "1d8"
+    }
+  },
+  "classes": [
+    {
+      "key": "fighter",
+      "name": "Fighter",
+      "hp": 12,
+      "hp_per_level": 12,
+      "attack": 4,
+      "attack_per_level": 1,
+      "init": 2,
+      "init_per_level": 0,
+      "ac": 0,
+      "spot": 0,
+      "rest": "full",
+      "kit": [
+        {
+          "item": "Longsword",
+          "equipped": true
+        },
+        {
+          "item": "Chainmail",
+          "equipped": true
+        },
+        {
+          "item": "Shield",
+          "equipped": true
+        }
+      ]
+    },
+    {
+      "key": "rogue",
+      "name": "Rogue",
+      "hp": 8,
+      "hp_per_level": 8,
+      "attack": 4,
+      "attack_per_level": 1,
+      "init": 4,
+      "init_per_level": 1,
+      "ac": 0,
+      "spot": 4,
+      "offhand": true,
+      "sneak_attack": {
+        "dice": "1d4",
+        "one_more_every_levels": 2
+      },
+      "weapons": [
+        "light blade"
+      ],
+      "armour": [
+        "light",
+        "accessory"
+      ],
+      "kit": [
+        {
+          "item": "Shortsword",
+          "equipped": true
+        },
+        {
+          "item": "Leather Armour",
+          "equipped": true
+        },
+        {
+          "item": "Dagger",
+          "equipped": true
+        }
+      ]
+    },
+    {
+      "key": "cleric",
+      "name": "Cleric",
+      "hp": 10,
+      "hp_per_level": 10,
+      "attack": 2,
+      "attack_per_level": 0,
+      "init": 0,
+      "init_per_level": 0,
+      "ac": 0,
+      "spot": 0,
+      "weapons": [
+        "blunt"
+      ],
+      "kit": [
+        {
+          "item": "Mace",
+          "equipped": true
+        },
+        {
+          "item": "Plate mail",
+          "equipped": true
+        },
+        {
+          "item": "Shield",
+          "equipped": true
+        },
+        {
+          "item": "Potion of Healing",
+          "equipped": false,
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "key": "barbarian",
+      "name": "Barbarian",
+      "hp": 14,
+      "hp_per_level": 14,
+      "attack": 4,
+      "attack_per_level": 1,
+      "init": 3,
+      "init_per_level": 0,
+      "ac": 0,
+      "spot": 0,
+      "armour": [
+        "light",
+        "accessory"
+      ],
+      "kit": [
+        {
+          "item": "Greatsword",
+          "equipped": true
+        },
+        {
+          "item": "Leather Armour",
+          "equipped": true
+        }
+      ]
+    }
+  ],
+  "gear": {
+    "Dagger": {
+      "kind": "weapon",
+      "starting_depth": 1,
+      "weight": 1,
+      "cost": 1,
+      "stats": {
+        "damage": "1d4",
+        "atk": 0,
+        "range": "Melee",
+        "skill": "DEX",
+        "group": "light blade",
+        "offhand": true
+      }
+    },
+    "Shortsword": {
+      "kind": "weapon",
+      "starting_depth": 1,
+      "weight": 2,
+      "cost": 7,
+      "stats": {
+        "damage": "1d6",
+        "atk": 0,
+        "range": "Melee",
+        "skill": "DEX",
+        "group": "light blade"
+      }
+    },
+    "Mace": {
+      "kind": "weapon",
+      "starting_depth": 1,
+      "weight": 3,
+      "cost": 5,
+      "stats": {
+        "damage": "1d6",
+        "atk": 0,
+        "range": "Melee",
+        "skill": "STR",
+        "group": "blunt"
+      }
+    },
+    "Longsword": {
+      "kind": "weapon",
+      "starting_depth": 1,
+      "weight": 4,
+      "cost": 9,
+      "stats": {
+        "damage": "1d8",
+        "atk": 0,
+        "range": "Melee",
+        "skill": "STR",
+        "group": "martial"
+      }
+    },
+    "Warhammer": {
+      "kind": "weapon",
+      "starting_depth": 2,
+      "weight": 5,
+      "cost": 10,
+      "stats": {
+        "damage": "1d10",
+        "atk": 0,
+        "range": "Melee",
+        "skill": "STR",
+        "group": "blunt",
+        "two_handed": true
+      }
+    },
+    "Greatsword": {
+      "kind": "weapon",
+      "starting_depth": 3,
+      "weight": 8,
+      "cost": 12,
+      "stats": {
+        "damage": "1d12",
+        "atk": 0,
+        "range": "Melee",
+        "skill": "STR",
+        "group": "martial",
+        "two_handed": true
+      }
+    },
+    "Leather Armour": {
+      "kind": "armour",
+      "starting_depth": 1,
+      "weight": 15,
+      "cost": 10,
+      "stats": {
+        "mod": 13,
+        "weight_class": "light"
+      }
+    },
+    "Studded Leather": {
+      "kind": "armour",
+      "starting_depth": 2,
+      "weight": 13,
+      "cost": 45,
+      "stats": {
+        "mod": 14,
+        "weight_class": "light"
+      }
+    },
+    "Chainmail": {
+      "kind": "armour",
+      "starting_depth": 1,
+      "weight": 30,
+      "cost": 60,
+      "stats": {
+        "mod": 15,
+        "weight_class": "medium"
+      }
+    },
+    "Plate mail": {
+      "kind": "armour",
+      "starting_depth": 3,
+      "weight": 50,
+      "cost": 250,
+      "stats": {
+        "mod": 17,
+        "weight_class": "heavy"
+      }
+    },
+    "Shield": {
+      "kind": "armour",
+      "starting_depth": 1,
+      "weight": 10,
+      "cost": 15,
+      "stats": {
+        "mod": 2,
+        "weight_class": "shield"
+      }
+    }
+  },
+  "monsters": [
+    {
+      "key": "rat",
+      "name": "Giant Rat",
+      "hp": 4,
+      "ac": 11,
+      "attack": 2,
+      "damage": "1d4",
+      "xp": 5,
+      "cost": 1,
+      "starting_depth": 1,
+      "last_depth": 3
+    },
+    {
+      "key": "kobold",
+      "name": "Kobold",
+      "hp": 5,
+      "ac": 12,
+      "attack": 3,
+      "damage": "1d4",
+      "xp": 8,
+      "cost": 1,
+      "starting_depth": 1,
+      "last_depth": 4
+    },
+    {
+      "key": "goblin",
+      "name": "Goblin",
+      "hp": 7,
+      "ac": 13,
+      "attack": 3,
+      "damage": "1d6",
+      "xp": 12,
+      "cost": 2,
+      "starting_depth": 1,
+      "last_depth": 5
+    },
+    {
+      "key": "skeleton",
+      "name": "Skeleton",
+      "hp": 10,
+      "ac": 12,
+      "attack": 3,
+      "damage": "1d6",
+      "xp": 15,
+      "cost": 2,
+      "starting_depth": 1,
+      "last_depth": 6
+    },
+    {
+      "key": "zombie",
+      "name": "Zombie",
+      "hp": 16,
+      "ac": 9,
+      "attack": 3,
+      "damage": "1d8",
+      "xp": 18,
+      "cost": 3,
+      "starting_depth": 2,
+      "last_depth": 7
+    },
+    {
+      "key": "orc",
+      "name": "Orc",
+      "hp": 15,
+      "ac": 13,
+      "attack": 4,
+      "damage": "1d8+1",
+      "xp": 25,
+      "cost": 3,
+      "starting_depth": 2,
+      "last_depth": 8
+    },
+    {
+      "key": "ghoul",
+      "name": "Ghoul",
+      "hp": 22,
+      "ac": 13,
+      "attack": 4,
+      "damage": "2d4",
+      "xp": 40,
+      "cost": 4,
+      "starting_depth": 3
+    },
+    {
+      "key": "bugbear",
+      "name": "Bugbear",
+      "hp": 27,
+      "ac": 15,
+      "attack": 5,
+      "damage": "2d6",
+      "xp": 60,
+      "cost": 5,
+      "starting_depth": 4
+    },
+    {
+      "key": "ogre",
+      "name": "Ogre",
+      "hp": 45,
+      "ac": 11,
+      "attack": 6,
+      "damage": "2d8",
+      "xp": 100,
+      "cost": 7,
+      "starting_depth": 5
+    },
+    {
+      "key": "wraith",
+      "name": "Wraith",
+      "hp": 40,
+      "ac": 14,
+      "attack": 6,
+      "damage": "2d6+2",
+      "xp": 150,
+      "cost": 8,
+      "starting_depth": 6
+    }
+  ],
+  "traps": [
+    {
+      "key": "pit",
+      "name": "pit",
+      "hits": "falls into a pit",
+      "damage": "1d6",
+      "starting_depth": 1
+    },
+    {
+      "key": "darts",
+      "name": "dart trap",
+      "hits": "is hit by darts",
+      "damage": "1d4+1",
+      "starting_depth": 1
+    },
+    {
+      "key": "blade",
+      "name": "swinging blade",
+      "hits": "is cut by a swinging blade",
+      "damage": "2d6",
+      "starting_depth": 3
+    },
+    {
+      "key": "fire",
+      "name": "fire jet",
+      "hits": "is burned by a jet of fire",
+      "damage": "3d6",
+      "starting_depth": 5
+    }
+  ]
+}
