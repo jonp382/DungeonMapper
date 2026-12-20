@@ -685,13 +685,42 @@ local function attack(who, bonus, damage, target, ac, lines)
   return dmg
 end
 
+-- whether a can hit b in melee, the same both ways: next to it, and no wall
+-- or closed door in between. side by side the edge between them is open;
+-- diagonally at least one way around the corner is (walls on both sides of
+-- a corner block it). an open door counts as open even when it is a corner
+-- door only half on that edge
+-- whether a cell's side lets a blow through: an open door on it (on the
+-- edge, or a corner door half on it) does, else no wall does
+local function side_open(c, side)
+  local door
+  for _, d in ipairs(doors_touching(c)) do
+    if d.side == side and not d.hidden then
+      if d.state == "open" then return true end
+      door = d
+    end
+  end
+  if door then return false end
+  return not dm.map.wall_at(c.x, c.y, side)
+end
+
+local function reach(a, b)
+  if cheb(a, b) ~= 1 then return false end
+  local h = b.x > a.x and "e" or "w"
+  local v = b.y > a.y and "s" or "n"
+  if a.y == b.y then return side_open(a, h) end
+  if a.x == b.x then return side_open(a, v) end
+  local s1, s2 = { x = b.x, y = a.y }, { x = a.x, y = b.y }
+  return (side_open(a, h) and side_open(s1, v)) or (side_open(a, v) and side_open(s2, h))
+end
+
 -- a monster's turn: walk toward the nearest standing hero, attack next to it
 local function monster_turn(m)
   local heroes_up = sides()
   if #heroes_up == 0 then return end
   local best, route
   for _, h in ipairs(heroes_up) do
-    if cheb(m, h) == 1 then best, route = h, nil break end
+    if reach(m, h) then best, route = h, nil break end
     local r = dm.map.route(m, h)
     if r and r.locked_doors == 0 and (not route or r.feet < route.feet) then best, route = h, r end
   end
@@ -705,13 +734,13 @@ local function monster_turn(m)
       local c = route.cells[i]
       if not taken[c.x * 65536 + c.y] then
         to = c
-        if cheb(c, best) == 1 then break end
+        if reach(c, best) then break end
       end
     end
   end
   local at = to or m
   local dmg = 0
-  if cheb(at, best) == 1 then
+  if reach(at, best) then
     dmg = attack(m, m.kind.attack, m.kind.damage, best, hero_stats(best.template).ac, lines)
   end
   if to or #lines > 0 then
@@ -774,7 +803,7 @@ local function hero_can_attack(hero, target)
   local hp = cb.hp(hero.id)
   if hp and hp <= 0 then return false, hero.name .. " is down" end
   if cheb(hero, target) ~= 1 then return false, hero.name .. " is not next to " .. target.name end
-  if not dm.map.sees(hero, target) then return false, "a wall is in the way" end
+  if not reach(hero, target) then return false, "a wall is in the way" end
   local a = dm.map.data().attacked
   local key = t.round .. "|" .. t.init .. "|" .. t.side
   if a and a.turn == key and a[hero.id] then return false, hero.name .. " has already acted this turn" end
@@ -1105,7 +1134,7 @@ local function hero_buttons(h, only, short)
   local items = {}
   if dm.map.data().in_fight then
     for _, m in ipairs(dm.map.pawns()) do
-      if m.side == "Enemy" and not m.hidden and cheb(h, m) == 1 and (not only or m.id == only) and dm.map.sees(h, m) then
+      if m.side == "Enemy" and not m.hidden and reach(h, m) and (not only or m.id == only) then
         items[#items + 1] = { kind = "button", label = (short and "attack " or (h.name .. " attacks ")) .. m.name, style = "primary",
           on_click = function() do_attack(h, m) end }
       end
@@ -1336,6 +1365,12 @@ if dm.is_dm() then
     level_up = function(hero_id)
       local hero = pawn_by_id(hero_id)
       return hero ~= nil and level_up(hero)
+    end,
+    -- whether one pawn can hit another in melee (next to it, no wall between,
+    -- no wall corner in the way)
+    can_hit = function(a_id, b_id)
+      local a, b = pawn_by_id(a_id), pawn_by_id(b_id)
+      return a ~= nil and b ~= nil and reach(a, b)
     end,
     -- a hero attacks a monster next to it on its turn (the pawn menu's button)
     attack = function(hero_id, target_id)

@@ -15184,6 +15184,40 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             $"crawl: a slain monster leaves the map and its XP goes to the hero ({xp?.ToJsonString()})");
         Check(FLog().Any(l => l.StartsWith("Goblin hits") || l.StartsWith("Goblin misses") || l.StartsWith("Goblin crits")) || slain,
             $"crawl: the goblin walks up and attacks on its turns ({string.Join(" / ", FLog())})");
+        // melee reach: no hits through a wall, nor across a corner walled on both sides
+        {
+            var block = fm.Cells.FirstOrDefault(c => new[] { c, new CellKey(c.X - 1, c.Y - 1), new CellKey(c.X - 1, c.Y), new CellKey(c.X, c.Y - 1) }
+                .All(x => fm.IsFloorCell(x) && !fm.Pawns.ContainsKey(x)));
+            var homeA = fm.Pawns.Values.First(x => x.TemplateId == "h-a").Cell;
+            var homeB = fm.Pawns.Values.First(x => x.TemplateId == "h-b").Cell;
+            MoveIn(fm, "h-a", block);
+            MoveIn(fm, "h-b", new CellKey(block.X - 1, block.Y - 1));
+            string A() => fm.Pawns.Values.First(x => x.TemplateId == "h-a").Id;
+            string B() => fm.Pawns.Values.First(x => x.TemplateId == "h-b").Id;
+            bool Hit() => ci.CallExport("can_hit", new System.Text.Json.Nodes.JsonArray(A(), B()))[0]!.ToString() == "true";
+            bool open0 = Hit();
+            var wWall = EdgeKey.Normalize(block, Side.West);
+            var nWall = EdgeKey.Normalize(block, Side.North);
+            fm.Walls[wWall] = true; fm.Walls[nWall] = true;
+            bool corner = Hit();
+            fm.Walls.Remove(nWall);
+            bool around = Hit();
+            MoveIn(fm, "h-b", new CellKey(block.X - 1, block.Y));
+            bool through = Hit();
+            // an open corner door half on that edge lets blows through; shut, not
+            var vk = new VertexDoorKey(block.X, block.Y + 1, false);
+            fm.VertexDoors[vk] = new VertexDoor { Type = "standard", State = DoorState.Open, DmOnly = false };
+            bool doorOpen = Hit();
+            fm.VertexDoors[vk].State = DoorState.Closed;
+            bool doorShut = Hit();
+            fm.VertexDoors.Remove(vk);
+            fm.Walls.Remove(wWall);
+            MoveIn(fm, "h-a", homeA);
+            MoveIn(fm, "h-b", homeB);
+            Check(doorOpen && !doorShut, $"crawl: an open corner door half on the edge lets a blow through; a closed one not ({doorOpen} {doorShut})");
+            Check(block != default && open0 && !corner && around && !through,
+                $"crawl: melee needs reach: no hit through a wall or across a corner walled on both sides ({open0} {corner} {around} {through})");
+        }
         // doors (crawl 0.4): a player's hero opens a closed door on its cell's edge; locked and hidden ones not
         {
             lib.Find("h-a")!.PlayedBy = "Zed";
