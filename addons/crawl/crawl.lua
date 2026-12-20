@@ -30,6 +30,7 @@
 -- a hero drinks a Potion of Healing (from its inventory, or the party's
 -- stash) from its own pawn menu: 2d4+2 hp; in a fight on its turn, instead
 -- of attacking.
+-- "new run" starts over: the party back to level 1, full hp, no loot.
 -- part 6, host modes: the host is the DM (sees everything), or plays: the
 -- map shows only what the host's heroes see and the host moves them as a
 -- player (dm.set_host_plays). the party list says who plays each hero; the
@@ -279,7 +280,32 @@ end
 
 -- ---- a run ----
 
-local function new_run(depth, how)
+-- a fresh start (a new run from depth 1): every party hero back to level 1
+-- with no XP, the default stats and full hp; the stash and the loot (the
+-- inventory's loot group and money) gone
+local function reset_party(team)
+  dm.campaign.edit("crawl: the party starts over", function(c)
+    for _, t in ipairs(team) do if c.heroes then c.heroes[t.id] = nil end end
+    c.stash = nil
+  end)
+  local inv = dm.addon("inventory")
+  if not inv then return end
+  local currencies = inv.config().currencies or { "gp" }
+  for _, t in ipairs(team) do
+    local key = inv.key_of_type(t.id)
+    local h = inv.holder(key)
+    if h then
+      for _, it in ipairs(h.items or {}) do
+        if it.group == "loot" then inv.remove(key, it.id) end
+      end
+      for _, cur in ipairs(currencies) do
+        if h.money and (h.money[cur] or 0) ~= 0 then inv.set_money(key, cur, 0) end
+      end
+    end
+  end
+end
+
+local function new_run(depth, how, fresh)
   depth = depth or 1
   local s = settings()
   local team = party()
@@ -289,6 +315,7 @@ local function new_run(depth, how)
   end
   local chest, trap = chest_type(), trap_type()
   if not chest or not trap then dm.status("crawl: could not make the chest and trap object types", "error") return false end
+  if fresh then reset_party(team) end
   local traps_here = {}
   for _, t in ipairs(TRAPS) do if depth >= t.from then traps_here[#traps_here + 1] = t end end
   -- heroes with no hp yet get some
@@ -306,7 +333,7 @@ local function new_run(depth, how)
   local d, why = gen().make { rooms = s.rooms + depth - 1, name = "crawl depth " .. depth, stairs = false, numbers = true }
   if not d then dm.status("crawl: " .. tostring(why), "error") return false end
   local fill = plan(d.rooms, depth)
-  local monsters, chests, traps, boss = {}, {}, {}, {}
+  local monsters, chests, traps, boss, hero_ids = {}, {}, {}, {}, {}
   local portal_at = {}
   for i, c in ipairs(by_middle(d.rooms[#d.rooms])) do
     if i > 9 then break end
@@ -319,7 +346,7 @@ local function new_run(depth, how)
     for i, t in ipairs(team) do
       local c = start[i]
       if not c then break end
-      b.pawn { type = t.id, x = c.x, y = c.y, hidden = false }
+      hero_ids[#hero_ids + 1] = b.pawn { type = t.id, x = c.x, y = c.y, hidden = false }
     end
     for n = 2, #d.rooms do
       local cells = shuffle({ table.unpack(d.rooms[n].cells) })
@@ -352,6 +379,14 @@ local function new_run(depth, how)
   if not ok then dm.status("crawl: " .. tostring(err), "error") return false end
   dm.campaign.edit("crawl: depth " .. depth, function(c) c.run = { depth = depth, map = d.map } end)
   dm.maps.open(d.map)
+  if fresh then
+    -- the max hp levels gave goes (the type's again), and hp is full
+    for _, id in ipairs(hero_ids) do
+      cb.set_max(id, nil)
+      local _, max = cb.hp(id)
+      if max then cb.set_hp(id, max) end
+    end
+  end
   local nm, nc = 0, 0
   for _ in pairs(monsters) do nm = nm + 1 end
   for _ in pairs(chests) do nc = nc + 1 end
@@ -1203,7 +1238,7 @@ function redraw()
     { kind = "section", title = "the run" },
     { kind = "text", text = run_text() },
     { kind = "button", label = "new run", style = "primary", slow = true,
-      tip = "a new dungeon at depth 1: the party in room 1, monsters and chests in the others", on_click = function() new_run(1); redraw() end },
+      tip = "start over: a new dungeon at depth 1, the party back to level 1 with full hp and no loot", on_click = function() new_run(1, nil, true); redraw() end },
     { kind = "section", title = "the party", description = "the campaign's Player heroes; untick one to leave them behind" },
   }
   for _, r in ipairs(rows) do ui[#ui + 1] = r end
@@ -1295,7 +1330,8 @@ dm.on("addons_changed", redraw)
 
 if dm.is_dm() then
   dm.provide {
-    new_run = function(depth) return new_run(depth) end,
+    -- a new run; at depth 1 (or none) the party starts over too
+    new_run = function(depth) return new_run(depth, nil, (depth or 1) == 1) end,
     -- a hero (pawn id, on the open map) takes the levels its XP has earned
     level_up = function(hero_id)
       local hero = pawn_by_id(hero_id)

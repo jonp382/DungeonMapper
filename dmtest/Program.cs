@@ -15342,6 +15342,27 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                 Check(!Plays() && canvas.Document == dd, "host modes: a DM tool makes the host the DM again");
                 ch.SetPlayedBy("h-a", null);
             }
+            // a new run starts over: level 1, full hp, no loot (other things kept)
+            {
+                proj.PluginData["crawl"]["heroes"]!["h-a"]!["xp"] = 320;
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-a", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Potion of Healing\",\"qty\":2,\"group\":\"loot\"}")));
+                invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-a", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Rope\",\"qty\":1,\"group\":\"gear\"}")));
+                invI.CallExport("set_money", new System.Text.Json.Nodes.JsonArray("t:h-a", "gp", 55));
+                cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 1));
+                var started = ci.CallExport("new_run", new System.Text.Json.Nodes.JsonArray(1))[0]!.ToString();
+                Pump();
+                var fresh = proj.Maps.Last().Doc;
+                var freshWren = fresh.Pawns.Values.First(x => x.TemplateId == "h-a");
+                var fr = cbi.CallExport("hp", new System.Text.Json.Nodes.JsonArray(freshWren.Id));
+                var typeMax = cbi.CallExport("type_max", new System.Text.Json.Nodes.JsonArray("h-a"))[0]!.ToString();
+                var holder = invI.CallExport("holder", new System.Text.Json.Nodes.JsonArray("t:h-a"))[0]!;
+                var hItems = holder["items"] is System.Text.Json.Nodes.JsonArray ha ? ha.ToList() : holder["items"] is System.Text.Json.Nodes.JsonObject ho ? ho.Select(kv => kv.Value).ToList() : new();
+                var names = hItems.Select(i => i!["name"]!.ToString()).ToList();
+                Check(started == "true" && proj.PluginData["crawl"]["run"]!["depth"]!.ToString() == "1" && proj.PluginData["crawl"]["heroes"]?["h-a"] is null
+                      && fr[0]!.ToString() == typeMax && fr[1]!.ToString() == typeMax
+                      && !names.Contains("Potion of Healing") && names.Contains("Rope") && (holder["money"]?["gp"]?.ToString() ?? "0") == "0",
+                    $"crawl: a new run starts the party over: level 1, full hp, loot and money gone, other items kept ({started} {fr[0]}/{fr[1]} max {typeMax} {string.Join(",", names)} {holder["money"]?.ToJsonString()})");
+            }
         }
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }
