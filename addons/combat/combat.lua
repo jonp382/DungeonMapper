@@ -566,6 +566,12 @@ if dm.is_dm() then
       return true
     end,
     turn = function() return turn_info() end,
+    -- a pawn's initiative in the fight going on (nil: not in it)
+    init = function(id)
+      local d = data()
+      if not d.active then return nil end
+      return init_of(d, id)
+    end,
     -- the current turn ends (statuses count down): the new turn
     end_turn = function() next_turn() return turn_info() end,
     stop = function() end_combat() return true end,
