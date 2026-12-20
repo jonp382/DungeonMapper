@@ -813,6 +813,31 @@ public sealed partial class LuaAddon
             return 0;
         });
 
+        // combat text: dm.map.float(pawn id or { x, y }, "-5", "#ff5a5a", seconds) rises and fades
+        // over that pawn (or cell) on this app's open map (nothing when the pawn is not there,
+        // like a monster hidden from a player). reading only: nothing is saved or sent
+        dm["map"].Read<LuaTable>()["float"] = Fn("float", ctx =>
+        {
+            var at = Arg(ctx, 0);
+            string? id = at.Type == LuaValueType.String ? at.Read<string>() : null;
+            (int X, int Y)? cell = null;
+            if (id is null)
+            {
+                if (!at.TryRead<LuaTable>(out var ct) || OptNumber(ct, "x") is not { } fx || OptNumber(ct, "y") is not { } fy)
+                    throw new DataError("dm.map.float takes a pawn id or a cell { x, y }, then the text");
+                cell = ((int)Math.Floor(fx), (int)Math.Floor(fy));
+            }
+            var text = Text(ctx, 1, "dm.map.float's text");
+            if (text.Length > 40) text = text[..40];
+            var cv = Arg(ctx, 2);
+            string? color = cv.Type == LuaValueType.String ? cv.Read<string>() : null;
+            if (color is not null && ColorText(color) is null) throw new DataError($"dm.map.float: \"{color}\" is not a color like \"#ff5a5a\"");
+            var col = color is null ? null : ColorText(color);
+            var sv = Arg(ctx, 3);
+            double? secs = sv.Type == LuaValueType.Number ? Math.Clamp(sv.Read<double>(), 0.5, 10) : null;
+            return ctx.Return(id is not null ? _host.FloatPawnText(id, text, col, secs) : _host.FloatCellText(cell!.Value.X, cell.Value.Y, text, col, secs));
+        });
+
         dm["hotkey"] = Fn("hotkey", ctx =>
         {
             var spec = TableArg(ctx, 0, "dm.hotkey's description");

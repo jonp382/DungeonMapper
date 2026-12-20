@@ -15,23 +15,24 @@ public sealed partial class MapCanvas
 {
     public const double FloatSeconds = 2.2;
 
-    private readonly List<(CellKey cell, string text, Color color, int slot, DateTime at)> _floats = new();
+    private readonly List<(CellKey cell, string text, Color color, int slot, DateTime at, double seconds)> _floats = new();
     private Avalonia.Threading.DispatcherTimer? _floatTimer;
 
     public int FloatingCount => _floats.Count;
     public IEnumerable<string> FloatingTexts => _floats.Select(f => f.text);
 
-    public void ShowFloatingText(CellKey cell, string text, Color color)
+    /// seconds: how long it rises (FloatSeconds when left out)
+    public void ShowFloatingText(CellKey cell, string text, Color color, double seconds = FloatSeconds)
     {
         var now = DateTime.Now;
         int slot = _floats.Count(f => f.cell == cell && (now - f.at).TotalSeconds < 0.5);
-        _floats.Add((cell, text, color, slot, now));
+        _floats.Add((cell, text, color, slot, now, seconds));
         if (_floatTimer is null)
         {
             _floatTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
             _floatTimer.Tick += (_, _) =>
             {
-                _floats.RemoveAll(f => (DateTime.Now - f.at).TotalSeconds > FloatSeconds);
+                _floats.RemoveAll(f => (DateTime.Now - f.at).TotalSeconds > f.seconds);
                 if (_floats.Count == 0) _floatTimer!.Stop();
                 InvalidateVisual();
             };
@@ -53,9 +54,9 @@ public sealed partial class MapCanvas
 
     private void DrawFloating(DrawingContext ctx)
     {
-        foreach (var (cell, text, color, slot, at) in _floats)
+        foreach (var (cell, text, color, slot, at, seconds) in _floats)
         {
-            double k = Math.Clamp((DateTime.Now - at).TotalSeconds / FloatSeconds, 0, 1);
+            double k = Math.Clamp((DateTime.Now - at).TotalSeconds / seconds, 0, 1);
             double fade = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
             var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface("Inter", FontStyle.Normal, FontWeight.Bold), 15, new SolidColorBrush(color, fade));

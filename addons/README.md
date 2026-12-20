@@ -108,6 +108,7 @@ local dm = ...
 | `dm.map.sees(from, to)` | whether a straight line between the two cells' centers is clear of walls and closed doors (see-through door types let it pass) |
 | `dm.map.seen_from(x, y, feet)` | the floor cells seen from a cell out to `feet` (0 or none: as far as walls allow), like sight fog |
 | `dm.map.badge({ [pawn id] = { text, color } })` | a short text (24 characters at most) in a dark pill on the middle of those pawns, in its color, on this app only; `{}` clears them |
+| `dm.map.float(pawn_id or { x, y }, text, color, seconds)` | combat text ("-5", "+4") that rises and fades over that pawn (or cell: a pawn that is gone), on this app's open map only (nothing is saved or sent: to show it to players, put it in your map data and have each app float it). `color` is `#rrggbb` (white left out); 40 characters at most; `seconds` how long it rises (0.5 to 10, about 2 left out). true when the pawn is on the map (a pawn hidden from a player is not) |
 | `dm.hotkey { id, key, on_press }` | a key (`"N"`, `"Space"`, `"F5"`) runs `on_press` on the map; returns a handle with `set(key)` and `remove()`. The app's own keys come first (F9 is its frame rate counter) |
 | `dm.statuses.timed(on)` | says this addon counts status turns down. Statuses show turns left and timers only while some addon says so |
 

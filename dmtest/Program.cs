@@ -16194,6 +16194,9 @@ sealed class TestHost(string id, List<(string id, string text)> said) : DungeonM
     public List<(string Panel, string Text, string? Color, string? Anchor)> Floats = new();
     public List<(string Text, string? Color, double? HideAfter)> Toasts = new();
     public void Toast(string text, string? color, double? hideAfter) => Toasts.Add((text, color, hideAfter));
+    public List<(string Pawn, string Text, string? Color)> PawnFloats = new();
+    public bool FloatPawnText(string pawnId, string text, string? color, double? seconds = null) { PawnFloats.Add((pawnId, text, color)); return true; }
+    public bool FloatCellText(int x, int y, string text, string? color, double? seconds = null) { PawnFloats.Add(($"{x},{y}", text, color)); return true; }
     public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => Floats.Add((panelKey, text, color, anchor));
     public TestPawnEdits Ticks = new();
     public Dictionary<string, List<DungeonMapper.PluginSupport.UiNode>> Strips = new();

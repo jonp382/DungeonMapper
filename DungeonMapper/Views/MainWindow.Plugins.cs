@@ -195,6 +195,18 @@ public partial class MainWindow
 
         public void FloatPanelText(string panelKey, string text, string? color, string? anchor) => w.FloatAddonPanelText(p, panelKey, text, color, anchor);
         public void Toast(string text, string? color, double? hideAfter) => w.ShowAddonToast(text, color, hideAfter);
+        public bool FloatPawnText(string pawnId, string text, string? color, double? seconds = null)
+        {
+            var pawn = w._doc.Pawns.Values.FirstOrDefault(x => x.Id == pawnId);
+            if (pawn is null) return false;
+            w.Canvas.ShowFloatingText(pawn.Cell, text, color is not null && Avalonia.Media.Color.TryParse(color, out var c) ? c : Avalonia.Media.Colors.White, seconds ?? DungeonMapper.Controls.MapCanvas.FloatSeconds);
+            return true;
+        }
+        public bool FloatCellText(int x, int y, string text, string? color, double? seconds = null)
+        {
+            w.Canvas.ShowFloatingText(new CellKey(x, y), text, color is not null && Avalonia.Media.Color.TryParse(color, out var c) ? c : Avalonia.Media.Colors.White, seconds ?? DungeonMapper.Controls.MapCanvas.FloatSeconds);
+            return true;
+        }
 
         public string? AddPawnType(string name, string side, bool hero)
         {

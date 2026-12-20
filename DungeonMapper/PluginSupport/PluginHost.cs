@@ -156,6 +156,10 @@ public interface IPluginHost
     bool SetStatuses(IReadOnlyList<StatusInfo> list, string step) => false;
     /// floating text over a panel's piece with that key (or its title), queued
     void FloatPanelText(string panelKey, string text, string? color, string? anchor) { }
+    /// combat text rising over a pawn on the open map; false when it is not there
+    bool FloatPawnText(string pawnId, string text, string? color, double? seconds = null) => false;
+    /// combat text rising over a cell of the open map
+    bool FloatCellText(int x, int y, string text, string? color, double? seconds = null) => false;
     /// a toast in the stack over the map (settings > plugins says where): text
     /// in a box of that color with an ✕; it goes by itself after hideAfter
     /// seconds, or stays until closed when null
