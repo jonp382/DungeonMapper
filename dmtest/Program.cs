@@ -15180,8 +15180,8 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
         var xp = proj.PluginData["crawl"]["heroes"];
         Check(!Active() && (slain || fallen) && fm.PluginData["crawl"]["in_fight"] is null && FLog().Last() is "the fight is over" or "the party has fallen",
             $"crawl: the fight runs to its end ({string.Join(" / ", FLog())})");
-        Check(!slain || (!fm.Pawns.Values.Any(x => x.Id == gob.Id) && xp?.ToJsonString().Contains("\"xp\":12") == true),
-            $"crawl: a slain monster leaves the map and its XP goes to the hero ({xp?.ToJsonString()})");
+        Check(!slain || (!fm.Pawns.Values.Any(x => x.Id == gob.Id) && xp?["h-a"]?["xp"]?.ToString() == "12" && xp?["h-b"]?["xp"]?.ToString() == "12"),
+            $"crawl: a slain monster leaves the map and its XP goes to every party hero in full ({xp?.ToJsonString()})");
         Check(FLog().Any(l => l.StartsWith("Goblin hits") || l.StartsWith("Goblin misses") || l.StartsWith("Goblin crits")) || slain,
             $"crawl: the goblin walks up and attacks on its turns ({string.Join(" / ", FLog())})");
         // melee reach: no hits through a wall, nor across a corner walled on both sides
@@ -15269,6 +15269,15 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
             var tD = Turn();
             Check(!before && openedD is null && Active() && tD?["side"]?.ToString() == "Player",
                 $"crawl: a door opening on a monster starts a fight, and turns run to the first hero's at once ({before} {openedD} {tD?.ToJsonString()} {string.Join(" / ", FLog())})");
+            // players see whose turn it is (crawl keeps it where they do): only that hero gets turn buttons
+            var mirrored = fm.PluginData["crawl"]["turn"]?["pawns"]?.AsArray().Select(x => x!.ToString()).ToList() ?? new();
+            var turnIds = tD?["pawns"]?.AsArray().Select(x => x!.ToString()).ToList() ?? new();
+            var cs = ((System.Collections.IList)t.GetField("_addonPawnSections", flags)!.GetValue(w)!).Cast<(DungeonMapper.PluginSupport.PluginEntry Entry, DungeonMapper.PluginSupport.PawnSectionSpec Spec)>().First(x => x.Entry.Id == "crawl").Spec;
+            var heroMenus = ch.PawnsOn(fm).Where(i => i.TemplateId is "h-a" or "h-b")
+                .Select(i => (inTurn: turnIds.Contains(i.Id), drink: cs.Build(i).Any(n => n.Label == "drink a potion of healing"))).ToList();
+            Check(mirrored.Count > 0 && mirrored.OrderBy(x => x).SequenceEqual(turnIds.OrderBy(x => x)) && PlayerView.Build(fm).PluginData["crawl"]["turn"] is not null
+                  && heroMenus.All(x => x.inTurn == x.drink),
+                $"crawl: the turn is kept where players see it; only the hero whose turn it is gets turn buttons ({string.Join(",", mirrored)} / {string.Join(",", turnIds)} / {string.Join(",", heroMenus)})");
             cbi.CallExport("stop", new System.Text.Json.Nodes.JsonArray());
         }
         // part 4, the portal: the last room's monsters gone, a portal opens there; a hero next to it takes the party down

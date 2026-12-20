@@ -25,7 +25,8 @@
 -- opens there. a hero next to it (out of a fight) steps through: the whole
 -- party drops into room 1 of a new, harder dungeon (depth + 1), hp kept.
 -- the DM's panel has test tools: hero stats, heal, open the portal, go down.
--- part 5, levels and potions: XP from kills raises a hero's level (100,
+-- part 5, levels and potions: XP from kills (every party hero gets a kill's
+-- XP in full) raises a hero's level (100,
 -- 300, 600, 1000... XP): each level +1d8 max hp (healed too) and +1 attack.
 -- a hero drinks a Potion of Healing (from its inventory, or the party's
 -- stash) from its own pawn menu: 2d4+2 hp; in a fight on its turn, instead
@@ -890,7 +891,10 @@ local function check_fight()
       return
     end
     local inits = {}
-    for _, h in ipairs(heroes_up) do inits[h.id] = roll("1d20", h.name .. "'s initiative") end
+    for _, h in ipairs(heroes_up) do
+      local bonus = (class_of(h.template) or {}).init or 0
+      inits[h.id] = roll("1d20", h.name .. "'s initiative") + bonus
+    end
     for _, m in ipairs(seers) do inits[m.id] = roll("1d20", m.name .. "'s initiative") end
     fight_step("a fight starts", { seers[1].name .. (#seers > 1 and (" and " .. (#seers - 1) .. " more") or "") .. " spot the party: fight!" }, function(_, data)
       data.dm.fighting = {}
@@ -922,7 +926,7 @@ local function check_end(lines)
   else
     lines[#lines + 1] = "the fight is over"
   end
-  fight_step("the fight ends", lines, function(_, data) data.dm.fighting = nil data.attacked = nil data.in_fight = nil end)
+  fight_step("the fight ends", lines, function(_, data) data.dm.fighting = nil data.attacked = nil data.in_fight = nil data.turn = nil end)
   cb.stop()
   return true
 end
@@ -1012,6 +1016,17 @@ local function monster_turn(m)
 end
 
 -- monsters' turns, and turns of heroes who are all down, until a hero's turn
+-- the turn going on, kept where players see it (combat's own is the DM's):
+-- turn = { key, pawns }; their apps show attack buttons by it
+local function turn_key(t) return t.round .. "|" .. t.init .. "|" .. t.side end
+local function mirror_turn(t)
+  local d = dm.map.data()
+  if not d.in_fight then return end
+  local key = turn_key(t)
+  if d.turn and d.turn.key == key then return end
+  dm.map.edit("crawl: whose turn", function(data) data.turn = { key = key, pawns = t.pawns } end)
+end
+
 function run_turns()
   if acting then return end
   acting = true
@@ -1030,7 +1045,7 @@ function run_turns()
         for _, h in ipairs(heroes_up) do up[h.id] = true end
         local any = false
         for _, id in ipairs(t.pawns) do if up[id] then any = true end end
-        if any then return end
+        if any then mirror_turn(t) return end
       elseif #ours > 0 then
         local _, monsters = sides()
         for _, id in ipairs(ours) do
@@ -1038,6 +1053,7 @@ function run_turns()
           if check_end({}) then return end
         end
       else
+        mirror_turn(t)
         return -- someone else's (the DM's allies): the DM ends it
       end
       cb.end_turn()
@@ -1112,7 +1128,7 @@ local function hero_attack(hero, target, who)
     local hp = cb.hp(target.id) or kind.hp
     if hp - dmg <= 0 then
       slain = true
-      lines[#lines + 1] = hero.name .. " slays the " .. target.name .. " (" .. kind.xp .. " XP)"
+      lines[#lines + 1] = hero.name .. " slays the " .. target.name .. " (" .. kind.xp .. " XP to the party)"
     else
       cb.set_hp(target.id, hp - dmg)
     end
@@ -1127,12 +1143,19 @@ local function hero_attack(hero, target, who)
     end
   end)
   if slain then
-    dm.campaign.edit("crawl: " .. hero.name .. " gains " .. kind.xp .. " XP", function(c)
+    -- the XP goes to every party hero on the map, in full (user: shared)
+    local party_here = {}
+    for _, p in ipairs(dm.map.pawns()) do
+      if p.hero and p.side == "Player" and party_type(p.template) then party_here[#party_here + 1] = p end
+    end
+    dm.campaign.edit("crawl: the party gains " .. kind.xp .. " XP", function(c)
       c.heroes = c.heroes or {}
-      c.heroes[hero.template] = c.heroes[hero.template] or {}
-      c.heroes[hero.template].xp = (c.heroes[hero.template].xp or 0) + kind.xp
+      for _, p in ipairs(party_here) do
+        c.heroes[p.template] = c.heroes[p.template] or {}
+        c.heroes[p.template].xp = (c.heroes[p.template].xp or 0) + kind.xp
+      end
     end)
-    level_up(hero)
+    for _, p in ipairs(party_here) do level_up(p) end
     check_end({})
     open_portal()
   end
@@ -1389,17 +1412,27 @@ end
 -- one when given), open each door on its cell's edges
 local function hero_buttons(h, only, short)
   local items = {}
-  if dm.map.data().in_fight then
+  local data = dm.map.data()
+  -- in a fight: only on the hero's turn, and dimmed once it has acted
+  local my_turn, acted = true, false
+  if data.in_fight then
+    my_turn = false
+    for _, id in ipairs((data.turn and data.turn.pawns) or {}) do if id == h.id then my_turn = true end end
+    acted = my_turn and data.attacked ~= nil and data.attacked.turn == data.turn.key and data.attacked[h.id] == true
+  end
+  if data.in_fight and my_turn then
     for _, m in ipairs(dm.map.pawns()) do
       if m.side == "Enemy" and not m.hidden and reach(h, m) and (not only or m.id == only) then
         items[#items + 1] = { kind = "button", label = (short and "attack " or (h.name .. " attacks ")) .. m.name, style = "primary",
+          enabled = not acted, tip = acted and (h.name .. " has already acted this turn") or nil,
           on_click = function() do_attack(h, m) end }
       end
     end
   end
   if only then return items end
-  if short then
-    items[#items + 1] = { kind = "button", label = "drink a potion of healing", tip = "2d4+2 hp; in a fight it takes the hero's turn's action",
+  if short and my_turn then
+    items[#items + 1] = { kind = "button", label = "drink a potion of healing", enabled = not acted,
+      tip = acted and (h.name .. " has already acted this turn") or "2d4+2 hp; in a fight it takes the hero's turn's action",
       on_click = function()
         if not dm.is_dm() then dm.send("drink", { hero = h.id }) return end
         local ok, why = drink(h)
