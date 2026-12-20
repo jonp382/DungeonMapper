@@ -15243,6 +15243,45 @@ static string JsonText(System.Text.Json.Nodes.JsonNode n) => n.ToJsonString();
                   && proj.PluginData["crawl"]["run"]!["depth"]!.ToString() == "2"
                   && deeper.Doc.PluginData["crawl"]["log"]!.AsArray()[0]!.ToString() == "depth 2: Wren leads the party through the portal",
                 $"crawl: stepping through takes the whole party to a new dungeon one deeper ({stepped} {deeper.Name} {Status()})");
+            // part 5: levels and potions
+            var dd = deeper.Doc;
+            var wren3 = dd.Pawns.Values.First(x => x.TemplateId == "h-a");
+            int[] Hp() { var r = cbi.CallExport("hp", new System.Text.Json.Nodes.JsonArray(wren3.Id)); return new[] { int.Parse(r[0]!.ToString()), int.Parse(r[1]!.ToString()) }; }
+            var heroesData = proj.PluginData["crawl"]["heroes"]!.AsObject();
+            if (heroesData["h-a"] is null) heroesData["h-a"] = new System.Text.Json.Nodes.JsonObject();
+            int attackBefore = int.Parse(heroesData["h-a"]!["attack"]?.ToString() ?? "3");
+            var hpBefore = Hp();
+            heroesData["h-a"]!["xp"] = 320;
+            var leveled = ci.CallExport("level_up", new System.Text.Json.Nodes.JsonArray(wren3.Id))[0]!.ToString();
+            Pump();
+            var hpAfter = Hp();
+            var dlog = dd.PluginData["crawl"]["log"]!.AsArray().Select(x => x!.ToString()).ToList();
+            System.Text.Json.Nodes.JsonNode HeroA() => proj.PluginData["crawl"]["heroes"]!["h-a"]!;
+            Check(leveled == "true" && HeroA()["level"]?.ToString() == "3" && HeroA()["attack"]?.ToString() == (attackBefore + 2).ToString()
+                  && hpAfter[1] - hpBefore[1] is >= 2 and <= 16 && hpAfter[0] - hpBefore[0] == hpAfter[1] - hpBefore[1] && dlog.Any(l => l.StartsWith("Wren reaches level 3: +")),
+                $"crawl: 320 XP takes a hero to level 3: +2d8 max hp (healed), attack +2 ({leveled} {string.Join(",", hpBefore)} -> {string.Join(",", hpAfter)} {HeroA().ToJsonString()} {string.Join(" / ", dlog)})");
+            Check(ci.CallExport("level_up", new System.Text.Json.Nodes.JsonArray(wren3.Id))[0]!.ToString() == "false", "crawl: no new level without the XP for it");
+            var invEntry = m.Plugins.First(p => p.Id == "inventory");
+            var invI = (DungeonMapper.PluginSupport.LuaAddon)typeof(DungeonMapper.PluginSupport.PluginEntry).GetField("Instance", flags)!.GetValue(invEntry)!;
+            invI.CallExport("add", new System.Text.Json.Nodes.JsonArray("t:h-a", System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"Potion of Healing\",\"qty\":2}")));
+            int Potions()
+            {
+                var items = invI.CallExport("holder", new System.Text.Json.Nodes.JsonArray("t:h-a"))[0]?["items"];
+                var list = items is System.Text.Json.Nodes.JsonArray a ? a.ToList() : items is System.Text.Json.Nodes.JsonObject o ? o.Select(kv => kv.Value).ToList() : new();
+                return list.Where(i => i!["name"]!.ToString() == "Potion of Healing").Sum(i => int.Parse(i!["qty"]?.ToString() ?? "1"));
+            }
+            string? Drink() => (string?)act2.Invoke(ci, new object[] { "Zed", "drink", System.Text.Json.Nodes.JsonNode.Parse("{\"hero\":\"" + wren3.Id + "\"}")!.AsObject() });
+            cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 999));
+            int potionsBefore = Potions();
+            Check(Drink() == "Wren is not hurt" && Potions() == potionsBefore, "crawl: a hero at full hp does not drink");
+            cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 1));
+            var drank = Drink();
+            Pump();
+            Check(drank is null && Hp()[0] is >= 5 and <= 11 && Potions() == potionsBefore - 1 && dd.PluginData["crawl"]["log"]!.AsArray().Last()!.ToString().StartsWith("Wren drinks a potion of healing: +"),
+                $"crawl: a hurt hero drinks a potion: 2d4+2 hp, one potion fewer ({drank} {Hp()[0]} {Potions()})");
+            for (int i = 0; i < 5 && Potions() > 0; i++) { cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 1)); Drink(); }
+            cbi.CallExport("set_hp", new System.Text.Json.Nodes.JsonArray(wren3.Id, 1));
+            Check(Drink() == "Wren has no Potion of Healing", "crawl: no potion, no drink");
         }
     }
     catch (Exception ex) { Check(false, $"crawl: test failed: {(ex.InnerException ?? ex)}"); }

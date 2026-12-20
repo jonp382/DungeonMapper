@@ -25,7 +25,12 @@
 -- opens there. a hero next to it (out of a fight) steps through: the whole
 -- party drops into room 1 of a new, harder dungeon (depth + 1), hp kept.
 -- the DM's panel has test tools: hero stats, heal, open the portal, go down.
--- later parts: levels.
+-- part 5, levels and potions: XP from kills raises a hero's level (100,
+-- 300, 600, 1000... XP): each level +1d8 max hp (healed too) and +1 attack.
+-- a hero drinks a Potion of Healing (from its inventory, or the party's
+-- stash) from its own pawn menu: 2d4+2 hp; in a fight on its turn, instead
+-- of attacking.
+-- later parts: host modes.
 --
 -- campaign data (this addon's part):
 --   settings = { rooms, radius, own_view, move (ft a hero moves a turn in a fight),
@@ -33,7 +38,7 @@
 --   types[monster key] = pawn type id (made the first time a run needs it)
 --   chest_type = object type id
 --   run = { depth, map } (the run's current map)
---   heroes[type id] = { ac, attack, damage, xp } (left out: the defaults)
+--   heroes[type id] = { ac, attack, damage, xp, level } (left out: the defaults, level 1)
 --   stash = { gold, items = { name = qty } } (loot when the inventory addon is off)
 -- map data: depth; log = { latest lines } (everyone); portal = { x, y } once open (everyone);
 --   dm.boss[pawn id] = true (the last room's monsters); dm.portal_at = { cells } (where it opens);
@@ -79,6 +84,15 @@ local SIGHT = 12 -- cells (60 ft) a monster sees a hero at, and a hero a monster
 local SPEED = 6  -- cells (30 ft) a monster walks on its turn
 local HERO = { ac = 12, attack = 3, damage = "1d8" }
 local HERO_HP = 12 -- a hero's max hp when it has none yet
+-- the XP each level from 2 on needs
+local LEVELS = { 100, 300, 600, 1000, 1500, 2100, 2800, 3600, 4500, 5500 }
+local POTION = "Potion of Healing"
+
+local function level_for(xp)
+  local l = 1
+  for i, need in ipairs(LEVELS) do if xp >= need then l = i + 1 end end
+  return l
+end
 
 -- the doors a cell touches: on its four edges, and doors centered on a cell
 -- corner (the dungeon generator's) whose wall runs along one of its edges.
@@ -719,8 +733,36 @@ local function hero_can_attack(hero, target)
   if cheb(hero, target) ~= 1 then return false, hero.name .. " is not next to " .. target.name end
   local a = dm.map.data().attacked
   local key = t.round .. "|" .. t.init .. "|" .. t.side
-  if a and a.turn == key and a[hero.id] then return false, hero.name .. " has attacked this turn" end
+  if a and a.turn == key and a[hero.id] then return false, hero.name .. " has already acted this turn" end
   return true, key
+end
+
+-- a hero with the XP for a new level (or more) gets it: +1d8 max hp each
+-- (healed too) and +1 attack. the hero is on the open map
+local function level_up(hero)
+  local h = (dm.campaign.data().heroes or {})[hero.template] or {}
+  local have, want = h.level or 1, level_for(h.xp or 0)
+  if want <= have then return false end
+  local st = hero_stats(hero.template)
+  local gain = 0
+  for lv = have + 1, want do gain = gain + roll("1d8", hero.name .. "'s hp for level " .. lv) end
+  local attack = st.attack + (want - have)
+  dm.campaign.edit("crawl: " .. hero.name .. " reaches level " .. want, function(c)
+    c.heroes = c.heroes or {}
+    c.heroes[hero.template] = c.heroes[hero.template] or {}
+    c.heroes[hero.template].level = want
+    c.heroes[hero.template].attack = attack
+  end)
+  local cb = combat()
+  local hp, max = cb.hp(hero.id)
+  if max then
+    cb.set_max(hero.id, max + gain)
+    cb.set_hp(hero.id, (hp or max) + gain)
+  end
+  local line = hero.name .. " reaches level " .. want .. ": +" .. gain .. " max hp, attack +" .. attack
+  fight_step(hero.name .. " reaches level " .. want, { line })
+  dm.toast { text = line, color = "#f2c94c", hide_after = 10 }
+  return true
 end
 
 local open_portal -- below: the attack that slays the last room's monster opens it
@@ -760,6 +802,7 @@ local function hero_attack(hero, target, who)
       c.heroes[hero.template] = c.heroes[hero.template] or {}
       c.heroes[hero.template].xp = (c.heroes[hero.template].xp or 0) + kind.xp
     end)
+    level_up(hero)
     check_end({})
     open_portal()
   end
@@ -813,6 +856,63 @@ local function step_through(hero)
   return true
 end
 
+-- ---- potions ----
+
+local not_its_turn -- below, with the moving rules
+
+-- how many potions a hero can drink, and the inventory row they are in
+local function potions(hero)
+  local inv = dm.addon("inventory")
+  if inv then
+    local key = inv.key_of_type(hero.template)
+    local h = inv.holder(key)
+    for _, it in ipairs((h and h.items) or {}) do
+      if it.name == POTION then return it.qty or 1, key, it.id end
+    end
+    return 0
+  end
+  local stash = dm.campaign.data().stash
+  return (stash and stash.items and stash.items[POTION]) or 0
+end
+
+-- a hero drinks one: 2d4+2 hp. in a fight on its turn, as its action
+local function drink(hero, who)
+  local cb = combat()
+  local hp, max = cb.hp(hero.id)
+  if not max then return false, hero.name .. " has no hp to heal" end
+  if hp >= max then return false, hero.name .. " is not hurt" end
+  local key
+  if cb.active() then
+    local why, t = not_its_turn(hero)
+    if why then return false, why end
+    if t then
+      key = t.round .. "|" .. t.init .. "|" .. t.side
+      local a = dm.map.data().attacked
+      if a and a.turn == key and a[hero.id] then return false, hero.name .. " has already acted this turn" end
+    end
+  end
+  local n, inv_key, row = potions(hero)
+  if n < 1 then return false, hero.name .. " has no " .. POTION end
+  if inv_key then
+    dm.addon("inventory").set(inv_key, row, "qty", n - 1)
+  else
+    dm.campaign.edit("crawl: " .. hero.name .. " takes a potion from the stash", function(c)
+      c.stash.items[POTION] = n > 1 and (n - 1) or nil
+    end)
+  end
+  local heal = roll("2d4+2", hero.name .. " drinks a potion")
+  cb.set_hp(hero.id, hp + heal)
+  local now = math.min(max, hp + heal)
+  fight_step((who and (who .. ": ") or "") .. hero.name .. " drinks a potion", { hero.name .. " drinks a potion of healing: +" .. (now - hp) .. " hp (" .. now .. "/" .. max .. ")" },
+    function(_, data)
+      if key then
+        if data.attacked == nil or data.attacked.turn ~= key then data.attacked = { turn = key } end
+        data.attacked[hero.id] = true
+      end
+    end)
+  return true
+end
+
 local function pawn_by_id(id)
   for _, p in ipairs(dm.map.pawns()) do if p.id == id then return p end end
 end
@@ -827,7 +927,7 @@ local function plays(player, template)
 end
 
 -- in a fight: the hero's turn, and the hero is standing. nil when it may act
-local function not_its_turn(hero)
+function not_its_turn(hero)
   local cb = combat()
   if not cb.active() then return nil end
   local t = cb.turn()
@@ -900,13 +1000,14 @@ local function open_door(hero, side, who)
 end
 
 dm.on("player_action", function(player, action, a)
-  if action ~= "attack" and action ~= "open_door" and action ~= "step_through" then return false, "crawl has no action " .. tostring(action) end
+  if action ~= "attack" and action ~= "open_door" and action ~= "step_through" and action ~= "drink" then return false, "crawl has no action " .. tostring(action) end
   if not on_run_map() then return false, "the run's map is not open" end
   local hero = pawn_by_id(a.hero)
   if not hero then return false, "that pawn is not on the map" end
   if not plays(player, hero.template) then return false, "you do not play " .. hero.name end
   if action == "open_door" then return open_door(hero, a.side, player) end
   if action == "step_through" then return step_through(hero) end
+  if action == "drink" then return drink(hero, player) end
   local target = pawn_by_id(a.target)
   if not target or target.hidden then return false, "that pawn is not on the map" end
   return hero_attack(hero, target, player)
@@ -963,6 +1064,14 @@ local function hero_buttons(h, only, short)
     end
   end
   if only then return items end
+  if short then
+    items[#items + 1] = { kind = "button", label = "drink a potion of healing", tip = "2d4+2 hp; in a fight it takes the hero's turn's action",
+      on_click = function()
+        if not dm.is_dm() then dm.send("drink", { hero = h.id }) return end
+        local ok, why = drink(h)
+        if not ok then dm.status("crawl: " .. why, "warning") end
+      end }
+  end
   local portal = dm.map.data().portal
   if portal and not dm.map.data().in_fight and cheb(h, portal) <= 1 then
     items[#items + 1] = { kind = "button", label = (short and "" or (h.name .. ": ")) .. "step through the portal", style = "primary",
@@ -1104,7 +1213,19 @@ function redraw()
       end)
       redraw()
     end
-    ui[#ui + 1] = { kind = "text", style = "label", text = t.name .. " (" .. ((stats[t.id] or {}).xp or 0) .. " XP)" }
+    local xp = (stats[t.id] or {}).xp or 0
+    ui[#ui + 1] = { kind = "row",
+      { kind = "text", style = "label", text = t.name .. ": level " .. ((stats[t.id] or {}).level or 1) .. ", " .. xp .. " XP" },
+      { kind = "button", label = "+100 XP", style = "quiet", tip = "and the level that comes with it (the hero on the run's map)",
+        on_click = function()
+          if not on_run_map() then dm.status("crawl: open the run's map first", "warning") return end
+          local pawn
+          for _, p in ipairs(dm.map.pawns()) do if p.template == t.id then pawn = p end end
+          if not pawn then dm.status("crawl: " .. t.name .. " is not on this map", "warning") return end
+          put("xp", xp + 100, "gets 100 XP")
+          level_up(pawn)
+          redraw()
+        end } }
     ui[#ui + 1] = { kind = "row",
       { kind = "number", label = "AC", value = st.ac, min = 0, max = 40, on_change = function(v) put("ac", math.floor(v), "AC " .. math.floor(v)) end },
       { kind = "number", label = "attack +", value = st.attack, min = -5, max = 40, on_change = function(v) put("attack", math.floor(v), "attack +" .. math.floor(v)) end },
@@ -1152,6 +1273,11 @@ dm.on("addons_changed", redraw)
 if dm.is_dm() then
   dm.provide {
     new_run = function(depth) return new_run(depth) end,
+    -- a hero (pawn id, on the open map) takes the levels its XP has earned
+    level_up = function(hero_id)
+      local hero = pawn_by_id(hero_id)
+      return hero ~= nil and level_up(hero)
+    end,
     -- a hero attacks a monster next to it on its turn (the pawn menu's button)
     attack = function(hero_id, target_id)
       local hero, target = pawn_by_id(hero_id), pawn_by_id(target_id)
